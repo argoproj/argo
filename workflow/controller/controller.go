@@ -48,6 +48,7 @@ import (
 	"github.com/argoproj/argo-workflows/v4/util/env"
 	"github.com/argoproj/argo-workflows/v4/util/errors"
 	informerutil "github.com/argoproj/argo-workflows/v4/util/informer"
+	memodb "github.com/argoproj/argo-workflows/v4/util/memo/db"
 	rbacutil "github.com/argoproj/argo-workflows/v4/util/rbac"
 	"github.com/argoproj/argo-workflows/v4/util/retry"
 	utilsqldb "github.com/argoproj/argo-workflows/v4/util/sqldb"
@@ -179,6 +180,10 @@ type WorkflowController struct {
 	throttler                  sync.Throttler
 	workflowKeyLock            syncpkg.KeyLock // used to lock workflows for exclusive modification or access
 	sessionProxy               *utilsqldb.SessionProxy
+	memoSessionProxy           *utilsqldb.SessionProxy
+	memoMigrated               bool
+	memoConfig                 *config.MemoizationConfig // protected by memoLock
+	memoLock                   gosync.RWMutex
 	offloadNodeStatusRepo      sqldb.OffloadNodeStatusRepo
 	hydrator                   hydrator.Interface
 	wfArchive                  sqldb.WorkflowArchive
@@ -262,7 +267,7 @@ func NewWorkflowController(ctx context.Context, restConfig *rest.Config, kubecli
 		cliExecutorLogFormat:       executorLogFormat,
 		configController:           config.NewController(namespace, configMap, kubeclientset),
 		workflowKeyLock:            syncpkg.NewKeyLock(),
-		cacheFactory:               controllercache.NewCacheFactory(kubeclientset, namespace),
+		cacheFactory:               controllercache.NewCacheFactory(kubeclientset),
 		eventRecorderManager:       events.NewEventRecorderManager(kubeclientset),
 		progressPatchTickDuration:  env.LookupEnvDurationOr(ctx, common.EnvVarProgressPatchTickDuration, 1*time.Minute),
 		progressFileTickDuration:   env.LookupEnvDurationOr(ctx, common.EnvVarProgressFileTickDuration, 3*time.Second),
@@ -504,6 +509,7 @@ func (wfc *WorkflowController) Run(ctx context.Context, wfWorkers, workflowTTLWo
 
 	go wfc.workflowGarbageCollector(ctx)
 	go wfc.archivedWorkflowGarbageCollector(ctx)
+	go wfc.memoizationCacheGarbageCollector(ctx)
 
 	go wfc.runGCcontroller(ctx, workflowTTLWorkers)
 	go wfc.runCronController(ctx, cronWorkflowWorkers)
@@ -963,6 +969,55 @@ func (wfc *WorkflowController) archivedWorkflowGarbageCollector(ctx context.Cont
 			err := wfc.wfArchive.DeleteExpiredWorkflows(ctx, time.Duration(ttl))
 			if err != nil {
 				logger.WithField("err", err).Error(ctx, "Failed to delete archived workflows")
+			}
+		}
+	}
+}
+
+func (wfc *WorkflowController) memoizationCacheGarbageCollector(ctx context.Context) {
+	defer runtimeutil.HandleCrashWithContext(ctx, runtimeutil.PanicHandlers...)
+
+	logger := logging.RequireLoggerFromContext(ctx)
+	logger = logger.WithField("component", "memo_cache_garbage_collector")
+	ctx = logging.WithLogger(ctx, logger)
+
+	periodicity := env.LookupEnvDurationOr(ctx, "MEMO_CACHE_GC_PERIOD", 24*time.Hour)
+	if periodicity <= 0 {
+		logger.Info(ctx, "MEMO_CACHE_GC_PERIOD is zero or negative - cache GC disabled")
+		return
+	}
+	logger.Info(ctx, "Memoization cache GC goroutine started; will check config each tick")
+
+	ticker := time.NewTicker(periodicity)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			wfc.memoLock.RLock()
+			memoCfg := wfc.memoConfig
+			sp := wfc.memoSessionProxy
+			wfc.memoLock.RUnlock()
+
+			if memoCfg == nil || sp == nil {
+				logger.Debug(ctx, "Memoization DB not configured or unavailable; skipping GC tick")
+				continue
+			}
+
+			cfg := memodb.ConfigFromConfig(memoCfg)
+			queries, err := memodb.NewQueries(cfg.TableName, sp.DBType())
+			if err != nil {
+				logger.WithError(err).Error(ctx, "Invalid memoization cache table name; skipping GC tick")
+				continue
+			}
+
+			logger.Info(ctx, "Performing memoization cache GC")
+			n, err := queries.Prune(ctx, sp)
+			if err != nil {
+				logger.WithError(err).Error(ctx, "Failed to prune memoization cache")
+			} else {
+				logger.WithField("deleted", n).Info(ctx, "Memoization cache GC complete")
 			}
 		}
 	}
