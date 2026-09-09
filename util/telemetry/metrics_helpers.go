@@ -357,10 +357,11 @@ func (m *Metrics) RecordWorkflowReconcileUtilization(ctx context.Context, val fl
 }
 
 // AddWorkflowactionsProcessedTotal adds a value to the workflowactions_processed_total counter
-func (m *Metrics) AddWorkflowactionsProcessedTotal(ctx context.Context, val int64, workflowActionType string, workflowActionOutcome string) {
+func (m *Metrics) AddWorkflowactionsProcessedTotal(ctx context.Context, val int64, workflowActionType string, workflowActionOutcome string, workflowNamespace string) {
 	attribs := Attributes{
 		{Name: AttribWorkflowActionType, Value: workflowActionType},
 		{Name: AttribWorkflowActionOutcome, Value: workflowActionOutcome},
+		{Name: AttribWorkflowNamespace, Value: workflowNamespace},
 	}
 	m.AddInt(ctx, InstrumentWorkflowactionsProcessedTotal.Name(), val, attribs)
 }
