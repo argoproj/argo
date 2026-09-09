@@ -53,6 +53,8 @@ const (
 	AttribTemplateName             string = `name`
 	AttribTemplateNamespace        string = `namespace`
 	AttribWorkerType               string = `worker_type`
+	AttribWorkflowActionOutcome    string = `outcome`
+	AttribWorkflowActionType       string = `action`
 	AttribWorkflowName             string = `name`
 	AttribWorkflowNamespace        string = `namespace`
 	AttribWorkflowPhase            string = `phase`

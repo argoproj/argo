@@ -547,6 +547,16 @@ This metric has no attributes.
 
 Default bucket sizes: 0.01, 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 0.9, 1
 
+#### `workflowactions_processed_total`
+
+A counter of the total number of WorkflowActions processed by the controller.
+`outcome` is the action's terminal phase: `Succeeded` if the controller applied it, `Failed` if it could not be applied.
+
+| attribute |                               explanation                               |
+|-----------|-------------------------------------------------------------------------|
+| `action`  | The requested action, one of `Suspend`, `Resume`, `Stop` or `Terminate` |
+| `outcome` | The terminal phase of the WorkflowAction, `Succeeded` or `Failed`       |
+
 #### `workflowtemplate_runtime`
 
 A histogram of the runtime of workflows using `workflowTemplateRef` only.
