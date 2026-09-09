@@ -12681,6 +12681,13 @@
       "description": "WorkflowStatus contains overall status information about a workflow",
       "type": "object",
       "properties": {
+        "appliedActions": {
+          "description": "AppliedActions records the UIDs of WorkflowActions whose effects have been persisted on this workflow but whose own status may not have been written yet (a write-ahead record for crash recovery). Entries are pruned once the action's status is recorded.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "artifactGCStatus": {
           "description": "ArtifactGCStatus maintains the status of Artifact Garbage Collection",
           "$ref": "#/definitions/io.argoproj.workflow.v1alpha1.ArtGCStatus"
@@ -12749,6 +12756,10 @@
             "type": "integer",
             "format": "int64"
           }
+        },
+        "shutdown": {
+          "description": "Shutdown is the shutdown strategy the controller accepted from a Stop or Terminate WorkflowAction. When set it supersedes spec.shutdown.",
+          "type": "string"
         },
         "startedAt": {
           "description": "Time at which this workflow started",
