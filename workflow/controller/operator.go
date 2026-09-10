@@ -288,6 +288,10 @@ func (woc *wfOperationCtx) operate(ctx context.Context) {
 	// Reconciliation of Outputs (Artifacts). See ReportOutputs() of executor.go.
 	woc.taskResultReconciliation(reconcileCtx)
 
+	// Mirror the client-owned spec.suspend into status.suspended (counting deprecated use)
+	// before draining actions, so actions observe the converged suspension state.
+	woc.suspendReconciliation(reconcileCtx)
+
 	// Drain pending WorkflowActions so they are applied serially with reconciliation.
 	woc.actionReconciliation(reconcileCtx)
 
@@ -4421,7 +4425,7 @@ func (woc *wfOperationCtx) GetShutdownStrategy() wfv1.ShutdownStrategy {
 }
 
 func (woc *wfOperationCtx) ShouldSuspend() bool {
-	return woc.execWf.Spec.Suspend != nil && *woc.execWf.Spec.Suspend
+	return woc.wf.Status.Suspended || (woc.execWf.Spec.Suspend != nil && *woc.execWf.Spec.Suspend)
 }
 
 func (woc *wfOperationCtx) needsStoredWfSpecUpdate() bool {
