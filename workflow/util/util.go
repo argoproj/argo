@@ -29,7 +29,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/selection"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/strategicpatch"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/informers/internalinterfaces"
@@ -476,30 +475,6 @@ func ReadParametersFile(ctx context.Context, file string, opts *wfv1.SubmitOpts)
 	return nil
 }
 
-// SuspendWorkflow suspends a workflow by setting spec.suspend to true. Retries conflict errors
-func SuspendWorkflow(ctx context.Context, wfIf v1alpha1.WorkflowInterface, workflowName string) error {
-	err := waitutil.Backoff(retry.DefaultRetry(ctx), func() (bool, error) {
-		wf, err := wfIf.Get(ctx, workflowName, metav1.GetOptions{})
-		if err != nil {
-			return !errorsutil.IsTransientErr(ctx, err), err
-		}
-		if IsWorkflowCompleted(wf) {
-			return false, errSuspendedCompletedWorkflow
-		}
-		if wf.Spec.Suspend == nil || !*wf.Spec.Suspend {
-			wf.Spec.Suspend = new(true)
-			creator.LabelActor(ctx, wf, creator.ActionSuspend)
-			_, err := wfIf.Update(ctx, wf, metav1.UpdateOptions{})
-			if apierr.IsConflict(err) {
-				return false, nil
-			}
-			return !errorsutil.IsTransientErr(ctx, err), err
-		}
-		return true, nil
-	})
-	return err
-}
-
 func OverrideOutputParametersWithDefault(outputs *wfv1.Outputs) error {
 	if outputs == nil {
 		return nil
@@ -514,52 +489,6 @@ func OverrideOutputParametersWithDefault(outputs *wfv1.Outputs) error {
 		}
 	}
 	return nil
-}
-
-// ResumeWorkflow resumes a workflow by setting spec.suspend to nil and any suspended nodes to Successful.
-// Retries conflict errors
-func ResumeWorkflow(ctx context.Context, wfIf v1alpha1.WorkflowInterface, hydrator hydrator.Interface, workflowName string, nodeFieldSelector string) error {
-	uiMsg := ""
-	uim := creator.UserInfoMap(ctx)
-	if uim != nil {
-		uiMsg = fmt.Sprintf("Resumed by: %v", uim)
-	}
-	if len(nodeFieldSelector) > 0 {
-		return updateSuspendedNode(ctx, wfIf, hydrator, workflowName, nodeFieldSelector, SetOperationValues{Phase: wfv1.NodeSucceeded, Message: uiMsg}, creator.ActionResume)
-	}
-	err := waitutil.Backoff(retry.DefaultRetry(ctx), func() (bool, error) {
-		wf, err := wfIf.Get(ctx, workflowName, metav1.GetOptions{})
-		if err != nil {
-			return !errorsutil.IsTransientErr(ctx, err), err
-		}
-
-		err = hydrator.Hydrate(ctx, wf)
-		if err != nil {
-			return true, err
-		}
-
-		workflowUpdated, err := ApplyResume(ctx, wf, uiMsg)
-		if err != nil {
-			return false, err
-		}
-
-		if workflowUpdated {
-			err := hydrator.Dehydrate(ctx, wf)
-			if err != nil {
-				return false, fmt.Errorf("unable to compress or offload workflow nodes: %w", err)
-			}
-			creator.LabelActor(ctx, wf, creator.ActionResume)
-			_, err = wfIf.Update(ctx, wf, metav1.UpdateOptions{})
-			if err != nil {
-				if apierr.IsConflict(err) {
-					return false, nil
-				}
-				return false, err
-			}
-		}
-		return true, nil
-	})
-	return err
 }
 
 func SelectorMatchesNode(selector fields.Selector, node wfv1.NodeStatus) bool {
@@ -623,9 +552,9 @@ func AddParamToGlobalScope(ctx context.Context, wf *wfv1.Workflow, param wfv1.Pa
 	return wfUpdated
 }
 
-// ApplyResume clears spec.suspend and marks every active suspend node of a hydrated, in-memory
-// workflow as succeeded, defaulting any unset raw output parameters. uiMsg is recorded as the
-// resumed nodes' message. It is shared by the client-side ResumeWorkflow and the controller's
+// ApplyResume clears spec.suspend and status.suspended and marks every active suspend node of a
+// hydrated, in-memory workflow as succeeded, defaulting any unset raw output parameters. uiMsg is
+// recorded as the resumed nodes' message. It is the resume logic behind the controller's
 // WorkflowAction handling, and reports whether the workflow was changed.
 func ApplyResume(ctx context.Context, wf *wfv1.Workflow, uiMsg string) (bool, error) {
 	workflowUpdated := false
@@ -728,7 +657,7 @@ func ApplySuspendedNodeSetOperation(ctx context.Context, wf *wfv1.Workflow, node
 	return true, nil
 }
 
-func updateSuspendedNode(ctx context.Context, wfIf v1alpha1.WorkflowInterface, hydrator hydrator.Interface, workflowName string, nodeFieldSelector string, values SetOperationValues, action creator.ActionType) error {
+func updateSuspendedNode(ctx context.Context, wfIf v1alpha1.WorkflowInterface, hydrator hydrator.Interface, workflowName string, nodeFieldSelector string, values SetOperationValues) error {
 	err := waitutil.Backoff(retry.DefaultRetry(ctx), func() (bool, error) {
 		wf, getErr := wfIf.Get(ctx, workflowName, metav1.GetOptions{})
 		if getErr != nil {
@@ -744,11 +673,12 @@ func updateSuspendedNode(ctx context.Context, wfIf v1alpha1.WorkflowInterface, h
 			return true, applyErr
 		}
 
+		// argo node set carries no action type, but the requester is still recorded
+		creator.LabelActor(ctx, wf, creator.ActionNone)
 		err := hydrator.Dehydrate(ctx, wf)
 		if err != nil {
 			return true, fmt.Errorf("unable to compress or offload workflow nodes: %w", err)
 		}
-		creator.LabelActor(ctx, wf, action)
 		_, err = wfIf.Update(ctx, wf, metav1.UpdateOptions{})
 		if err != nil {
 			if apierr.IsConflict(err) {
@@ -1700,11 +1630,9 @@ func getNodeIDsToReset(restartSuccessful bool, nodeFieldSelector string, nodes w
 	return nodeIDsToReset, nil
 }
 
-var errSuspendedCompletedWorkflow = errors.Errorf(errors.CodeBadRequest, "cannot suspend completed workflows")
-
 // IsWorkflowSuspended returns whether or not a workflow is considered suspended
 func IsWorkflowSuspended(wf *wfv1.Workflow) bool {
-	if wf.Status.Suspended || (wf.Spec.Suspend != nil && *wf.Spec.Suspend) {
+	if wf.Status.Suspended || wf.Spec.SuspendRequested() {
 		return true
 	}
 	for _, node := range wf.Status.Nodes {
@@ -1715,76 +1643,9 @@ func IsWorkflowSuspended(wf *wfv1.Workflow) bool {
 	return false
 }
 
-// TerminateWorkflow terminates a workflow by setting its spec.shutdown to ShutdownStrategyTerminate
-func TerminateWorkflow(ctx context.Context, wfClient v1alpha1.WorkflowInterface, name string) error {
-	return patchShutdownStrategy(ctx, wfClient, name, wfv1.ShutdownStrategyTerminate)
-}
-
-// StopWorkflow terminates a workflow by setting its spec.shutdown to ShutdownStrategyStop
-// Or terminates a single resume step referenced by nodeFieldSelector
-func StopWorkflow(ctx context.Context, wfClient v1alpha1.WorkflowInterface, hydrator hydrator.Interface, name string, nodeFieldSelector string, message string) error {
-	if len(nodeFieldSelector) > 0 {
-		return updateSuspendedNode(ctx, wfClient, hydrator, name, nodeFieldSelector, SetOperationValues{Phase: wfv1.NodeFailed, Message: message}, creator.ActionStop)
-	}
-	return patchShutdownStrategy(ctx, wfClient, name, wfv1.ShutdownStrategyStop)
-}
-
-type AlreadyShutdownError struct {
-	workflowName string
-	namespace    string
-}
-
-func (e AlreadyShutdownError) Error() string {
-	return fmt.Sprintf("cannot shutdown a completed workflow: workflow: %q, namespace: %q", e.workflowName, e.namespace)
-}
-
-// patchShutdownStrategy patches the shutdown strategy to a workflow.
-func patchShutdownStrategy(ctx context.Context, wfClient v1alpha1.WorkflowInterface, name string, strategy wfv1.ShutdownStrategy) error {
-	patchObj := map[string]any{
-		"spec": map[string]any{
-			"shutdown": strategy,
-		},
-	}
-	var action creator.ActionType
-	switch strategy {
-	case wfv1.ShutdownStrategyTerminate:
-		action = creator.ActionTerminate
-	case wfv1.ShutdownStrategyStop:
-		action = creator.ActionStop
-	default:
-		action = creator.ActionNone
-	}
-	userActionLabel := creator.UserActionLabel(ctx, action)
-	if userActionLabel != nil {
-		patchObj["metadata"] = map[string]any{
-			"labels": userActionLabel,
-		}
-	}
-	var err error
-	patch, err := json.Marshal(patchObj)
-	if err != nil {
-		return errors.InternalWrapError(err)
-	}
-	err = waitutil.Backoff(retry.DefaultRetry(ctx), func() (bool, error) {
-		wf, getErr := wfClient.Get(ctx, name, metav1.GetOptions{})
-		if getErr != nil {
-			return !errorsutil.IsTransientErr(ctx, getErr), getErr
-		}
-		if wf.Status.Fulfilled() {
-			return true, AlreadyShutdownError{wf.Name, wf.Namespace}
-		}
-		_, patchErr := wfClient.Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{})
-		if apierr.IsConflict(patchErr) {
-			return false, nil
-		}
-		return !errorsutil.IsTransientErr(ctx, patchErr), patchErr
-	})
-	return err
-}
-
 func SetWorkflow(ctx context.Context, wfClient v1alpha1.WorkflowInterface, hydrator hydrator.Interface, name string, nodeFieldSelector string, values SetOperationValues) error {
 	if nodeFieldSelector != "" {
-		return updateSuspendedNode(ctx, wfClient, hydrator, name, nodeFieldSelector, values, creator.ActionNone)
+		return updateSuspendedNode(ctx, wfClient, hydrator, name, nodeFieldSelector, values)
 	}
 	return fmt.Errorf("'set' currently only targets suspend nodes, use a node field selector to target them")
 }
