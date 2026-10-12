@@ -33,9 +33,9 @@ spec:
   "Always" retries on both errors and failures.
   Also available: `OnFailure` (default), "`OnError`", and "`OnTransientError`".
 * `backoff` is an exponential back-off
-* `nodeAntiAffinity` prevents running steps on the same host.
+* `nodeAntiAffinity` avoids running steps on the same host.
   By default it uses label `kubernetes.io/hostname` as the selector.
-  Its `type` controls how strictly earlier hosts are avoided (available after v4.2.0).
+  Its `type` controls how strictly a retry avoids earlier hosts (available after v4.2.0).
     * `Required` is the default, and is what an empty `nodeAntiAffinity: {}` gives you.
       It excludes previously tried hosts outright, so a retry stays unschedulable once every eligible host has been tried.
     * `Preferred` only de-prioritises them.
