@@ -4571,12 +4571,12 @@ MetricLabel is a single label for a prometheus metric
 
 ## RetryNodeAntiAffinity
 
-RetryNodeAntiAffinity prevents running steps on the hosts that previous attempts ran on. In order to identify hosts, it uses "kubernetes.io/hostname".
+RetryNodeAntiAffinity avoids running steps on the hosts that previous attempts ran on. In order to identify hosts, it uses "kubernetes.io/hostname".
 
 ### Fields
 | Field Name | Field Type | Description   |
 |:----------:|:----------:|---------------|
-|`type`|`string`|Type determines whether previously used hosts are excluded outright ("Required", the default) or merely de-prioritised ("Preferred"). Use "Preferred" when a retry should still be able to run on a previously used host once every eligible host has been tried, rather than staying pending.|
+|`type`|`string`|Type determines whether a retry excludes previously used hosts outright ("Required", the default) or merely de-prioritises them ("Preferred"). Use "Preferred" when a retry should still be able to run on a previously used host once every eligible host has been tried, rather than staying pending.|
 
 ## SyncDatabaseRef
 
