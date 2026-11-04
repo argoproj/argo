@@ -257,7 +257,8 @@ func (woc *wfOperationCtx) taskResultReconciliation(ctx context.Context) {
 		span.End()
 	}
 	woc.releasePooledTasks(ctx)
-	// A completed workflow is never written again.
+	// operate does no more processing on a completed workflow, as it could
+	// corrupt it, but this runs first; its pooled nodes are left alone too.
 	if woc.wf.Labels[common.LabelKeyCompleted] != "true" {
 		woc.checkPooledTasks(ctx)
 		woc.checkEndedPooledTasks(ctx)
