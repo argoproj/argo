@@ -19,6 +19,7 @@ import (
 	"github.com/argoproj/argo-workflows/v4/util/logging"
 	"github.com/argoproj/argo-workflows/v4/workflow/common"
 	"github.com/argoproj/argo-workflows/v4/workflow/controller/indexes"
+	"github.com/argoproj/argo-workflows/v4/workflow/dispatch"
 )
 
 var (
@@ -41,7 +42,8 @@ func (wfc *WorkflowController) newWorkflowTaskResultInformer(ctx context.Context
 		wfc.GetManagedNamespace(),
 		20*time.Minute,
 		cache.Indexers{
-			indexes.WorkflowIndex: indexes.MetaWorkflowIndexFunc,
+			indexes.WorkflowIndex:     indexes.MetaWorkflowIndexFunc,
+			indexes.WorkerPodUIDIndex: indexes.MetaNamespaceLabelIndexFunc(common.LabelKeyWorkerPodUID),
 		},
 		func(options *metav1.ListOptions) {
 			options.LabelSelector = labelSelector
@@ -60,7 +62,8 @@ func (wfc *WorkflowController) newWorkflowTaskResultInformer(ctx context.Context
 	return informer
 }
 
-// taskResultEventHandlers enqueues the result's workflow for every add and update.
+// taskResultEventHandlers enqueues the result's workflow for every add and
+// update, and for the deletion of a pooled task's claim.
 func (wfc *WorkflowController) taskResultEventHandlers(ctx context.Context) cache.ResourceEventHandlerFuncs {
 	return cache.ResourceEventHandlerFuncs{
 		AddFunc: func(newObj any) {
@@ -71,6 +74,7 @@ func (wfc *WorkflowController) taskResultEventHandlers(ctx context.Context) cach
 		UpdateFunc: func(old, newObj any) {
 			wfc.onWorkflowTaskResultUpdate(ctx, old.(*wfv1.WorkflowTaskResult), newObj.(*wfv1.WorkflowTaskResult))
 		},
+		DeleteFunc: wfc.enqueueWorkflowOfDeletedClaim,
 	}
 }
 
@@ -157,6 +161,19 @@ func outputsFinalized(result *wfv1.WorkflowTaskResult) bool {
 	return result.Labels[common.LabelKeyReportOutputsCompleted] == "true"
 }
 
+// enqueueWorkflowOfDeletedClaim requeues the workflow of a deleted result if
+// it was a pooled task's claim: its worker released it, or it was discarded
+// or interrupted. A pod's result going is no news to its workflow.
+func (wfc *WorkflowController) enqueueWorkflowOfDeletedClaim(obj any) {
+	result, ok := informerutil.Untombstone(obj).(*wfv1.WorkflowTaskResult)
+	if !ok {
+		return
+	}
+	if _, isClaim := dispatch.ClaimFromResult(result); isClaim {
+		wfc.enqueueWorkflowFromLabel(result)
+	}
+}
+
 func recentlyDeleted(ctx context.Context, node *wfv1.NodeStatus) bool {
 	return time.Since(node.FinishedAt.Time) <= envutil.LookupEnvDurationOr(ctx, "RECENTLY_DELETED_POD_DURATION", 2*time.Minute)
 }
@@ -180,6 +197,12 @@ func (woc *wfOperationCtx) taskResultReconciliation(ctx context.Context) {
 
 		label := result.Labels[common.LabelKeyReportOutputsCompleted]
 		_, span := woc.controller.tracing.StartReconcileTaskResult(ctx, resultName, label == "true")
+		// A pooled node's result is fenced by the node's ledger before its
+		// completed label is read.
+		if woc.reconcilePooledResult(ctx, result) {
+			span.End()
+			continue
+		}
 		// If the task result is completed, set the state to true.
 		switch label {
 		case "true":
@@ -232,4 +255,5 @@ func (woc *wfOperationCtx) taskResultReconciliation(ctx context.Context) {
 		}
 		span.End()
 	}
+	woc.releasePooledTasks(ctx)
 }
