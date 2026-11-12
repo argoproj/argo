@@ -25,3 +25,7 @@ func (c *Controller) TestingQueueNumRequeues(key string) int {
 func TestingNewController(podInformer cache.SharedIndexInformer) *Controller {
 	return &Controller{podInformer: podInformer}
 }
+
+func (c *Controller) TestingQueueLen() int {
+	return c.workqueue.Len()
+}
