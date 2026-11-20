@@ -181,9 +181,10 @@ type WorkflowController struct {
 	throttler                  sync.Throttler
 	workflowKeyLock            syncpkg.KeyLock // used to lock workflows for exclusive modification or access
 	sessionProxy               *utilsqldb.SessionProxy
-	memoSessionProxy           *utilsqldb.SessionProxy
-	memoQueries                memodb.MemoizationDB
-	memoizationLock            gosync.RWMutex
+	memoizationConfigLock      gosync.Mutex // serializes initialization/reconfiguration, never queries
+	memoizationInitialized     bool
+	memoizationConfig          string
+	memoCacheGCPeriod          time.Duration
 	offloadNodeStatusRepo      sqldb.OffloadNodeStatusRepo
 	hydrator                   hydrator.Interface
 	wfArchive                  sqldb.WorkflowArchive
@@ -225,11 +226,30 @@ const (
 	configMapResyncPeriod               = 20 * time.Minute
 )
 
+func memoizationGCPeriodFromEnv() (time.Duration, error) {
+	value := os.Getenv("MEMO_CACHE_GC_PERIOD_SECONDS")
+	if value == "" {
+		return 24 * time.Hour, nil
+	}
+	seconds, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || seconds > math.MaxInt64/int64(time.Second) {
+		return 0, fmt.Errorf("MEMO_CACHE_GC_PERIOD_SECONDS must be an integer number of seconds representable as a duration: %q", value)
+	}
+	if seconds <= 0 {
+		return 0, nil
+	}
+	return time.Duration(seconds) * time.Second, nil
+}
+
 // NewWorkflowController initializes a controller from its clients and startup configuration.
 // COMPLETED_REQUEUE_TIME_MS optionally sets the minimum delay before reconciling a
 // workflow after one of its nodes completes; unset or empty keeps normal rate limiting.
 // A non-positive, malformed or overflowing override returns an error before initialization.
 func NewWorkflowController(ctx context.Context, restConfig *rest.Config, kubeclientset kubernetes.Interface, wfclientset wfclientset.Interface, namespace, managedNamespace, executorImage, executorImagePullPolicy, executorLogFormat, configMap string, executorPlugins bool, workflowLevelExecutorPlugins bool) (*WorkflowController, error) {
+	memoCacheGCPeriod, err := memoizationGCPeriodFromEnv()
+	if err != nil {
+		return nil, err
+	}
 	minCompletionRequeueDelay, err := env.LookupEnvPositiveMilliseconds("COMPLETED_REQUEUE_TIME_MS")
 	if err != nil {
 		return nil, err
@@ -273,6 +293,7 @@ func NewWorkflowController(ctx context.Context, restConfig *rest.Config, kubecli
 		progressFileTickDuration:   env.LookupEnvDurationOr(ctx, common.EnvVarProgressFileTickDuration, 3*time.Second),
 		indexWorkflowSemaphoreKeys: os.Getenv("INDEX_WORKFLOW_SEMAPHORE_KEYS") != "false",
 		cacheGCPeriod:              env.LookupEnvDurationOr(ctx, "CACHE_GC_PERIOD", 0),
+		memoCacheGCPeriod:          memoCacheGCPeriod,
 		semaphoreNotifyDelay:       env.LookupEnvDurationOr(ctx, "SEMAPHORE_NOTIFY_DELAY", time.Second),
 		gcAfterNotHitDuration:      env.LookupEnvDurationOr(ctx, "CACHE_GC_AFTER_NOT_HIT_DURATION", 30*time.Second),
 		artifactGCRetryWindow:      env.LookupEnvDurationOr(ctx, "ARGO_ARTIFACT_GC_RETRY_WINDOW", 60*time.Minute),
@@ -337,39 +358,6 @@ func NewWorkflowController(ctx context.Context, restConfig *rest.Config, kubecli
 func (wfc *WorkflowController) newThrottler() sync.Throttler {
 	f := func(key string) { wfc.wfQueue.Add(key) }
 	return sync.NewMultiThrottler(wfc.Config.Parallelism, wfc.Config.NamespaceParallelism, f)
-}
-
-// getMemoizationQueries returns the currently configured memoization query backend.
-// If no backend is configured, it returns NullMemoizationDB to provide no-op behavior.
-func (wfc *WorkflowController) getMemoizationQueries() memodb.MemoizationDB {
-	wfc.memoizationLock.RLock()
-	defer wfc.memoizationLock.RUnlock()
-	if wfc.memoQueries == nil {
-		return memodb.NullMemoizationDB
-	}
-	return wfc.memoQueries
-}
-
-// setMemoizationQueries updates the memoization query backend used by the controller.
-// A nil backend is normalized to NullMemoizationDB to keep callers nil-safe.
-func (wfc *WorkflowController) setMemoizationQueries(queries memodb.MemoizationDB) {
-	if queries == nil {
-		queries = memodb.NullMemoizationDB
-	}
-	wfc.memoizationLock.Lock()
-	defer wfc.memoizationLock.Unlock()
-	wfc.memoQueries = queries
-}
-
-// withMemoizationQueries executes fn while holding a read lock on the memoization backend.
-// If no backend is configured, fn is invoked with NullMemoizationDB.
-func (wfc *WorkflowController) withMemoizationQueries(fn func(memodb.MemoizationDB) error) error {
-	wfc.memoizationLock.RLock()
-	defer wfc.memoizationLock.RUnlock()
-	if wfc.memoQueries == nil {
-		return fn(memodb.NullMemoizationDB)
-	}
-	return fn(wfc.memoQueries)
 }
 
 // runGCcontroller runs the workflow garbage collector controller
@@ -450,6 +438,7 @@ func (wfc *WorkflowController) Run(ctx context.Context, wfWorkers, workflowTTLWo
 		os.Exit(1)
 	}
 
+	defer wfc.cacheFactory.SetQueries(ctx, nil)
 	defer wfc.wfQueue.ShutDown()
 	// The archive workers block in Get() until the queue shuts down, so
 	// cancelling their context alone does not release them.
@@ -1014,45 +1003,31 @@ func (wfc *WorkflowController) memoizationCacheGarbageCollector(ctx context.Cont
 	logger = logger.WithField("component", "memo_cache_garbage_collector")
 	ctx = logging.WithLogger(ctx, logger)
 
-	periodSeconds := env.LookupEnvIntOr(ctx, "MEMO_CACHE_GC_PERIOD_SECONDS", 24*60*60)
-	if periodSeconds <= 0 {
-		logger.Info(ctx, "MEMO_CACHE_GC_PERIOD_SECONDS is zero or negative - cache GC disabled")
+	if wfc.memoCacheGCPeriod <= 0 || ctx.Err() != nil {
 		return
 	}
-	if int64(periodSeconds) > math.MaxInt64/int64(time.Second) {
-		logger.WithField("MEMO_CACHE_GC_PERIOD_SECONDS", periodSeconds).WithPanic().Error(ctx, "Memoization cache GC period exceeds the maximum duration")
+	prune := func() {
+		_ = wfc.cacheFactory.WithQueries(func(queries memodb.MemoizationDB) error {
+			if queries.IsEnabled() {
+				n, err := queries.Prune(ctx)
+				if err != nil {
+					logger.WithError(err).Error(ctx, "Failed to prune memoization cache")
+				} else {
+					logger.WithField("deleted", n).Info(ctx, "Memoization cache GC complete")
+				}
+			}
+			return nil
+		})
 	}
-	logger.Info(ctx, "Memoization cache GC goroutine started")
-
-	ticker := time.NewTicker(time.Duration(periodSeconds) * time.Second)
+	prune()
+	ticker := time.NewTicker(wfc.memoCacheGCPeriod)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			var (
-				n      int64
-				active bool
-			)
-			err := wfc.withMemoizationQueries(func(queries memodb.MemoizationDB) error {
-				if !queries.IsEnabled() {
-					return nil
-				}
-				active = true
-				logger.Info(ctx, "Performing memoization cache GC")
-				var err error
-				n, err = queries.Prune(ctx)
-				return err
-			})
-			if !active {
-				continue
-			}
-			if err != nil {
-				logger.WithError(err).Error(ctx, "Failed to prune memoization cache")
-			} else {
-				logger.WithField("deleted", n).Info(ctx, "Memoization cache GC complete")
-			}
+			prune()
 		}
 	}
 }
