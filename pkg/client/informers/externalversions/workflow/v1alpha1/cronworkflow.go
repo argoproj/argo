@@ -12,16 +12,45 @@ import (
 	workflowv1alpha1 "github.com/argoproj/argo-workflows/v4/pkg/client/listers/workflow/v1alpha1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	runtime "k8s.io/apimachinery/pkg/runtime"
+	schema "k8s.io/apimachinery/pkg/runtime/schema"
 	watch "k8s.io/apimachinery/pkg/watch"
 	cache "k8s.io/client-go/tools/cache"
 )
 
 // CronWorkflowInformer provides access to a shared informer and lister for
-// CronWorkflows.
+// CronWorkflows. Prefer using the type-safe variant (see [TypedCronWorkflowInformer]).
 type CronWorkflowInformer interface {
 	Informer() cache.SharedIndexInformer
 	Lister() workflowv1alpha1.CronWorkflowLister
 }
+
+// TypedCronWorkflowInformer provides access to a shared informer and lister for
+// CronWorkflows, including the type-safe TypedInformer variant.
+// It is a superset of CronWorkflowInformer.
+type TypedCronWorkflowInformer interface {
+	Informer() cache.SharedIndexInformer
+	TypedInformer() CronWorkflowIndexInformer
+	Lister() workflowv1alpha1.CronWorkflowLister
+}
+
+// CronWorkflowIndexInformer is a wrapper around the underlying [cache.SharedIndexInformer]
+// with type-safe variants of several methods.
+type CronWorkflowIndexInformer cache.TypedSharedIndexInformer[*apisworkflowv1alpha1.CronWorkflow]
+
+// CronWorkflowHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerFuncs] for CronWorkflow.
+type CronWorkflowHandlerFuncs = cache.TypedResourceEventHandlerFuncs[*apisworkflowv1alpha1.CronWorkflow]
+
+// CronWorkflowDetailedHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerDetailedFuncs] for CronWorkflow.
+type CronWorkflowDetailedHandlerFuncs = cache.TypedResourceEventHandlerDetailedFuncs[*apisworkflowv1alpha1.CronWorkflow]
+
+// CronWorkflowFilteringHandler is a specialization of [cache.TypedFilteringResourceEventHandler] for CronWorkflow.
+type CronWorkflowFilteringHandler = cache.TypedFilteringResourceEventHandler[*apisworkflowv1alpha1.CronWorkflow]
+
+// CronWorkflowIndexers is a specialization of [cache.TypedIndexers] for CronWorkflow.
+type CronWorkflowIndexers = cache.TypedIndexers[*apisworkflowv1alpha1.CronWorkflow]
+
+// DeletedCronWorkflow is a specialization of [cache.DeletedObject] for CronWorkflow.
+type DeletedCronWorkflow = cache.DeletedObject[*apisworkflowv1alpha1.CronWorkflow]
 
 type cronWorkflowInformer struct {
 	factory          internalinterfaces.SharedInformerFactory
@@ -32,55 +61,132 @@ type cronWorkflowInformer struct {
 // NewCronWorkflowInformer constructs a new informer for CronWorkflow type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedCronWorkflowInformer]).
 func NewCronWorkflowInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers cache.Indexers) cache.SharedIndexInformer {
-	return NewFilteredCronWorkflowInformer(client, namespace, resyncPeriod, indexers, nil)
+	return NewCronWorkflowInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers})
+}
+
+// NewTypedCronWorkflowInformer constructs a new informer for CronWorkflow type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedCronWorkflowInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers CronWorkflowIndexers) CronWorkflowIndexInformer {
+	return NewTypedCronWorkflowInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers)})
 }
 
 // NewFilteredCronWorkflowInformer constructs a new informer for CronWorkflow type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedFilteredCronWorkflowInformer]).
 func NewFilteredCronWorkflowInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers cache.Indexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) cache.SharedIndexInformer {
-	return cache.NewSharedIndexInformer(
+	return NewTypedCronWorkflowInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers, TweakListOptions: tweakListOptions})
+}
+
+// NewTypedFilteredCronWorkflowInformer constructs a new informer for CronWorkflow type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedFilteredCronWorkflowInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers CronWorkflowIndexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) CronWorkflowIndexInformer {
+	return NewTypedCronWorkflowInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers), TweakListOptions: tweakListOptions})
+}
+
+// NewCronWorkflowInformerWithOptions constructs a new informer for CronWorkflow type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedCronWorkflowInformerWithOptions]).
+func NewCronWorkflowInformerWithOptions(client versioned.Interface, namespace string, options internalinterfaces.InformerOptions) cache.SharedIndexInformer {
+	return NewTypedCronWorkflowInformerWithOptions(client, namespace, options)
+}
+
+// NewTypedCronWorkflowInformerWithOptions constructs a new informer for CronWorkflow type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedCronWorkflowInformerWithOptions(client versioned.Interface, namespace string, options internalinterfaces.InformerOptions) CronWorkflowIndexInformer {
+	gvr := schema.GroupVersionResource{Group: "argoproj.io", Version: "v1alpha1", Resource: "cronworkflows"}
+	identifier := options.InformerName.WithResource(gvr)
+	tweakListOptions := options.TweakListOptions
+	return cache.NewTypedSharedIndexInformer[*apisworkflowv1alpha1.CronWorkflow](cache.NewSharedIndexInformerWithOptions(
 		cache.ToListWatcherWithWatchListSemantics(&cache.ListWatch{
-			ListFunc: func(options v1.ListOptions) (runtime.Object, error) {
+			ListFunc: func(opts v1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.ArgoprojV1alpha1().CronWorkflows(namespace).List(context.Background(), options)
+				return client.ArgoprojV1alpha1().CronWorkflows(namespace).List(context.Background(), opts)
 			},
-			WatchFunc: func(options v1.ListOptions) (watch.Interface, error) {
+			WatchFunc: func(opts v1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.ArgoprojV1alpha1().CronWorkflows(namespace).Watch(context.Background(), options)
+				return client.ArgoprojV1alpha1().CronWorkflows(namespace).Watch(context.Background(), opts)
 			},
-			ListWithContextFunc: func(ctx context.Context, options v1.ListOptions) (runtime.Object, error) {
+			ListWithContextFunc: func(ctx context.Context, opts v1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.ArgoprojV1alpha1().CronWorkflows(namespace).List(ctx, options)
+				return client.ArgoprojV1alpha1().CronWorkflows(namespace).List(ctx, opts)
 			},
-			WatchFuncWithContext: func(ctx context.Context, options v1.ListOptions) (watch.Interface, error) {
+			WatchFuncWithContext: func(ctx context.Context, opts v1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.ArgoprojV1alpha1().CronWorkflows(namespace).Watch(ctx, options)
+				return client.ArgoprojV1alpha1().CronWorkflows(namespace).Watch(ctx, opts)
 			},
 		}, client),
 		&apisworkflowv1alpha1.CronWorkflow{},
-		resyncPeriod,
-		indexers,
-	)
+		cache.SharedIndexInformerOptions{
+			ResyncPeriod: options.ResyncPeriod,
+			Indexers:     options.Indexers,
+			Identifier:   identifier,
+		},
+	))
 }
 
 func (f *cronWorkflowInformer) defaultInformer(client versioned.Interface, resyncPeriod time.Duration) cache.SharedIndexInformer {
-	return NewFilteredCronWorkflowInformer(client, f.namespace, resyncPeriod, cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, f.tweakListOptions)
+	return NewTypedCronWorkflowInformerWithOptions(client, f.namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, InformerName: f.factory.InformerName(), TweakListOptions: f.tweakListOptions})
 }
 
 func (f *cronWorkflowInformer) Informer() cache.SharedIndexInformer {
-	return f.factory.InformerFor(&apisworkflowv1alpha1.CronWorkflow{}, f.defaultInformer)
+	return f.TypedInformer()
+}
+
+func (f *cronWorkflowInformer) TypedInformer() CronWorkflowIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisworkflowv1alpha1.CronWorkflow](f.factory.InformerFor(&apisworkflowv1alpha1.CronWorkflow{}, f.defaultInformer))
 }
 
 func (f *cronWorkflowInformer) Lister() workflowv1alpha1.CronWorkflowLister {
 	return workflowv1alpha1.NewCronWorkflowLister(f.Informer().GetIndexer())
+}
+
+// ToTypedCronWorkflowInformer converts an untyped informer into a TypedCronWorkflowInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *CronWorkflow. If that is not the case, calling type-safe methods of the returned
+// TypedCronWorkflowInformer leads to runtime panics. A safer alternative is to pass
+// around a TypedCronWorkflowInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToTypedCronWorkflowInformer(informer CronWorkflowInformer) TypedCronWorkflowInformer {
+	if informer, ok := informer.(TypedCronWorkflowInformer); ok {
+		return informer
+	}
+	return &cronWorkflowTypedInformerAdapter{informer}
+}
+
+type cronWorkflowTypedInformerAdapter struct {
+	CronWorkflowInformer
+}
+
+func (a *cronWorkflowTypedInformerAdapter) TypedInformer() CronWorkflowIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisworkflowv1alpha1.CronWorkflow](a.Informer())
+}
+
+// ToCronWorkflowIndexInformer converts an untyped informer into a CronWorkflowIndexInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *CronWorkflow. If that is not the case, calling type-safe methods of the returned
+// CronWorkflowIndexInformer leads to runtime panics. A safer alternative is to pass
+// around a CronWorkflowIndexInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToCronWorkflowIndexInformer(informer cache.SharedIndexInformer) CronWorkflowIndexInformer {
+	if informer, ok := informer.(CronWorkflowIndexInformer); ok {
+		return informer
+	}
+	return cache.NewTypedSharedIndexInformer[*apisworkflowv1alpha1.CronWorkflow](informer)
 }

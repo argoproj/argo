@@ -579,11 +579,21 @@ definitions:
                     ClusterTrustBundles will be unified and deduplicated.
                     +optional
                 type: string
+            user:
+                description: |-
+                    user is Optional: The owner UID of the created file.
+                    If specified, the item-level user field takes precedence over defaultUser.
+                    (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                    +featureGate=AtomicWriteVolumeUserFields
+                    +optional
+                format: int64
+                type: integer
         type: object
     ConfigMapEnvSource:
         description: |-
             The contents of the target ConfigMap's Data field will represent the
             key-value pairs as environment variables.
+            Keys in the BinaryData field are not currently propagated to container env vars.
         properties:
             name:
                 description: |-
@@ -610,7 +620,9 @@ definitions:
         description: +structType=atomic
         properties:
             key:
-                description: The key to select.
+                description: |-
+                    The key to select from the ConfigMap's Data field.
+                    Keys in the BinaryData field are not currently propagated to container env vars.
                 type: string
             name:
                 description: |-
@@ -690,6 +702,15 @@ definitions:
                     mode, like fsGroup, and the result can be other mode bits set.
                     +optional
                 format: int32
+                type: integer
+            defaultUser:
+                description: |-
+                    defaultUser is Optional: The owner UID of the created files by default.
+                    The defaultUser field is only used as a fallback when the item-level user field is unset.
+                    (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                    +featureGate=AtomicWriteVolumeUserFields
+                    +optional
+                format: int64
                 type: integer
             items:
                 description: |-
@@ -1408,6 +1429,15 @@ definitions:
                 type: string
             resourceFieldRef:
                 $ref: '#/definitions/ResourceFieldSelector'
+            user:
+                description: |-
+                    user is Optional: The owner UID of the created file.
+                    If specified, the item-level user field takes precedence over defaultUser.
+                    (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                    +featureGate=AtomicWriteVolumeUserFields
+                    +optional
+                format: int64
+                type: integer
         type: object
     DownwardAPIVolumeSource:
         description: Downward API volumes support ownership management and SELinux relabeling.
@@ -1424,6 +1454,15 @@ definitions:
                     mode, like fsGroup, and the result can be other mode bits set.
                     +optional
                 format: int32
+                type: integer
+            defaultUser:
+                description: |-
+                    defaultUser is Optional: The owner UID of the created files by default.
+                    The defaultUser field is only used as a fallback when the item-level user field is unset.
+                    (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                    +featureGate=AtomicWriteVolumeUserFields
+                    +optional
+                format: int64
                 type: integer
             items:
                 description: |-
@@ -1446,6 +1485,20 @@ definitions:
         properties:
             medium:
                 $ref: '#/definitions/StorageMedium'
+            mode:
+                description: |-
+                    mode specifies the permission bits for the emptyDir directory, in numeric
+                    notation (e.g., 0755, 01777). Must be a value between 0000 and 01777.
+                    If not specified, defaults to 0777.
+                    This might be in conflict with other options that affect the file
+                    mode, like fsGroup. If fsGroup is specified, the fsGroup permissions
+                    will override the mode specified here.
+                    This field has no effect on Windows.
+                    This field is alpha and requires EmptyDirVolumeMode featuregate to be enabled.
+                    +featureGate=EmptyDirVolumeMode
+                    +optional
+                format: int32
+                type: integer
             sizeLimit:
                 $ref: '#/definitions/Quantity'
         title: Represents an empty directory for a pod.
@@ -1603,6 +1656,8 @@ definitions:
             If a key maps to an empty Fields value, the field that key represents is part of the set.
 
             The exact format is defined in sigs.k8s.io/structured-merge-diff
+            +k8s:deepcopy-gen=false
+            +protobuf.options.marshal=false
             +protobuf.options.(gogoproto.goproto_stringer)=false
         title: FieldsV1 stores a set of fields in a data structure like a Trie, in JSON format.
         type: object
@@ -1744,6 +1799,8 @@ definitions:
         type: object
     GRPCAction:
         properties:
+            mode:
+                $ref: '#/definitions/GRPCProbeMode'
             port:
                 description: Port number of the gRPC service. Number must be in the range 1 to 65535.
                 format: int32
@@ -1759,6 +1816,10 @@ definitions:
                 type: string
         title: GRPCAction specifies an action involving a GRPC service.
         type: object
+    GRPCProbeMode:
+        description: +enum
+        title: GRPCProbeMode describes the connection mode for a gRPC probe.
+        type: string
     Gauge:
         description: |-
             Gauge is a Gauge prometheus metric
@@ -2005,6 +2066,8 @@ definitions:
                 type: string
             port:
                 $ref: '#/definitions/IntOrString'
+            protocol:
+                $ref: '#/definitions/HTTPProtocol'
             scheme:
                 $ref: '#/definitions/URIScheme'
         title: HTTPGetAction describes an action based on HTTP Get requests.
@@ -2027,6 +2090,12 @@ definitions:
         items:
             $ref: '#/definitions/HTTPHeader'
         type: array
+    HTTPProtocol:
+        description: |-
+            independently of the URI scheme.
+            +enum
+        title: HTTPProtocol selects the wire protocol for the HTTP probe,
+        type: string
     Header:
         description: Header indicate a key-value request header to be used when fetching artifacts over HTTP
         properties:
@@ -2236,6 +2305,15 @@ definitions:
                     May not contain the path element '..'.
                     May not start with the string '..'.
                 type: string
+            user:
+                description: |-
+                    user is Optional: The owner UID of the created file.
+                    If specified, the item-level user field takes precedence over defaultUser.
+                    (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                    +featureGate=AtomicWriteVolumeUserFields
+                    +optional
+                format: int64
+                type: integer
         title: Maps a string key to a path within a volume.
         type: object
     LabelSelector:
@@ -2409,6 +2487,7 @@ definitions:
                 type: string
         type: object
     ManagedFieldsOperationType:
+        description: '+k8s:alpha(since: "1.37")=+k8s:enum'
         title: ManagedFieldsOperationType is the type of operation which lead to a ManagedFieldsEntry being created.
         type: string
     ManifestFrom:
@@ -2730,7 +2809,9 @@ definitions:
             +structType=atomic
         properties:
             apiVersion:
-                description: API version of the referent.
+                description: |-
+                    API version of the referent.
+                    +k8s:alpha(since:"1.37")=+k8s:required
                 type: string
             blockOwnerDeletion:
                 description: |-
@@ -2753,11 +2834,13 @@ definitions:
                 description: |-
                     Kind of the referent.
                     More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+                    +k8s:alpha(since:"1.37")=+k8s:required
                 type: string
             name:
                 description: |-
                     Name of the referent.
                     More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names#names
+                    +k8s:alpha(since:"1.37")=+k8s:required
                 type: string
             uid:
                 $ref: '#/definitions/UID'
@@ -2873,6 +2956,7 @@ definitions:
                     Null for lists.
                     More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
                     +optional
+                    +k8s:alpha(since: "1.37")=+k8s:immutable
                 type: string
             deletionGracePeriodSeconds:
                 description: |-
@@ -2881,6 +2965,8 @@ definitions:
                     May only be shortened.
                     Read-only.
                     +optional
+                    +k8s:alpha(since: "1.37")=+k8s:optional
+                    +k8s:alpha(since: "1.37")=+k8s:immutable
                 format: int64
                 type: integer
             deletionTimestamp:
@@ -2904,6 +2990,8 @@ definitions:
                     Read-only.
                     More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata
                     +optional
+                    +k8s:alpha(since: "1.37")=+k8s:optional
+                    +k8s:alpha(since: "1.37")=+k8s:immutable
                 type: string
             finalizers:
                 description: |-
@@ -2947,6 +3035,8 @@ definitions:
                     A sequence number representing a specific generation of the desired state.
                     Populated by the system. Read-only.
                     +optional
+                    +k8s:alpha(since: "1.37")=+k8s:optional
+                    +k8s:alpha(since: "1.37")=+k8s:minimum=0
                 format: int64
                 type: integer
             labels:
@@ -2971,6 +3061,7 @@ definitions:
 
                     +optional
                     +listType=atomic
+                    +k8s:alpha(since: "1.37")=+k8s:optional
                 items:
                     $ref: '#/definitions/ManagedFieldsEntry'
                 type: array
@@ -3007,6 +3098,7 @@ definitions:
                     +patchStrategy=merge
                     +listType=map
                     +listMapKey=uid
+                    +k8s:alpha(since:"1.37")=+k8s:optional
                 items:
                     $ref: '#/definitions/OwnerReference'
                 type: array
@@ -3303,6 +3395,15 @@ definitions:
 
                     +required
                 type: string
+            user:
+                description: |-
+                    user is Optional: The owner UID of the created file.
+                    If specified, the item-level user field takes precedence over defaultUser.
+                    (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                    +featureGate=AtomicWriteVolumeUserFields
+                    +optional
+                format: int64
+                type: integer
             userAnnotations:
                 additionalProperties:
                     type: string
@@ -3332,6 +3433,14 @@ definitions:
         description: |-
             It adds a name to it that uniquely identifies the ResourceClaim inside the Pod.
             Containers that need access to the ResourceClaim reference it with this name.
+
+            When the DRAWorkloadResourceClaims feature gate is enabled and this Pod
+            belongs to a PodGroup, a PodResourceClaim is matched to a
+            PodGroupResourceClaim if all of their fields are equal (Name,
+            ResourceClaimName, and ResourceClaimTemplateName). A matched claim references
+            a single ResourceClaim shared across all Pods in the PodGroup, reserved for
+            the PodGroup in ResourceClaimStatus.ReservedFor rather than for individual
+            Pods.
         properties:
             name:
                 description: |-
@@ -3356,6 +3465,16 @@ definitions:
                     will also be deleted. The pod name and resource name, along with a
                     generated component, will be used to form a unique name for the
                     ResourceClaim, which will be recorded in pod.status.resourceClaimStatuses.
+
+                    When the DRAWorkloadResourceClaims feature gate is enabled and the pod
+                    belongs to a PodGroup that defines a PodGroupResourceClaim with the same
+                    Name and ResourceClaimTemplateName, this PodResourceClaim resolves to the
+                    ResourceClaim generated for the PodGroup. All pods in the group that
+                    define an equivalent PodResourceClaim matching the
+                    PodGroupResourceClaim's Name and ResourceClaimTemplateName share the same
+                    generated ResourceClaim. ResourceClaims generated for a PodGroup are
+                    owned by the PodGroup and their lifecycles are tied to the PodGroup
+                    instead of any individual pod.
 
                     This field is immutable and no changes will be made to the
                     corresponding ResourceClaim by the control plane after creating the
@@ -3582,6 +3701,15 @@ definitions:
                     mode, like fsGroup, and the result can be other mode bits set.
                     +optional
                 format: int32
+                type: integer
+            defaultUser:
+                description: |-
+                    defaultUser is Optional: The owner UID of the created files by default.
+                    The defaultUser field is only used as a fallback when the item-level user field is unset.
+                    (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                    +featureGate=AtomicWriteVolumeUserFields
+                    +optional
+                format: int64
                 type: integer
             sources:
                 description: |-
@@ -4440,6 +4568,15 @@ definitions:
                     +optional
                 format: int32
                 type: integer
+            defaultUser:
+                description: |-
+                    defaultUser is Optional: The owner UID of the created files by default.
+                    The defaultUser field is only used as a fallback when the item-level user field is unset.
+                    (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                    +featureGate=AtomicWriteVolumeUserFields
+                    +optional
+                format: int64
+                type: integer
             items:
                 description: |-
                     items If unspecified, each key-value pair in the Data field of the referenced
@@ -4599,6 +4736,15 @@ definitions:
                     path is the path relative to the mount point of the file to project the
                     token into.
                 type: string
+            user:
+                description: |-
+                    user is Optional: The owner UID of the created file.
+                    If specified, the item-level user field takes precedence over defaultUser.
+                    (Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled.
+                    +featureGate=AtomicWriteVolumeUserFields
+                    +optional
+                format: int64
+                type: integer
         type: object
     Signal:
         description: |-
@@ -4927,6 +5073,8 @@ definitions:
                     Key is the taint key that the toleration applies to. Empty means match all taint keys.
                     If the key is empty, operator must be Exists; this combination means to match all values and all keys.
                     +optional
+                    +k8s:alpha(since: "1.37")=+k8s:optional
+                    +k8s:alpha(since: "1.37")=+k8s:format=k8s-label-key
                 type: string
             operator:
                 $ref: '#/definitions/TolerationOperator'
@@ -5357,10 +5505,22 @@ definitions:
         type: object
     VolumeMount:
         properties:
-            mountPath:
+            bindMountOptions:
                 description: |-
-                    Path within the container at which the volume should be mounted.  Must
-                    not contain ':'.
+                    bindMountOptions is the list of additional bind mount options to apply when
+                    mounting this volume into the container. Allowed values are noexec,
+                    nodev, and nosuid. These are Linux mount options and have no effect on
+                    Windows nodes.
+                    This field is not supported with image volumes.
+                    This is an alpha field and requires enabling the VolumeBindMountOptions feature gate.
+                    +featureGate=VolumeBindMountOptions
+                    +optional
+                    +listType=set
+                items:
+                    type: string
+                type: array
+            mountPath:
+                description: Path within the container at which the volume should be mounted.
                 type: string
             mountPropagation:
                 $ref: '#/definitions/MountPropagationMode'

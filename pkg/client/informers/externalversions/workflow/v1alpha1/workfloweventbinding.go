@@ -12,16 +12,45 @@ import (
 	workflowv1alpha1 "github.com/argoproj/argo-workflows/v4/pkg/client/listers/workflow/v1alpha1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	runtime "k8s.io/apimachinery/pkg/runtime"
+	schema "k8s.io/apimachinery/pkg/runtime/schema"
 	watch "k8s.io/apimachinery/pkg/watch"
 	cache "k8s.io/client-go/tools/cache"
 )
 
 // WorkflowEventBindingInformer provides access to a shared informer and lister for
-// WorkflowEventBindings.
+// WorkflowEventBindings. Prefer using the type-safe variant (see [TypedWorkflowEventBindingInformer]).
 type WorkflowEventBindingInformer interface {
 	Informer() cache.SharedIndexInformer
 	Lister() workflowv1alpha1.WorkflowEventBindingLister
 }
+
+// TypedWorkflowEventBindingInformer provides access to a shared informer and lister for
+// WorkflowEventBindings, including the type-safe TypedInformer variant.
+// It is a superset of WorkflowEventBindingInformer.
+type TypedWorkflowEventBindingInformer interface {
+	Informer() cache.SharedIndexInformer
+	TypedInformer() WorkflowEventBindingIndexInformer
+	Lister() workflowv1alpha1.WorkflowEventBindingLister
+}
+
+// WorkflowEventBindingIndexInformer is a wrapper around the underlying [cache.SharedIndexInformer]
+// with type-safe variants of several methods.
+type WorkflowEventBindingIndexInformer cache.TypedSharedIndexInformer[*apisworkflowv1alpha1.WorkflowEventBinding]
+
+// WorkflowEventBindingHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerFuncs] for WorkflowEventBinding.
+type WorkflowEventBindingHandlerFuncs = cache.TypedResourceEventHandlerFuncs[*apisworkflowv1alpha1.WorkflowEventBinding]
+
+// WorkflowEventBindingDetailedHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerDetailedFuncs] for WorkflowEventBinding.
+type WorkflowEventBindingDetailedHandlerFuncs = cache.TypedResourceEventHandlerDetailedFuncs[*apisworkflowv1alpha1.WorkflowEventBinding]
+
+// WorkflowEventBindingFilteringHandler is a specialization of [cache.TypedFilteringResourceEventHandler] for WorkflowEventBinding.
+type WorkflowEventBindingFilteringHandler = cache.TypedFilteringResourceEventHandler[*apisworkflowv1alpha1.WorkflowEventBinding]
+
+// WorkflowEventBindingIndexers is a specialization of [cache.TypedIndexers] for WorkflowEventBinding.
+type WorkflowEventBindingIndexers = cache.TypedIndexers[*apisworkflowv1alpha1.WorkflowEventBinding]
+
+// DeletedWorkflowEventBinding is a specialization of [cache.DeletedObject] for WorkflowEventBinding.
+type DeletedWorkflowEventBinding = cache.DeletedObject[*apisworkflowv1alpha1.WorkflowEventBinding]
 
 type workflowEventBindingInformer struct {
 	factory          internalinterfaces.SharedInformerFactory
@@ -32,55 +61,132 @@ type workflowEventBindingInformer struct {
 // NewWorkflowEventBindingInformer constructs a new informer for WorkflowEventBinding type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedWorkflowEventBindingInformer]).
 func NewWorkflowEventBindingInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers cache.Indexers) cache.SharedIndexInformer {
-	return NewFilteredWorkflowEventBindingInformer(client, namespace, resyncPeriod, indexers, nil)
+	return NewWorkflowEventBindingInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers})
+}
+
+// NewTypedWorkflowEventBindingInformer constructs a new informer for WorkflowEventBinding type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedWorkflowEventBindingInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers WorkflowEventBindingIndexers) WorkflowEventBindingIndexInformer {
+	return NewTypedWorkflowEventBindingInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers)})
 }
 
 // NewFilteredWorkflowEventBindingInformer constructs a new informer for WorkflowEventBinding type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedFilteredWorkflowEventBindingInformer]).
 func NewFilteredWorkflowEventBindingInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers cache.Indexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) cache.SharedIndexInformer {
-	return cache.NewSharedIndexInformer(
+	return NewTypedWorkflowEventBindingInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers, TweakListOptions: tweakListOptions})
+}
+
+// NewTypedFilteredWorkflowEventBindingInformer constructs a new informer for WorkflowEventBinding type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedFilteredWorkflowEventBindingInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers WorkflowEventBindingIndexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) WorkflowEventBindingIndexInformer {
+	return NewTypedWorkflowEventBindingInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers), TweakListOptions: tweakListOptions})
+}
+
+// NewWorkflowEventBindingInformerWithOptions constructs a new informer for WorkflowEventBinding type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedWorkflowEventBindingInformerWithOptions]).
+func NewWorkflowEventBindingInformerWithOptions(client versioned.Interface, namespace string, options internalinterfaces.InformerOptions) cache.SharedIndexInformer {
+	return NewTypedWorkflowEventBindingInformerWithOptions(client, namespace, options)
+}
+
+// NewTypedWorkflowEventBindingInformerWithOptions constructs a new informer for WorkflowEventBinding type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedWorkflowEventBindingInformerWithOptions(client versioned.Interface, namespace string, options internalinterfaces.InformerOptions) WorkflowEventBindingIndexInformer {
+	gvr := schema.GroupVersionResource{Group: "argoproj.io", Version: "v1alpha1", Resource: "workfloweventbindings"}
+	identifier := options.InformerName.WithResource(gvr)
+	tweakListOptions := options.TweakListOptions
+	return cache.NewTypedSharedIndexInformer[*apisworkflowv1alpha1.WorkflowEventBinding](cache.NewSharedIndexInformerWithOptions(
 		cache.ToListWatcherWithWatchListSemantics(&cache.ListWatch{
-			ListFunc: func(options v1.ListOptions) (runtime.Object, error) {
+			ListFunc: func(opts v1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.ArgoprojV1alpha1().WorkflowEventBindings(namespace).List(context.Background(), options)
+				return client.ArgoprojV1alpha1().WorkflowEventBindings(namespace).List(context.Background(), opts)
 			},
-			WatchFunc: func(options v1.ListOptions) (watch.Interface, error) {
+			WatchFunc: func(opts v1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.ArgoprojV1alpha1().WorkflowEventBindings(namespace).Watch(context.Background(), options)
+				return client.ArgoprojV1alpha1().WorkflowEventBindings(namespace).Watch(context.Background(), opts)
 			},
-			ListWithContextFunc: func(ctx context.Context, options v1.ListOptions) (runtime.Object, error) {
+			ListWithContextFunc: func(ctx context.Context, opts v1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.ArgoprojV1alpha1().WorkflowEventBindings(namespace).List(ctx, options)
+				return client.ArgoprojV1alpha1().WorkflowEventBindings(namespace).List(ctx, opts)
 			},
-			WatchFuncWithContext: func(ctx context.Context, options v1.ListOptions) (watch.Interface, error) {
+			WatchFuncWithContext: func(ctx context.Context, opts v1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.ArgoprojV1alpha1().WorkflowEventBindings(namespace).Watch(ctx, options)
+				return client.ArgoprojV1alpha1().WorkflowEventBindings(namespace).Watch(ctx, opts)
 			},
 		}, client),
 		&apisworkflowv1alpha1.WorkflowEventBinding{},
-		resyncPeriod,
-		indexers,
-	)
+		cache.SharedIndexInformerOptions{
+			ResyncPeriod: options.ResyncPeriod,
+			Indexers:     options.Indexers,
+			Identifier:   identifier,
+		},
+	))
 }
 
 func (f *workflowEventBindingInformer) defaultInformer(client versioned.Interface, resyncPeriod time.Duration) cache.SharedIndexInformer {
-	return NewFilteredWorkflowEventBindingInformer(client, f.namespace, resyncPeriod, cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, f.tweakListOptions)
+	return NewTypedWorkflowEventBindingInformerWithOptions(client, f.namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, InformerName: f.factory.InformerName(), TweakListOptions: f.tweakListOptions})
 }
 
 func (f *workflowEventBindingInformer) Informer() cache.SharedIndexInformer {
-	return f.factory.InformerFor(&apisworkflowv1alpha1.WorkflowEventBinding{}, f.defaultInformer)
+	return f.TypedInformer()
+}
+
+func (f *workflowEventBindingInformer) TypedInformer() WorkflowEventBindingIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisworkflowv1alpha1.WorkflowEventBinding](f.factory.InformerFor(&apisworkflowv1alpha1.WorkflowEventBinding{}, f.defaultInformer))
 }
 
 func (f *workflowEventBindingInformer) Lister() workflowv1alpha1.WorkflowEventBindingLister {
 	return workflowv1alpha1.NewWorkflowEventBindingLister(f.Informer().GetIndexer())
+}
+
+// ToTypedWorkflowEventBindingInformer converts an untyped informer into a TypedWorkflowEventBindingInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *WorkflowEventBinding. If that is not the case, calling type-safe methods of the returned
+// TypedWorkflowEventBindingInformer leads to runtime panics. A safer alternative is to pass
+// around a TypedWorkflowEventBindingInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToTypedWorkflowEventBindingInformer(informer WorkflowEventBindingInformer) TypedWorkflowEventBindingInformer {
+	if informer, ok := informer.(TypedWorkflowEventBindingInformer); ok {
+		return informer
+	}
+	return &workflowEventBindingTypedInformerAdapter{informer}
+}
+
+type workflowEventBindingTypedInformerAdapter struct {
+	WorkflowEventBindingInformer
+}
+
+func (a *workflowEventBindingTypedInformerAdapter) TypedInformer() WorkflowEventBindingIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisworkflowv1alpha1.WorkflowEventBinding](a.Informer())
+}
+
+// ToWorkflowEventBindingIndexInformer converts an untyped informer into a WorkflowEventBindingIndexInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *WorkflowEventBinding. If that is not the case, calling type-safe methods of the returned
+// WorkflowEventBindingIndexInformer leads to runtime panics. A safer alternative is to pass
+// around a WorkflowEventBindingIndexInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToWorkflowEventBindingIndexInformer(informer cache.SharedIndexInformer) WorkflowEventBindingIndexInformer {
+	if informer, ok := informer.(WorkflowEventBindingIndexInformer); ok {
+		return informer
+	}
+	return cache.NewTypedSharedIndexInformer[*apisworkflowv1alpha1.WorkflowEventBinding](informer)
 }

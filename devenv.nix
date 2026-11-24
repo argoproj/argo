@@ -89,7 +89,7 @@ in
       MODULES=(
         "sigs.k8s.io/controller-tools@v0.18.0"
         # renovate: datasource=go depName=k8s.io/code-generator
-        "k8s.io/code-generator@v0.35.4"
+        "k8s.io/code-generator@v0.37.2"
         "k8s.io/kube-openapi@424119656bbf"
       )
 

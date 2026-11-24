@@ -36,7 +36,7 @@
             mockery = "3.8.1";
             controllerTools = "0.18.0";
             # renovate: datasource=go depName=k8s.io/code-generator
-            codeGenerator = "0.35.4";
+            codeGenerator = "0.37.2";
             # renovate: datasource=go depName=google.golang.org/protobuf
             protocGenGo = "1.36.12";
             # renovate: datasource=go depName=google.golang.org/grpc/cmd/protoc-gen-go-grpc
@@ -314,9 +314,9 @@
                 owner = "kubernetes";
                 repo = "code-generator";
                 rev = "v${version}";
-                sha256 = "sha256-rbwVqLeXE42gQPm53YAmz1BbSVQsMVe6BzGiIquGjYk=";
+                sha256 = "sha256-5c72/ySGNA1FtU0LVn4GyFvkIMUfD/FRtBgG5QrLqK4=";
               };
-              vendorHash = "sha256-H+ujA7hpzGqbRP+BuqNALg+RzwnB2vaS9Vf7kHOeHKg=";
+              vendorHash = "sha256-ZeeY4CLIwZ77pKK2yX2LoE83ij4Sp0Bs2u3xTIZOHsg=";
               doCheck = false;
             };
 

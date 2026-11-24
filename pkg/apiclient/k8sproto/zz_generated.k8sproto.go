@@ -11,7 +11,7 @@ import (
 // CreateOptions is metav1.CreateOptions as a field of an Argo Server API message.
 // Convert with CreateOptionsFrom and K8s.
 type CreateOptions struct {
-	metav1.TypeMeta `json:",inline"`
+	metav1.TypeMeta `json:""`
 	DryRun          []string `json:"dryRun,omitempty" protobuf:"bytes,1,rep,name=dryRun"`
 	FieldManager    string   `json:"fieldManager,omitempty" protobuf:"bytes,3,name=fieldManager"`
 	FieldValidation string   `json:"fieldValidation,omitempty" protobuf:"bytes,4,name=fieldValidation"`
@@ -38,7 +38,7 @@ func (o *CreateOptions) Size() int { return o.K8s().Size() }
 // DeleteOptions is metav1.DeleteOptions as a field of an Argo Server API message.
 // Convert with DeleteOptionsFrom and K8s.
 type DeleteOptions struct {
-	metav1.TypeMeta    `json:",inline"`
+	metav1.TypeMeta    `json:""`
 	GracePeriodSeconds *int64                `json:"gracePeriodSeconds,omitempty" protobuf:"varint,1,opt,name=gracePeriodSeconds"`
 	Preconditions      *metav1.Preconditions `json:"preconditions,omitempty" protobuf:"bytes,2,opt,name=preconditions"`
 	OrphanDependents   *bool                 `json:"orphanDependents,omitempty" protobuf:"varint,3,opt,name=orphanDependents"`
@@ -69,7 +69,7 @@ func (o *DeleteOptions) Size() int { return o.K8s().Size() }
 // GetOptions is metav1.GetOptions as a field of an Argo Server API message.
 // Convert with GetOptionsFrom and K8s.
 type GetOptions struct {
-	metav1.TypeMeta `json:",inline"`
+	metav1.TypeMeta `json:""`
 	ResourceVersion string `json:"resourceVersion,omitempty" protobuf:"bytes,1,opt,name=resourceVersion"`
 }
 
@@ -94,7 +94,7 @@ func (o *GetOptions) Size() int { return o.K8s().Size() }
 // ListOptions is metav1.ListOptions as a field of an Argo Server API message.
 // Convert with ListOptionsFrom and K8s.
 type ListOptions struct {
-	metav1.TypeMeta      `json:",inline"`
+	metav1.TypeMeta      `json:""`
 	LabelSelector        string                      `json:"labelSelector,omitempty" protobuf:"bytes,1,opt,name=labelSelector"`
 	FieldSelector        string                      `json:"fieldSelector,omitempty" protobuf:"bytes,2,opt,name=fieldSelector"`
 	Watch                bool                        `json:"watch,omitempty" protobuf:"varint,3,opt,name=watch"`
@@ -105,6 +105,7 @@ type ListOptions struct {
 	Limit                int64                       `json:"limit,omitempty" protobuf:"varint,7,opt,name=limit"`
 	Continue             string                      `json:"continue,omitempty" protobuf:"bytes,8,opt,name=continue"`
 	SendInitialEvents    *bool                       `json:"sendInitialEvents,omitempty" protobuf:"varint,11,opt,name=sendInitialEvents"`
+	ShardSelector        string                      `json:"shardSelector,omitempty" protobuf:"bytes,15,opt,name=shardSelector"`
 }
 
 // ListOptionsFrom converts a Kubernetes ListOptions. Nil stays nil.
@@ -152,7 +153,7 @@ func (o *Time) Size() int { return o.K8s().Size() }
 // Event is corev1.Event as a field of an Argo Server API message.
 // Convert with EventFrom and K8s.
 type Event struct {
-	metav1.TypeMeta     `json:",inline"`
+	metav1.TypeMeta     `json:""`
 	metav1.ObjectMeta   `json:"metadata" protobuf:"bytes,1,opt,name=metadata"`
 	InvolvedObject      corev1.ObjectReference  `json:"involvedObject" protobuf:"bytes,2,opt,name=involvedObject"`
 	Reason              string                  `json:"reason,omitempty" protobuf:"bytes,3,opt,name=reason"`
@@ -191,7 +192,7 @@ func (o *Event) Size() int { return o.K8s().Size() }
 // PodLogOptions is corev1.PodLogOptions as a field of an Argo Server API message.
 // Convert with PodLogOptionsFrom and K8s.
 type PodLogOptions struct {
-	metav1.TypeMeta              `json:",inline"`
+	metav1.TypeMeta              `json:""`
 	Container                    string       `json:"container,omitempty" protobuf:"bytes,1,opt,name=container"`
 	Follow                       bool         `json:"follow,omitempty" protobuf:"varint,2,opt,name=follow"`
 	Previous                     bool         `json:"previous,omitempty" protobuf:"varint,3,opt,name=previous"`

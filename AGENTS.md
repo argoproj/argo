@@ -15,6 +15,7 @@ Per-directory guidance lives in nested AGENTS.md files: `workflow/controller/AGE
 - Lint: `make lint` (golangci-lint `--fix` + UI lint — commit what `--fix` changes; CI runs `git diff --exit-code`).
 - Codegen: `make codegen -B`. Pre-PR: `make pre-commit -B` (= codegen, lint, docs).
 - Vendoring: use `make vendor`.
+- Kubernetes types embedded in Argo Server API messages are generated wrappers in `pkg/apiclient/k8sproto` (Kubernetes API types aren't google.golang.org/protobuf messages); convert with `k8sproto.<Type>From` and `.K8s()`.
 
 ## Conventions
 

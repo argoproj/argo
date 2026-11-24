@@ -14,6 +14,7 @@ Name | Type | Description | Notes
 **capacity** | **Map&lt;String, String&gt;** | capacity represents the actual resources of the underlying volume. |  [optional]
 **conditions** | [**List&lt;PersistentVolumeClaimCondition&gt;**](PersistentVolumeClaimCondition.md) | conditions is the current Condition of persistent volume claim. If underlying persistent volume is being resized then the Condition will be set to &#39;Resizing&#39;. |  [optional]
 **currentVolumeAttributesClassName** | **String** | currentVolumeAttributesClassName is the current name of the VolumeAttributesClass the PVC is using. When unset, there is no VolumeAttributeClass applied to this PersistentVolumeClaim |  [optional]
+**healthStatus** | [**VolumeHealthStatus**](VolumeHealthStatus.md) |  |  [optional]
 **modifyVolumeStatus** | [**ModifyVolumeStatus**](ModifyVolumeStatus.md) |  |  [optional]
 **phase** | **String** | phase represents the current phase of PersistentVolumeClaim. |  [optional]
 

@@ -16,7 +16,7 @@
     "json": "{\"name\":\"wf\",\"namespace\":\"argo\",\"getOptions\":{\"resourceVersion\":\"34\"}}"
   },
   "ListOptions": {
-    "proto": "0a046172676f12390a03613d62120f6d657461646174612e6e616d653d78180122023132281e38054205746f6b656e4801520c4e6f744f6c6465725468616e5801",
+    "proto": "0a046172676f123b0a03613d62120f6d657461646174612e6e616d653d78180122023132281e38054205746f6b656e4801520c4e6f744f6c6465725468616e58017a00",
     "json": "{\"namespace\":\"argo\",\"listOptions\":{\"labelSelector\":\"a=b\",\"fieldSelector\":\"metadata.name=x\",\"watch\":true,\"allowWatchBookmarks\":true,\"resourceVersion\":\"12\",\"resourceVersionMatch\":\"NotOlderThan\",\"timeoutSeconds\":30,\"limit\":5,\"continue\":\"token\",\"sendInitialEvents\":true}}"
   },
   "PodLogOptions": {

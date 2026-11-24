@@ -663,6 +663,7 @@ filesystem.
 | optional | boolean| `bool` |  | | If true, don't block pod startup if the referenced ClusterTrustBundle(s)</br>aren't available.  If using name, then the named ClusterTrustBundle is</br>allowed not to exist.  If using signerName, then the combination of</br>signerName and labelSelector is allowed to match zero</br>ClusterTrustBundles. </br>*Optional.*|  |
 | path | string| `string` |  | | Relative path from the volume root to write the bundle. |  |
 | signerName | string| `string` |  | | Select all ClusterTrustBundles that match this signer name.</br>Mutually-exclusive with name.  The contents of all selected</br>ClusterTrustBundles will be unified and deduplicated. </br>*Optional.*|  |
+| user | int64 (formatted integer)| `int64` |  | | user is Optional: The owner UID of the created file.</br>If specified, the item-level user field takes precedence over defaultUser.</br>(Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled. </br>*Optional.*|  |
 
 
 
@@ -671,6 +672,7 @@ filesystem.
 
 > The contents of the target ConfigMap's Data field will represent the
 key-value pairs as environment variables.
+Keys in the BinaryData field are not currently propagated to container env vars.
   
 
 
@@ -699,7 +701,7 @@ key-value pairs as environment variables.
 
 | Name | Type | Go type | Required | Default | Description | Example |
 |------|------|---------|:--------:| ------- |-------------|---------|
-| key | string| `string` |  | | The key to select. |  |
+| key | string| `string` |  | | The key to select from the ConfigMap's Data field.</br>Keys in the BinaryData field are not currently propagated to container env vars. |  |
 | name | string| `string` |  | | Name of the referent.</br>This field is effectively required, but due to backwards compatibility is</br>allowed to be empty. Instances of this type with an empty value here are</br>almost certainly wrong.</br>More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names</br>TODO: Drop `kubebuilder:default` when controller-gen doesn't need it https://github.com/kubernetes-sigs/kubebuilder/issues/3896. </br>*Optional; Default value: "".*|  |
 | optional | boolean| `bool` |  | | Specify whether the ConfigMap or its key must be defined </br>*Optional.*|  |
 
@@ -747,6 +749,7 @@ ConfigMap volumes support ownership management and SELinux relabeling.
 | Name | Type | Go type | Required | Default | Description | Example |
 |------|------|---------|:--------:| ------- |-------------|---------|
 | defaultMode | int32 (formatted integer)| `int32` |  | | defaultMode is optional: mode bits used to set permissions on created files by default.</br>Must be an octal value between 0000 and 0777 or a decimal value between 0 and 511.</br>YAML accepts both octal and decimal values, JSON requires decimal values for mode bits.</br>Defaults to 0644.</br>Directories within the path are not affected by this setting.</br>This might be in conflict with other options that affect the file</br>mode, like fsGroup, and the result can be other mode bits set. </br>*Optional.*|  |
+| defaultUser | int64 (formatted integer)| `int64` |  | | defaultUser is Optional: The owner UID of the created files by default.</br>The defaultUser field is only used as a fallback when the item-level user field is unset.</br>(Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled. </br>*Optional.*|  |
 | items | [][KeyToPath](#key-to-path)| `[]*KeyToPath` |  | | items if unspecified, each key-value pair in the Data field of the referenced</br>ConfigMap will be projected into the volume as a file whose name is the</br>key and content is the value. If specified, the listed keys will be</br>projected into the specified paths, and unlisted keys will not be</br>present. If a key is specified which is not present in the ConfigMap,</br>the volume setup will error unless it is marked optional. Paths must be</br>relative and may not contain the '..' path or start with '..'. </br>*Optional.*|  |
 | name | string| `string` |  | | Name of the referent.</br>This field is effectively required, but due to backwards compatibility is</br>allowed to be empty. Instances of this type with an empty value here are</br>almost certainly wrong.</br>More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names</br>TODO: Drop `kubebuilder:default` when controller-gen doesn't need it https://github.com/kubernetes-sigs/kubebuilder/issues/3896. </br>*Optional; Default value: "".*|  |
 | optional | boolean| `bool` |  | | optional specify whether the ConfigMap or its keys must be defined </br>*Optional.*|  |
@@ -1164,6 +1167,7 @@ mode.
 | mode | int32 (formatted integer)| `int32` |  | | Optional: mode bits used to set permissions on this file, must be an octal value</br>between 0000 and 0777 or a decimal value between 0 and 511.</br>YAML accepts both octal and decimal values, JSON requires decimal values for mode bits.</br>If not specified, the volume defaultMode will be used.</br>This might be in conflict with other options that affect the file</br>mode, like fsGroup, and the result can be other mode bits set. </br>*Optional.*|  |
 | path | string| `string` |  | | Required: Path is  the relative path name of the file to be created. Must not be absolute or contain the '..' path. Must be utf-8 encoded. The first item of the relative path must not start with '..' |  |
 | resourceFieldRef | [ResourceFieldSelector](#resource-field-selector)| `ResourceFieldSelector` |  | |  |  |
+| user | int64 (formatted integer)| `int64` |  | | user is Optional: The owner UID of the created file.</br>If specified, the item-level user field takes precedence over defaultUser.</br>(Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled. </br>*Optional.*|  |
 
 
 
@@ -1182,6 +1186,7 @@ mode.
 | Name | Type | Go type | Required | Default | Description | Example |
 |------|------|---------|:--------:| ------- |-------------|---------|
 | defaultMode | int32 (formatted integer)| `int32` |  | | Optional: mode bits to use on created files by default. Must be a</br>Optional: mode bits used to set permissions on created files by default.</br>Must be an octal value between 0000 and 0777 or a decimal value between 0 and 511.</br>YAML accepts both octal and decimal values, JSON requires decimal values for mode bits.</br>Defaults to 0644.</br>Directories within the path are not affected by this setting.</br>This might be in conflict with other options that affect the file</br>mode, like fsGroup, and the result can be other mode bits set. </br>*Optional.*|  |
+| defaultUser | int64 (formatted integer)| `int64` |  | | defaultUser is Optional: The owner UID of the created files by default.</br>The defaultUser field is only used as a fallback when the item-level user field is unset.</br>(Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled. </br>*Optional.*|  |
 | items | [][DownwardAPIVolumeFile](#downward-api-volume-file)| `[]*DownwardAPIVolumeFile` |  | | Items is a list of downward API volume file </br>*Optional.*|  |
 
 
@@ -1213,6 +1218,7 @@ can be used as map keys in json.
 | Name | Type | Go type | Required | Default | Description | Example |
 |------|------|---------|:--------:| ------- |-------------|---------|
 | medium | [StorageMedium](#storage-medium)| `StorageMedium` |  | |  |  |
+| mode | int32 (formatted integer)| `int32` |  | | mode specifies the permission bits for the emptyDir directory, in numeric</br>notation (e.g., 0755, 01777). Must be a value between 0000 and 01777.</br>If not specified, defaults to 0777.</br>This might be in conflict with other options that affect the file</br>mode, like fsGroup. If fsGroup is specified, the fsGroup permissions</br>will override the mode specified here.</br>This field has no effect on Windows.</br>This field is alpha and requires EmptyDirVolumeMode featuregate to be enabled. </br>*Optional.*|  |
 | sizeLimit | [Quantity](#quantity)| `Quantity` |  | |  |  |
 
 
@@ -1385,6 +1391,7 @@ or a string representing a sub-field or item. The string will follow one of thes
 If a key maps to an empty Fields value, the field that key represents is part of the set.
 
 The exact format is defined in sigs.k8s.io/structured-merge-diff
+
   
 
 
@@ -1509,8 +1516,22 @@ PDs support ownership management and SELinux relabeling.
 
 | Name | Type | Go type | Required | Default | Description | Example |
 |------|------|---------|:--------:| ------- |-------------|---------|
+| mode | [GRPCProbeMode](#g-rpc-probe-mode)| `GRPCProbeMode` |  | |  |  |
 | port | int32 (formatted integer)| `int32` |  | | Port number of the gRPC service. Number must be in the range 1 to 65535. |  |
 | service | string| `string` |  | | Service is the name of the service to place in the gRPC HealthCheckRequest</br>(see https://github.com/grpc/grpc/blob/master/doc/health-checking.md).</br>If this is not specified, the default behavior is defined by gRPC. </br>*Optional; Default value: "".*|  |
+
+
+
+### <span id="g-rpc-probe-mode"></span> GRPCProbeMode
+
+
+  
+
+
+
+| Name | Type | Go type | Default | Description | Example |
+|------|------|---------| ------- |-------------|---------|
+| GRPCProbeMode | string| string | |  |  |
 
 
 
@@ -1736,6 +1757,7 @@ into the Pod's container.
 | httpHeaders | [][HTTPHeader](#http-header)| `[]*HTTPHeader` |  | | Custom headers to set in the request. HTTP allows repeated headers. </br>*Optional.*|  |
 | path | string| `string` |  | | Path to access on the HTTP server. </br>*Optional.*|  |
 | port | [IntOrString](#int-or-string)| `IntOrString` |  | |  |  |
+| protocol | [HTTPProtocol](#http-protocol)| `HTTPProtocol` |  | |  |  |
 | scheme | [URIScheme](#uri-scheme)| `URIScheme` |  | |  |  |
 
 
@@ -1778,6 +1800,20 @@ into the Pod's container.
   
 
 [][HTTPHeader](#http-header)
+
+### <span id="http-protocol"></span> HTTPProtocol
+
+
+> independently of the URI scheme.
+  
+
+
+
+| Name | Type | Go type | Default | Description | Example |
+|------|------|---------| ------- |-------------|---------|
+| HTTPProtocol | string| string | | independently of the URI scheme.|  |
+
+
 
 ### <span id="header"></span> Header
 
@@ -1977,6 +2013,7 @@ ISCSI volumes support ownership management and SELinux relabeling.
 | key | string| `string` |  | | key is the key to project. |  |
 | mode | int32 (formatted integer)| `int32` |  | | mode is Optional: mode bits used to set permissions on this file.</br>Must be an octal value between 0000 and 0777 or a decimal value between 0 and 511.</br>YAML accepts both octal and decimal values, JSON requires decimal values for mode bits.</br>If not specified, the volume defaultMode will be used.</br>This might be in conflict with other options that affect the file</br>mode, like fsGroup, and the result can be other mode bits set. </br>*Optional.*|  |
 | path | string| `string` |  | | path is the relative path of the file to map the key to.</br>May not be an absolute path.</br>May not contain the path element '..'.</br>May not start with the string '..'. |  |
+| user | int64 (formatted integer)| `int64` |  | | user is Optional: The owner UID of the created file.</br>If specified, the item-level user field takes precedence over defaultUser.</br>(Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled. </br>*Optional.*|  |
 
 
 
@@ -2157,11 +2194,14 @@ that the fieldset applies to.
 ### <span id="managed-fields-operation-type"></span> ManagedFieldsOperationType
 
 
+>  "1.37")=
   
+
+
 
 | Name | Type | Go type | Default | Description | Example |
 |------|------|---------| ------- |-------------|---------|
-| ManagedFieldsOperationType | string| string | |  |  |
+| ManagedFieldsOperationType | string| string | |  "1.37")= |  |
 
 
 
@@ -2688,14 +2728,14 @@ PersistentVolumeClaim objects as part of an EphemeralVolumeSource.
 | Name | Type | Go type | Required | Default | Description | Example |
 |------|------|---------|:--------:| ------- |-------------|---------|
 | annotations | map of string| `map[string]string` |  | | Annotations is an unstructured key value map stored with a resource that may be</br>set by external tools to store and retrieve arbitrary metadata. They are not</br>queryable and should be preserved when modifying objects.</br>More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations </br>*Optional.*|  |
-| creationTimestamp | string| `string` |  | | CreationTimestamp is a timestamp representing the server time when this object was</br>created. It is not guaranteed to be set in happens-before order across separate operations.</br>Clients may not set this value. It is represented in RFC3339 form and is in UTC.</br>Populated by the system.</br>Read-only.</br>Null for lists.</br>More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata </br>*Optional.*|  |
-| deletionGracePeriodSeconds | int64 (formatted integer)| `int64` |  | | Number of seconds allowed for this object to gracefully terminate before</br>it will be removed from the system. Only set when deletionTimestamp is also set.</br>May only be shortened.</br>Read-only. </br>*Optional.*|  |
-| deletionTimestamp | string| `string` |  | | DeletionTimestamp is RFC 3339 date and time at which this resource will be deleted. This</br>field is set by the server when a graceful deletion is requested by the user, and is not</br>directly settable by a client. The resource is expected to be deleted (no longer visible</br>from resource lists, and not reachable by name) after the time in this field, once the</br>finalizers list is empty. As long as the finalizers list contains items, deletion is blocked.</br>Once the deletionTimestamp is set, this value may not be unset or be set further into the</br>future, although it may be shortened or the resource may be deleted prior to this time.</br>For example, a user may request that a pod is deleted in 30 seconds. The Kubelet will react</br>by sending a graceful termination signal to the containers in the pod. After that 30 seconds,</br>the Kubelet will send a hard termination signal (SIGKILL) to the container and after cleanup,</br>remove the pod from the API. In the presence of network partitions, this object may still</br>exist after this timestamp, until an administrator or automated process can determine the</br>resource is fully terminated.</br>If not set, graceful deletion of the object has not been requested.</br>Populated by the system when a graceful deletion is requested.</br>Read-only.</br>More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata </br>*Optional.*|  |
+| creationTimestamp | string| `string` |  | | CreationTimestamp is a timestamp representing the server time when this object was</br>created. It is not guaranteed to be set in happens-before order across separate operations.</br>Clients may not set this value. It is represented in RFC3339 form and is in UTC.</br>Populated by the system.</br>Read-only.</br>Null for lists.</br>More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata "1.37")= </br>*Optional.*|  |
+| deletionGracePeriodSeconds | int64 (formatted integer)| `int64` |  | | Number of seconds allowed for this object to gracefully terminate before</br>it will be removed from the system. Only set when deletionTimestamp is also set.</br>May only be shortened.</br>Read-only. "1.37")= "1.37")= </br>*Optional.*|  |
+| deletionTimestamp | string| `string` |  | | DeletionTimestamp is RFC 3339 date and time at which this resource will be deleted. This</br>field is set by the server when a graceful deletion is requested by the user, and is not</br>directly settable by a client. The resource is expected to be deleted (no longer visible</br>from resource lists, and not reachable by name) after the time in this field, once the</br>finalizers list is empty. As long as the finalizers list contains items, deletion is blocked.</br>Once the deletionTimestamp is set, this value may not be unset or be set further into the</br>future, although it may be shortened or the resource may be deleted prior to this time.</br>For example, a user may request that a pod is deleted in 30 seconds. The Kubelet will react</br>by sending a graceful termination signal to the containers in the pod. After that 30 seconds,</br>the Kubelet will send a hard termination signal (SIGKILL) to the container and after cleanup,</br>remove the pod from the API. In the presence of network partitions, this object may still</br>exist after this timestamp, until an administrator or automated process can determine the</br>resource is fully terminated.</br>If not set, graceful deletion of the object has not been requested.</br>Populated by the system when a graceful deletion is requested.</br>Read-only.</br>More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#metadata "1.37")= "1.37")= </br>*Optional.*|  |
 | finalizers | []string| `[]string` |  | | Must be empty before the object is deleted from the registry. Each entry</br>is an identifier for the responsible component that will remove the entry</br>from the list. If the deletionTimestamp of the object is non-nil, entries</br>in this list can only be removed.</br>Finalizers may be processed and removed in any order.  Order is NOT enforced</br>because it introduces significant risk of stuck finalizers.</br>finalizers is a shared field, any actor with permission can reorder it.</br>If the finalizer list is processed in order, then this can lead to a situation</br>in which the component responsible for the first finalizer in the list is</br>waiting for a signal (field value, external system, or other) produced by a</br>component responsible for a finalizer later in the list, resulting in a deadlock.</br>Without enforced ordering finalizers are free to order amongst themselves and</br>are not vulnerable to ordering changes in the list. </br>*Optional.*|  |
 | generateName | string| `string` |  | | GenerateName is an optional prefix, used by the server, to generate a unique</br>name ONLY IF the Name field has not been provided.</br>If this field is used, the name returned to the client will be different</br>than the name passed. This value will also be combined with a unique suffix.</br>The provided value has the same validation rules as the Name field,</br>and may be truncated by the length of the suffix required to make the value</br>unique on the server.</br>If this field is specified and the generated name exists, the server will return a 409.</br>Applied only if Name is not specified.</br>More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#idempotency </br>*Optional.*|  |
-| generation | int64 (formatted integer)| `int64` |  | | A sequence number representing a specific generation of the desired state.</br>Populated by the system. Read-only. </br>*Optional.*|  |
+| generation | int64 (formatted integer)| `int64` |  | | A sequence number representing a specific generation of the desired state.</br>Populated by the system. Read-only. "1.37")= "1.37")= </br>*Optional.*|  |
 | labels | map of string| `map[string]string` |  | | Map of string keys and values that can be used to organize and categorize</br>(scope and select) objects. May match selectors of replication controllers</br>and services.</br>More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels </br>*Optional.*|  |
-| managedFields | [][ManagedFieldsEntry](#managed-fields-entry)| `[]*ManagedFieldsEntry` |  | | ManagedFields maps workflow-id and version to the set of fields</br>that are managed by that workflow. This is mostly for internal</br>housekeeping, and users typically shouldn't need to set or</br>understand this field. A workflow can be the user's name, a</br>controller's name, or the name of a specific apply path like</br>"ci-cd". The set of fields is always in the version that the</br>workflow used when modifying the object.</br>*Optional.*|  |
+| managedFields | [][ManagedFieldsEntry](#managed-fields-entry)| `[]*ManagedFieldsEntry` |  | | ManagedFields maps workflow-id and version to the set of fields</br>that are managed by that workflow. This is mostly for internal</br>housekeeping, and users typically shouldn't need to set or</br>understand this field. A workflow can be the user's name, a</br>controller's name, or the name of a specific apply path like</br>"ci-cd". The set of fields is always in the version that the</br>workflow used when modifying the object.</br> "1.37")= </br>*Optional.*|  |
 | name | string| `string` |  | | Name must be unique within a namespace. Is required when creating resources, although</br>some resources may allow a client to request the generation of an appropriate name</br>automatically. Name is primarily intended for creation idempotence and configuration</br>definition.</br>Cannot be updated.</br>More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names#names </br>*Optional.*|  |
 | namespace | string| `string` |  | | Namespace defines the space within which each name must be unique. An empty namespace is</br>equivalent to the "default" namespace, but "default" is the canonical representation.</br>Not all objects are required to be scoped to a namespace - the value of this field for</br>those objects will be empty.</br>Must be a DNS_LABEL.</br>Cannot be updated.</br>More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces </br>*Optional.*|  |
 | ownerReferences | [][OwnerReference](#owner-reference)| `[]*OwnerReference` |  | | List of objects depended by this object. If ALL objects in the list have</br>been deleted, this object will be garbage collected. If this object is managed by a controller,</br>then an entry in this list will point to this controller, with the controller field set to true.</br>There cannot be more than one managing controller. </br>*Optional.*|  |
@@ -2868,6 +2908,7 @@ pod filesystem.
 | keyType | string| `string` |  | | The type of keypair Kubelet will generate for the pod.</br>Valid values are "RSA3072", "RSA4096", "ECDSAP256", "ECDSAP384",</br>"ECDSAP521", and "ED25519".|  |
 | maxExpirationSeconds | int32 (formatted integer)| `int32` |  | | maxExpirationSeconds is the maximum lifetime permitted for the</br>certificate.</br>Kubelet copies this value verbatim into the PodCertificateRequests it</br>generates for this projection.</br>If omitted, kube-apiserver will set it to 86400(24 hours). kube-apiserver</br>will reject values shorter than 3600 (1 hour).  The maximum allowable</br>value is 7862400 (91 days).</br>The signer implementation is then free to issue a certificate with any</br>lifetime *shorter* than MaxExpirationSeconds, but no shorter than 3600</br>seconds (1 hour).  This constraint is enforced by kube-apiserver.</br>`kubernetes.io` signers will never issue certificates with a lifetime</br>longer than 24 hours.</br>*Optional.*|  |
 | signerName | string| `string` |  | | Kubelet's generated CSRs will be addressed to this signer.|  |
+| user | int64 (formatted integer)| `int64` |  | | user is Optional: The owner UID of the created file.</br>If specified, the item-level user field takes precedence over defaultUser.</br>(Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled. </br>*Optional.*|  |
 | userAnnotations | map of string| `map[string]string` |  | | userAnnotations allow pod authors to pass additional information to</br>the signer implementation.  Kubernetes does not restrict or validate this</br>metadata in any way.</br>These values are copied verbatim into the `spec.unverifiedUserAnnotations` field of</br>the PodCertificateRequest objects that Kubelet creates.</br>Entries are subject to the same validation as object metadata annotations,</br>with the addition that all keys must be domain-prefixed. No restrictions</br>are placed on values, except an overall size limitation on the entire field.</br>Signers should document the keys and values they support. Signers should</br>deny requests that contain keys they do not recognize. |  |
 
 
@@ -2892,6 +2933,14 @@ when volume is mounted.
 
 > It adds a name to it that uniquely identifies the ResourceClaim inside the Pod.
 Containers that need access to the ResourceClaim reference it with this name.
+
+When the DRAWorkloadResourceClaims feature gate is enabled and this Pod
+belongs to a PodGroup, a PodResourceClaim is matched to a
+PodGroupResourceClaim if all of their fields are equal (Name,
+ResourceClaimName, and ResourceClaimTemplateName). A matched claim references
+a single ResourceClaim shared across all Pods in the PodGroup, reserved for
+the PodGroup in ResourceClaimStatus.ReservedFor rather than for individual
+Pods.
   
 
 
@@ -2904,7 +2953,7 @@ Containers that need access to the ResourceClaim reference it with this name.
 |------|------|---------|:--------:| ------- |-------------|---------|
 | name | string| `string` |  | | Name uniquely identifies this resource claim inside the pod.</br>This must be a DNS_LABEL. |  |
 | resourceClaimName | string| `string` |  | | ResourceClaimName is the name of a ResourceClaim object in the same</br>namespace as this pod.</br>Exactly one of ResourceClaimName and ResourceClaimTemplateName must</br>be set. |  |
-| resourceClaimTemplateName | string| `string` |  | | ResourceClaimTemplateName is the name of a ResourceClaimTemplate</br>object in the same namespace as this pod.</br>The template will be used to create a new ResourceClaim, which will</br>be bound to this pod. When this pod is deleted, the ResourceClaim</br>will also be deleted. The pod name and resource name, along with a</br>generated component, will be used to form a unique name for the</br>ResourceClaim, which will be recorded in pod.status.resourceClaimStatuses.</br>This field is immutable and no changes will be made to the</br>corresponding ResourceClaim by the control plane after creating the</br>ResourceClaim.</br>Exactly one of ResourceClaimName and ResourceClaimTemplateName must</br>be set. |  |
+| resourceClaimTemplateName | string| `string` |  | | ResourceClaimTemplateName is the name of a ResourceClaimTemplate</br>object in the same namespace as this pod.</br>The template will be used to create a new ResourceClaim, which will</br>be bound to this pod. When this pod is deleted, the ResourceClaim</br>will also be deleted. The pod name and resource name, along with a</br>generated component, will be used to form a unique name for the</br>ResourceClaim, which will be recorded in pod.status.resourceClaimStatuses.</br>When the DRAWorkloadResourceClaims feature gate is enabled and the pod</br>belongs to a PodGroup that defines a PodGroupResourceClaim with the same</br>Name and ResourceClaimTemplateName, this PodResourceClaim resolves to the</br>ResourceClaim generated for the PodGroup. All pods in the group that</br>define an equivalent PodResourceClaim matching the</br>PodGroupResourceClaim's Name and ResourceClaimTemplateName share the same</br>generated ResourceClaim. ResourceClaims generated for a PodGroup are</br>owned by the PodGroup and their lifecycles are tied to the PodGroup</br>instead of any individual pod.</br>This field is immutable and no changes will be made to the</br>corresponding ResourceClaim by the control plane after creating the</br>ResourceClaim.</br>Exactly one of ResourceClaimName and ResourceClaimTemplateName must</br>be set. |  |
 
 
 
@@ -3054,6 +3103,7 @@ alive or ready to receive traffic.
 | Name | Type | Go type | Required | Default | Description | Example |
 |------|------|---------|:--------:| ------- |-------------|---------|
 | defaultMode | int32 (formatted integer)| `int32` |  | | defaultMode are the mode bits used to set permissions on created files by default.</br>Must be an octal value between 0000 and 0777 or a decimal value between 0 and 511.</br>YAML accepts both octal and decimal values, JSON requires decimal values for mode bits.</br>Directories within the path are not affected by this setting.</br>This might be in conflict with other options that affect the file</br>mode, like fsGroup, and the result can be other mode bits set. </br>*Optional.*|  |
+| defaultUser | int64 (formatted integer)| `int64` |  | | defaultUser is Optional: The owner UID of the created files by default.</br>The defaultUser field is only used as a fallback when the item-level user field is unset.</br>(Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled. </br>*Optional.*|  |
 | sources | [][VolumeProjection](#volume-projection)| `[]*VolumeProjection` |  | | sources is the list of volume projections. Each entry in this list</br>handles one source. </br>*Optional.*|  |
 
 
@@ -3678,6 +3728,7 @@ Secret volumes support ownership management and SELinux relabeling.
 | Name | Type | Go type | Required | Default | Description | Example |
 |------|------|---------|:--------:| ------- |-------------|---------|
 | defaultMode | int32 (formatted integer)| `int32` |  | | defaultMode is Optional: mode bits used to set permissions on created files by default.</br>Must be an octal value between 0000 and 0777 or a decimal value between 0 and 511.</br>YAML accepts both octal and decimal values, JSON requires decimal values</br>for mode bits. Defaults to 0644.</br>Directories within the path are not affected by this setting.</br>This might be in conflict with other options that affect the file</br>mode, like fsGroup, and the result can be other mode bits set. </br>*Optional.*|  |
+| defaultUser | int64 (formatted integer)| `int64` |  | | defaultUser is Optional: The owner UID of the created files by default.</br>The defaultUser field is only used as a fallback when the item-level user field is unset.</br>(Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled. </br>*Optional.*|  |
 | items | [][KeyToPath](#key-to-path)| `[]*KeyToPath` |  | | items If unspecified, each key-value pair in the Data field of the referenced</br>Secret will be projected into the volume as a file whose name is the</br>key and content is the value. If specified, the listed keys will be</br>projected into the specified paths, and unlisted keys will not be</br>present. If a key is specified which is not present in the Secret,</br>the volume setup will error unless it is marked optional. Paths must be</br>relative and may not contain the '..' path or start with '..'. </br>*Optional.*|  |
 | optional | boolean| `bool` |  | | optional field specify whether the Secret or its keys must be defined </br>*Optional.*|  |
 | secretName | string| `string` |  | | secretName is the name of the secret in the pod's namespace to use.</br>More info: https://kubernetes.io/docs/concepts/storage/volumes#secret </br>*Optional.*|  |
@@ -3775,6 +3826,7 @@ otherwise).
 | audience | string| `string` |  | | audience is the intended audience of the token. A recipient of a token</br>must identify itself with an identifier specified in the audience of the</br>token, and otherwise should reject the token. The audience defaults to the</br>identifier of the apiserver. </br>*Optional.*|  |
 | expirationSeconds | int64 (formatted integer)| `int64` |  | | expirationSeconds is the requested duration of validity of the service</br>account token. As the token approaches expiration, the kubelet volume</br>plugin will proactively rotate the service account token. The kubelet will</br>start trying to rotate the token if the token is older than 80 percent of</br>its time to live or if the token is older than 24 hours.Defaults to 1 hour</br>and must be at least 10 minutes. </br>*Optional.*|  |
 | path | string| `string` |  | | path is the path relative to the mount point of the file to project the</br>token into. |  |
+| user | int64 (formatted integer)| `int64` |  | | user is Optional: The owner UID of the created file.</br>If specified, the item-level user field takes precedence over defaultUser.</br>(Alpha) This field requires the AtomicWriteVolumeUserFields feature gate to be enabled. </br>*Optional.*|  |
 
 
 
@@ -4085,7 +4137,7 @@ the triple <key,value,effect> using the matching operator <operator>.
 | Name | Type | Go type | Required | Default | Description | Example |
 |------|------|---------|:--------:| ------- |-------------|---------|
 | effect | [TaintEffect](#taint-effect)| `TaintEffect` |  | |  |  |
-| key | string| `string` |  | | Key is the taint key that the toleration applies to. Empty means match all taint keys.</br>If the key is empty, operator must be Exists; this combination means to match all values and all keys. </br>*Optional.*|  |
+| key | string| `string` |  | | Key is the taint key that the toleration applies to. Empty means match all taint keys.</br>If the key is empty, operator must be Exists; this combination means to match all values and all keys. "1.37")= "1.37")= </br>*Optional.*|  |
 | operator | [TolerationOperator](#toleration-operator)| `TolerationOperator` |  | |  |  |
 | tolerationSeconds | int64 (formatted integer)| `int64` |  | | TolerationSeconds represents the period of time the toleration (which must be</br>of effect NoExecute, otherwise this field is ignored) tolerates the taint. By default,</br>it is not set, which means tolerate the taint forever (do not evict). Zero and</br>negative values will be treated as 0 (evict immediately) by the system. </br>*Optional.*|  |
 | value | string| `string` |  | | Value is the taint value the toleration matches to.</br>If the operator is Exists, the value should be empty, otherwise just a regular string. </br>*Optional.*|  |
@@ -4359,7 +4411,8 @@ intent and helps make sure that UIDs and names do not get conflated.
 
 | Name | Type | Go type | Required | Default | Description | Example |
 |------|------|---------|:--------:| ------- |-------------|---------|
-| mountPath | string| `string` |  | | Path within the container at which the volume should be mounted.  Must</br>not contain ':'. |  |
+| bindMountOptions | []string| `[]string` |  | | bindMountOptions is the list of additional bind mount options to apply when</br>mounting this volume into the container. Allowed values are noexec,</br>nodev, and nosuid. These are Linux mount options and have no effect on</br>Windows nodes.</br>This field is not supported with image volumes.</br>This is an alpha field and requires enabling the VolumeBindMountOptions feature gate. </br>*Optional.*|  |
+| mountPath | string| `string` |  | | Path within the container at which the volume should be mounted. |  |
 | mountPropagation | [MountPropagationMode](#mount-propagation-mode)| `MountPropagationMode` |  | |  |  |
 | name | string| `string` |  | | This must match the Name of a Volume. |  |
 | readOnly | boolean| `bool` |  | | Mounted read-only if true, read-write otherwise (false or unspecified).</br>Defaults to false. </br>*Optional.*|  |
