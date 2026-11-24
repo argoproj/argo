@@ -7,11 +7,11 @@
 package workflowarchive
 
 import (
+	k8sproto "github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	v1alpha1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
-	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -26,7 +26,7 @@ const (
 
 type ListArchivedWorkflowsRequest struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
-	ListOptions *v1.ListOptions        `protobuf:"bytes,1,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
+	ListOptions *k8sproto.ListOptions  `protobuf:"bytes,1,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
 	NamePrefix  string                 `protobuf:"bytes,2,opt,name=namePrefix,proto3" json:"namePrefix,omitempty"`
 	Namespace   string                 `protobuf:"bytes,3,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	// Filter type used for name filtering. Exact | Contains | Prefix. Default to Exact
@@ -65,7 +65,7 @@ func (*ListArchivedWorkflowsRequest) Descriptor() ([]byte, []int) {
 	return file_pkg_apiclient_workflowarchive_workflow_archive_proto_rawDescGZIP(), []int{0}
 }
 
-func (x *ListArchivedWorkflowsRequest) GetListOptions() *v1.ListOptions {
+func (x *ListArchivedWorkflowsRequest) GetListOptions() *k8sproto.ListOptions {
 	if x != nil {
 		return x.ListOptions
 	}
@@ -295,7 +295,7 @@ func (x *ListArchivedWorkflowLabelKeysRequest) GetNamespace() string {
 
 type ListArchivedWorkflowLabelValuesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	ListOptions   *v1.ListOptions        `protobuf:"bytes,1,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
+	ListOptions   *k8sproto.ListOptions  `protobuf:"bytes,1,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
 	Namespace     string                 `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -331,7 +331,7 @@ func (*ListArchivedWorkflowLabelValuesRequest) Descriptor() ([]byte, []int) {
 	return file_pkg_apiclient_workflowarchive_workflow_archive_proto_rawDescGZIP(), []int{5}
 }
 
-func (x *ListArchivedWorkflowLabelValuesRequest) GetListOptions() *v1.ListOptions {
+func (x *ListArchivedWorkflowLabelValuesRequest) GetListOptions() *k8sproto.ListOptions {
 	if x != nil {
 		return x.ListOptions
 	}
@@ -581,7 +581,7 @@ var file_pkg_apiclient_workflowarchive_workflow_archive_proto_goTypes = []any{
 	(*ListArchivedWorkflowLabelValuesRequest)(nil), // 5: workflowarchive.ListArchivedWorkflowLabelValuesRequest
 	(*RetryArchivedWorkflowRequest)(nil),           // 6: workflowarchive.RetryArchivedWorkflowRequest
 	(*ResubmitArchivedWorkflowRequest)(nil),        // 7: workflowarchive.ResubmitArchivedWorkflowRequest
-	(*v1.ListOptions)(nil),                         // 8: k8s.io.apimachinery.pkg.apis.meta.v1.ListOptions
+	(*k8sproto.ListOptions)(nil),                   // 8: k8s.io.apimachinery.pkg.apis.meta.v1.ListOptions
 	(*v1alpha1.WorkflowList)(nil),                  // 9: github.com.argoproj.argo_workflows.v4.pkg.apis.workflow.v1alpha1.WorkflowList
 	(*v1alpha1.Workflow)(nil),                      // 10: github.com.argoproj.argo_workflows.v4.pkg.apis.workflow.v1alpha1.Workflow
 	(*v1alpha1.LabelKeys)(nil),                     // 11: github.com.argoproj.argo_workflows.v4.pkg.apis.workflow.v1alpha1.LabelKeys

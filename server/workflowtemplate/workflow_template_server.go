@@ -133,7 +133,7 @@ func (wts *Server) ListWorkflowTemplates(ctx context.Context, req *workflowtempl
 	k8sOptions := &v1.ListOptions{}
 
 	if req.ListOptions != nil {
-		k8sOptions = req.ListOptions
+		k8sOptions = req.ListOptions.K8s()
 	}
 
 	// Save the original Continue and Limit for custom filtering.

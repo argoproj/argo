@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 	workflowmocks "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow/mocks"
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
@@ -81,7 +82,7 @@ func Test_listWorkflows(t *testing.T) {
 func list(t *testing.T, listOptions *metav1.ListOptions, flags listFlags) (wfv1.Workflows, error) {
 	t.Helper()
 	c := &workflowmocks.WorkflowServiceClient{}
-	c.On("ListWorkflows", mock.Anything, &workflow.WorkflowListRequest{ListOptions: listOptions, Fields: flags.displayFields()}).Return(&wfv1.WorkflowList{Items: wfv1.Workflows{
+	c.On("ListWorkflows", mock.Anything, &workflow.WorkflowListRequest{ListOptions: k8sproto.ListOptionsFrom(listOptions), Fields: flags.displayFields()}).Return(&wfv1.WorkflowList{Items: wfv1.Workflows{
 		wfv1.Workflow{ObjectMeta: metav1.ObjectMeta{Name: "foo-", CreationTimestamp: metav1.Time{Time: time.Now().Add(-2 * time.Hour)}}, Status: wfv1.WorkflowStatus{FinishedAt: metav1.Time{Time: time.Now().Add(-2 * time.Hour)}}},
 		wfv1.Workflow{ObjectMeta: metav1.ObjectMeta{Name: "bar-", CreationTimestamp: metav1.Time{Time: time.Now()}}},
 		wfv1.Workflow{ObjectMeta: metav1.ObjectMeta{
@@ -98,7 +99,7 @@ func list(t *testing.T, listOptions *metav1.ListOptions, flags listFlags) (wfv1.
 func listEmpty(t *testing.T, listOptions *metav1.ListOptions, flags listFlags) (wfv1.Workflows, error) {
 	t.Helper()
 	c := &workflowmocks.WorkflowServiceClient{}
-	c.On("ListWorkflows", mock.Anything, &workflow.WorkflowListRequest{ListOptions: listOptions, Fields: defaultFields}).Return(&wfv1.WorkflowList{Items: wfv1.Workflows{}}, nil)
+	c.On("ListWorkflows", mock.Anything, &workflow.WorkflowListRequest{ListOptions: k8sproto.ListOptionsFrom(listOptions), Fields: defaultFields}).Return(&wfv1.WorkflowList{Items: wfv1.Workflows{}}, nil)
 	ctx := logging.TestContext(t.Context())
 	workflows, err := listWorkflows(ctx, c, flags)
 	return workflows, err

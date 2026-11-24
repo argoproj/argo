@@ -313,6 +313,11 @@ vendor/modules.txt: go.mod go.sum
 # _.primary/_.secondary.swagger.json are not built via protoc, so are excluded.
 $(filter-out pkg/apiclient/_.%,$(SWAGGER_FILES)) pkg/apiclient/artifact/artifact.swagger.json: vendor/modules.txt
 
+# The Kubernetes types embedded in API messages are generated as Go types in
+# pkg/apiclient/k8sproto, which the protobuf runtime can marshal; see its doc.go.
+K8SPROTO_GO_PKG := github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto
+K8SPROTO_MAP    := Mk8s.io/apimachinery/pkg/apis/meta/v1/generated.proto=$(K8SPROTO_GO_PKG),Mk8s.io/api/core/v1/generated.proto=$(K8SPROTO_GO_PKG)
+
 # protoc,my.proto
 define protoc
 	# protoc $(1)
@@ -328,9 +333,9 @@ define protoc
       -I /usr/local/include \
       -I $(CURDIR) \
       -I $(CURDIR)/proto_vendor \
-      --go_out=paths=source_relative:. \
-      --go-grpc_out=require_unimplemented_servers=false,paths=source_relative:. \
-      --grpc-gateway_out=paths=source_relative:. \
+      --go_out=paths=source_relative,$(K8SPROTO_MAP):. \
+      --go-grpc_out=require_unimplemented_servers=false,paths=source_relative,$(K8SPROTO_MAP):. \
+      --grpc-gateway_out=paths=source_relative,$(K8SPROTO_MAP):. \
       --openapiv2_out=openapi_naming_strategy=fqn:. \
       $(1)
     # Bridge gogo-generated v1alpha1 types (which lack ProtoReflect) to the
@@ -477,7 +482,12 @@ endif
 endif
 
 .PHONY: types
-types: check-pwd pkg/apis/workflow/v1alpha1/generated.proto pkg/apis/workflow/v1alpha1/openapi_generated.go pkg/apis/workflow/v1alpha1/zz_generated.deepcopy.go
+types: check-pwd pkg/apiclient/k8sproto/zz_generated.k8sproto.go pkg/apis/workflow/v1alpha1/generated.proto pkg/apis/workflow/v1alpha1/openapi_generated.go pkg/apis/workflow/v1alpha1/zz_generated.deepcopy.go
+
+# The wrappers mirror the vendored Kubernetes types, so regenerate them before
+# anything compiles pkg/apiclient against new k8s.io/* versions.
+pkg/apiclient/k8sproto/zz_generated.k8sproto.go: hack/k8sprotogen/main.go vendor/modules.txt
+	cd pkg/apiclient/k8sproto && go generate .
 
 .PHONY: swagger
 swagger: \

@@ -45,7 +45,7 @@ func NewWorkflowArchiveServer(wfArchive sqldb.WorkflowArchive, offloadNodeStatus
 func (w *archivedWorkflowServer) ListArchivedWorkflows(ctx context.Context, req *workflowarchivepkg.ListArchivedWorkflowsRequest) (*wfv1.WorkflowList, error) {
 	listOptions := metav1.ListOptions{}
 	if req.ListOptions != nil {
-		listOptions = *req.ListOptions
+		listOptions = *req.ListOptions.K8s()
 	}
 
 	options, err := sutils.BuildListOptions(listOptions, req.Namespace, req.NamePrefix, req.NameFilter, "", "")

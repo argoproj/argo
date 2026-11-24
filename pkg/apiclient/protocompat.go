@@ -4,8 +4,8 @@ import (
 	"fmt"
 
 	"google.golang.org/protobuf/proto"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	workflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 )
 
@@ -29,5 +29,5 @@ func init() {
 				r))
 		}
 	}()
-	_, _ = proto.Marshal(&workflowpkg.WorkflowGetRequest{GetOptions: &metav1.GetOptions{}})
+	_, _ = proto.Marshal(&workflowpkg.WorkflowGetRequest{GetOptions: &k8sproto.GetOptions{}})
 }

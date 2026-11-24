@@ -13,6 +13,7 @@ import (
 
 	"github.com/argoproj/argo-workflows/v4/cmd/argo/commands/client"
 	common "github.com/argoproj/argo-workflows/v4/cmd/argo/commands/common"
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	workflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	cmdutil "github.com/argoproj/argo-workflows/v4/util/cmd"
@@ -244,7 +245,7 @@ func submitWorkflows(ctx context.Context, serviceClient workflowpkg.WorkflowServ
 			Namespace:     wf.Namespace,
 			Workflow:      &wf,
 			ServerDryRun:  submitOpts.ServerDryRun,
-			CreateOptions: options,
+			CreateOptions: k8sproto.CreateOptionsFrom(options),
 		})
 		if err != nil {
 			return fmt.Errorf("failed to submit workflow: %w", err)

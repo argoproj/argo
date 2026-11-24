@@ -11,6 +11,7 @@ import (
 	apierr "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	sensorpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/sensor"
 	"github.com/argoproj/argo-workflows/v4/server/auth"
 	sutils "github.com/argoproj/argo-workflows/v4/server/utils"
@@ -75,14 +76,14 @@ func (s *sensorServer) SensorsLogs(in *sensorpkg.SensorsLogsRequest, svr sensorp
 		in.Namespace,
 		labelSelector,
 		in.Grep,
-		in.PodLogOptions,
+		in.PodLogOptions.K8s(),
 		func(pod *corev1.Pod, data []byte) error {
 			now := metav1.Now()
 			e := &sensorpkg.LogEntry{
 				Namespace:  pod.Namespace,
 				SensorName: pod.Labels["sensor-name"],
 				Level:      "info",
-				Time:       &now,
+				Time:       k8sproto.TimeFrom(&now),
 				Msg:        string(data),
 			}
 			_ = json.Unmarshal(data, e)
@@ -99,7 +100,7 @@ func (s *sensorServer) WatchSensors(in *sensorpkg.ListSensorsRequest, srv sensor
 	ctx := srv.Context()
 	listOptions := metav1.ListOptions{}
 	if in.ListOptions != nil {
-		listOptions = *in.ListOptions
+		listOptions = *in.ListOptions.K8s()
 	}
 	eventSourceInterface := auth.GetEventsClient(ctx).ArgoprojV1alpha1().Sensors(in.Namespace)
 	watcher, err := eventSourceInterface.Watch(ctx, listOptions)
