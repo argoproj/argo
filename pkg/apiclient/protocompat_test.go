@@ -5,8 +5,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	workflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 )
 
@@ -17,7 +17,7 @@ func TestProtoCompat_MarshalKubernetesTypes(t *testing.T) {
 	data, err := proto.Marshal(&workflowpkg.WorkflowGetRequest{
 		Name:       "wf",
 		Namespace:  "ns",
-		GetOptions: &metav1.GetOptions{ResourceVersion: "rv"},
+		GetOptions: &k8sproto.GetOptions{ResourceVersion: "rv"},
 	})
 	require.NoError(t, err)
 

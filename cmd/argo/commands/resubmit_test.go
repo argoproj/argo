@@ -9,6 +9,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/argoproj/argo-workflows/v4/cmd/argo/commands/common"
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	workflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 	workflowmocks "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow/mocks"
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
@@ -64,7 +65,7 @@ func Test_resubmitWorkflows(t *testing.T) {
 
 		wfListReq := &workflowpkg.WorkflowListRequest{
 			Namespace: "argo",
-			ListOptions: &metav1.ListOptions{
+			ListOptions: &k8sproto.ListOptions{
 				LabelSelector: resubmitOpts.labelSelector,
 			},
 			Fields: defaultFields,
@@ -105,7 +106,7 @@ func Test_resubmitWorkflows(t *testing.T) {
 
 		wfListReq := &workflowpkg.WorkflowListRequest{
 			Namespace: "argo",
-			ListOptions: &metav1.ListOptions{
+			ListOptions: &k8sproto.ListOptions{
 				LabelSelector: resubmitOpts.labelSelector,
 			},
 			Fields: defaultFields,

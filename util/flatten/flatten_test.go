@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflowarchive"
 )
 
@@ -16,7 +16,7 @@ func Test_flatten(t *testing.T) {
 		want map[string]string
 	}{
 		{"Empty", workflowarchive.ListArchivedWorkflowsRequest{}, map[string]string{}},
-		{"NotEmpty", workflowarchive.ListArchivedWorkflowsRequest{ListOptions: &metav1.ListOptions{
+		{"NotEmpty", workflowarchive.ListArchivedWorkflowsRequest{ListOptions: &k8sproto.ListOptions{
 			LabelSelector:       "foo=55",
 			FieldSelector:       "bar=66",
 			Watch:               false,

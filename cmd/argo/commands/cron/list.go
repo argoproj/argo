@@ -13,6 +13,7 @@ import (
 	"github.com/argoproj/argo-workflows/v4/cmd/argo/commands/client"
 	"github.com/argoproj/argo-workflows/v4/cmd/argo/commands/common"
 	cronworkflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/cronworkflow"
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	"github.com/argoproj/argo-workflows/v4/util/humanize"
 )
@@ -47,7 +48,7 @@ func NewListCommand() *cobra.Command {
 			listOpts.LabelSelector = listArgs.labelSelector
 			cronWfList, err := serviceClient.ListCronWorkflows(ctx, &cronworkflowpkg.ListCronWorkflowsRequest{
 				Namespace:   namespace,
-				ListOptions: &listOpts,
+				ListOptions: k8sproto.ListOptionsFrom(&listOpts),
 			})
 			if err != nil {
 				return err

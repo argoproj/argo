@@ -11,11 +11,11 @@
 package clusterworkflowtemplate
 
 import (
+	k8sproto "github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	v1alpha1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
-	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -31,7 +31,7 @@ const (
 type ClusterWorkflowTemplateCreateRequest struct {
 	state         protoimpl.MessageState            `protogen:"open.v1"`
 	Template      *v1alpha1.ClusterWorkflowTemplate `protobuf:"bytes,1,opt,name=template,proto3" json:"template,omitempty"`
-	CreateOptions *v1.CreateOptions                 `protobuf:"bytes,2,opt,name=createOptions,proto3" json:"createOptions,omitempty"`
+	CreateOptions *k8sproto.CreateOptions           `protobuf:"bytes,2,opt,name=createOptions,proto3" json:"createOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -73,7 +73,7 @@ func (x *ClusterWorkflowTemplateCreateRequest) GetTemplate() *v1alpha1.ClusterWo
 	return nil
 }
 
-func (x *ClusterWorkflowTemplateCreateRequest) GetCreateOptions() *v1.CreateOptions {
+func (x *ClusterWorkflowTemplateCreateRequest) GetCreateOptions() *k8sproto.CreateOptions {
 	if x != nil {
 		return x.CreateOptions
 	}
@@ -83,7 +83,7 @@ func (x *ClusterWorkflowTemplateCreateRequest) GetCreateOptions() *v1.CreateOpti
 type ClusterWorkflowTemplateGetRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	GetOptions    *v1.GetOptions         `protobuf:"bytes,2,opt,name=getOptions,proto3" json:"getOptions,omitempty"`
+	GetOptions    *k8sproto.GetOptions   `protobuf:"bytes,2,opt,name=getOptions,proto3" json:"getOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -125,7 +125,7 @@ func (x *ClusterWorkflowTemplateGetRequest) GetName() string {
 	return ""
 }
 
-func (x *ClusterWorkflowTemplateGetRequest) GetGetOptions() *v1.GetOptions {
+func (x *ClusterWorkflowTemplateGetRequest) GetGetOptions() *k8sproto.GetOptions {
 	if x != nil {
 		return x.GetOptions
 	}
@@ -134,7 +134,7 @@ func (x *ClusterWorkflowTemplateGetRequest) GetGetOptions() *v1.GetOptions {
 
 type ClusterWorkflowTemplateListRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	ListOptions   *v1.ListOptions        `protobuf:"bytes,1,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
+	ListOptions   *k8sproto.ListOptions  `protobuf:"bytes,1,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -169,7 +169,7 @@ func (*ClusterWorkflowTemplateListRequest) Descriptor() ([]byte, []int) {
 	return file_pkg_apiclient_clusterworkflowtemplate_cluster_workflow_template_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *ClusterWorkflowTemplateListRequest) GetListOptions() *v1.ListOptions {
+func (x *ClusterWorkflowTemplateListRequest) GetListOptions() *k8sproto.ListOptions {
 	if x != nil {
 		return x.ListOptions
 	}
@@ -233,9 +233,9 @@ func (x *ClusterWorkflowTemplateUpdateRequest) GetTemplate() *v1alpha1.ClusterWo
 }
 
 type ClusterWorkflowTemplateDeleteRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	DeleteOptions *v1.DeleteOptions      `protobuf:"bytes,2,opt,name=deleteOptions,proto3" json:"deleteOptions,omitempty"`
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Name          string                  `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	DeleteOptions *k8sproto.DeleteOptions `protobuf:"bytes,2,opt,name=deleteOptions,proto3" json:"deleteOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -277,7 +277,7 @@ func (x *ClusterWorkflowTemplateDeleteRequest) GetName() string {
 	return ""
 }
 
-func (x *ClusterWorkflowTemplateDeleteRequest) GetDeleteOptions() *v1.DeleteOptions {
+func (x *ClusterWorkflowTemplateDeleteRequest) GetDeleteOptions() *k8sproto.DeleteOptions {
 	if x != nil {
 		return x.DeleteOptions
 	}
@@ -323,7 +323,7 @@ func (*ClusterWorkflowTemplateDeleteResponse) Descriptor() ([]byte, []int) {
 type ClusterWorkflowTemplateLintRequest struct {
 	state         protoimpl.MessageState            `protogen:"open.v1"`
 	Template      *v1alpha1.ClusterWorkflowTemplate `protobuf:"bytes,1,opt,name=template,proto3" json:"template,omitempty"`
-	CreateOptions *v1.CreateOptions                 `protobuf:"bytes,2,opt,name=createOptions,proto3" json:"createOptions,omitempty"`
+	CreateOptions *k8sproto.CreateOptions           `protobuf:"bytes,2,opt,name=createOptions,proto3" json:"createOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -365,7 +365,7 @@ func (x *ClusterWorkflowTemplateLintRequest) GetTemplate() *v1alpha1.ClusterWork
 	return nil
 }
 
-func (x *ClusterWorkflowTemplateLintRequest) GetCreateOptions() *v1.CreateOptions {
+func (x *ClusterWorkflowTemplateLintRequest) GetCreateOptions() *k8sproto.CreateOptions {
 	if x != nil {
 		return x.CreateOptions
 	}
@@ -427,10 +427,10 @@ var file_pkg_apiclient_clusterworkflowtemplate_cluster_workflow_template_proto_g
 	(*ClusterWorkflowTemplateDeleteResponse)(nil), // 5: clusterworkflowtemplate.ClusterWorkflowTemplateDeleteResponse
 	(*ClusterWorkflowTemplateLintRequest)(nil),    // 6: clusterworkflowtemplate.ClusterWorkflowTemplateLintRequest
 	(*v1alpha1.ClusterWorkflowTemplate)(nil),      // 7: github.com.argoproj.argo_workflows.v4.pkg.apis.workflow.v1alpha1.ClusterWorkflowTemplate
-	(*v1.CreateOptions)(nil),                      // 8: k8s.io.apimachinery.pkg.apis.meta.v1.CreateOptions
-	(*v1.GetOptions)(nil),                         // 9: k8s.io.apimachinery.pkg.apis.meta.v1.GetOptions
-	(*v1.ListOptions)(nil),                        // 10: k8s.io.apimachinery.pkg.apis.meta.v1.ListOptions
-	(*v1.DeleteOptions)(nil),                      // 11: k8s.io.apimachinery.pkg.apis.meta.v1.DeleteOptions
+	(*k8sproto.CreateOptions)(nil),                // 8: k8s.io.apimachinery.pkg.apis.meta.v1.CreateOptions
+	(*k8sproto.GetOptions)(nil),                   // 9: k8s.io.apimachinery.pkg.apis.meta.v1.GetOptions
+	(*k8sproto.ListOptions)(nil),                  // 10: k8s.io.apimachinery.pkg.apis.meta.v1.ListOptions
+	(*k8sproto.DeleteOptions)(nil),                // 11: k8s.io.apimachinery.pkg.apis.meta.v1.DeleteOptions
 	(*v1alpha1.ClusterWorkflowTemplateList)(nil),  // 12: github.com.argoproj.argo_workflows.v4.pkg.apis.workflow.v1alpha1.ClusterWorkflowTemplateList
 }
 var file_pkg_apiclient_clusterworkflowtemplate_cluster_workflow_template_proto_depIdxs = []int32{

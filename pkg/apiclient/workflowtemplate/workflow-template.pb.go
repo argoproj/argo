@@ -11,11 +11,11 @@
 package workflowtemplate
 
 import (
+	k8sproto "github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	v1alpha1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
-	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -32,7 +32,7 @@ type WorkflowTemplateCreateRequest struct {
 	state         protoimpl.MessageState     `protogen:"open.v1"`
 	Namespace     string                     `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Template      *v1alpha1.WorkflowTemplate `protobuf:"bytes,2,opt,name=template,proto3" json:"template,omitempty"`
-	CreateOptions *v1.CreateOptions          `protobuf:"bytes,3,opt,name=createOptions,proto3" json:"createOptions,omitempty"`
+	CreateOptions *k8sproto.CreateOptions    `protobuf:"bytes,3,opt,name=createOptions,proto3" json:"createOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -81,7 +81,7 @@ func (x *WorkflowTemplateCreateRequest) GetTemplate() *v1alpha1.WorkflowTemplate
 	return nil
 }
 
-func (x *WorkflowTemplateCreateRequest) GetCreateOptions() *v1.CreateOptions {
+func (x *WorkflowTemplateCreateRequest) GetCreateOptions() *k8sproto.CreateOptions {
 	if x != nil {
 		return x.CreateOptions
 	}
@@ -92,7 +92,7 @@ type WorkflowTemplateGetRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Namespace     string                 `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	GetOptions    *v1.GetOptions         `protobuf:"bytes,3,opt,name=getOptions,proto3" json:"getOptions,omitempty"`
+	GetOptions    *k8sproto.GetOptions   `protobuf:"bytes,3,opt,name=getOptions,proto3" json:"getOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -141,7 +141,7 @@ func (x *WorkflowTemplateGetRequest) GetNamespace() string {
 	return ""
 }
 
-func (x *WorkflowTemplateGetRequest) GetGetOptions() *v1.GetOptions {
+func (x *WorkflowTemplateGetRequest) GetGetOptions() *k8sproto.GetOptions {
 	if x != nil {
 		return x.GetOptions
 	}
@@ -152,7 +152,7 @@ type WorkflowTemplateListRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	NamePattern   string                 `protobuf:"bytes,2,opt,name=namePattern,proto3" json:"namePattern,omitempty"`
-	ListOptions   *v1.ListOptions        `protobuf:"bytes,3,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
+	ListOptions   *k8sproto.ListOptions  `protobuf:"bytes,3,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -201,7 +201,7 @@ func (x *WorkflowTemplateListRequest) GetNamePattern() string {
 	return ""
 }
 
-func (x *WorkflowTemplateListRequest) GetListOptions() *v1.ListOptions {
+func (x *WorkflowTemplateListRequest) GetListOptions() *k8sproto.ListOptions {
 	if x != nil {
 		return x.ListOptions
 	}
@@ -273,10 +273,10 @@ func (x *WorkflowTemplateUpdateRequest) GetTemplate() *v1alpha1.WorkflowTemplate
 }
 
 type WorkflowTemplateDeleteRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Namespace     string                 `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	DeleteOptions *v1.DeleteOptions      `protobuf:"bytes,3,opt,name=deleteOptions,proto3" json:"deleteOptions,omitempty"`
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Name          string                  `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Namespace     string                  `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	DeleteOptions *k8sproto.DeleteOptions `protobuf:"bytes,3,opt,name=deleteOptions,proto3" json:"deleteOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -325,7 +325,7 @@ func (x *WorkflowTemplateDeleteRequest) GetNamespace() string {
 	return ""
 }
 
-func (x *WorkflowTemplateDeleteRequest) GetDeleteOptions() *v1.DeleteOptions {
+func (x *WorkflowTemplateDeleteRequest) GetDeleteOptions() *k8sproto.DeleteOptions {
 	if x != nil {
 		return x.DeleteOptions
 	}
@@ -372,7 +372,7 @@ type WorkflowTemplateLintRequest struct {
 	state         protoimpl.MessageState     `protogen:"open.v1"`
 	Namespace     string                     `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	Template      *v1alpha1.WorkflowTemplate `protobuf:"bytes,2,opt,name=template,proto3" json:"template,omitempty"`
-	CreateOptions *v1.CreateOptions          `protobuf:"bytes,3,opt,name=createOptions,proto3" json:"createOptions,omitempty"`
+	CreateOptions *k8sproto.CreateOptions    `protobuf:"bytes,3,opt,name=createOptions,proto3" json:"createOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -421,7 +421,7 @@ func (x *WorkflowTemplateLintRequest) GetTemplate() *v1alpha1.WorkflowTemplate {
 	return nil
 }
 
-func (x *WorkflowTemplateLintRequest) GetCreateOptions() *v1.CreateOptions {
+func (x *WorkflowTemplateLintRequest) GetCreateOptions() *k8sproto.CreateOptions {
 	if x != nil {
 		return x.CreateOptions
 	}
@@ -490,10 +490,10 @@ var file_pkg_apiclient_workflowtemplate_workflow_template_proto_goTypes = []any{
 	(*WorkflowTemplateDeleteResponse)(nil), // 5: workflowtemplate.WorkflowTemplateDeleteResponse
 	(*WorkflowTemplateLintRequest)(nil),    // 6: workflowtemplate.WorkflowTemplateLintRequest
 	(*v1alpha1.WorkflowTemplate)(nil),      // 7: github.com.argoproj.argo_workflows.v4.pkg.apis.workflow.v1alpha1.WorkflowTemplate
-	(*v1.CreateOptions)(nil),               // 8: k8s.io.apimachinery.pkg.apis.meta.v1.CreateOptions
-	(*v1.GetOptions)(nil),                  // 9: k8s.io.apimachinery.pkg.apis.meta.v1.GetOptions
-	(*v1.ListOptions)(nil),                 // 10: k8s.io.apimachinery.pkg.apis.meta.v1.ListOptions
-	(*v1.DeleteOptions)(nil),               // 11: k8s.io.apimachinery.pkg.apis.meta.v1.DeleteOptions
+	(*k8sproto.CreateOptions)(nil),         // 8: k8s.io.apimachinery.pkg.apis.meta.v1.CreateOptions
+	(*k8sproto.GetOptions)(nil),            // 9: k8s.io.apimachinery.pkg.apis.meta.v1.GetOptions
+	(*k8sproto.ListOptions)(nil),           // 10: k8s.io.apimachinery.pkg.apis.meta.v1.ListOptions
+	(*k8sproto.DeleteOptions)(nil),         // 11: k8s.io.apimachinery.pkg.apis.meta.v1.DeleteOptions
 	(*v1alpha1.WorkflowTemplateList)(nil),  // 12: github.com.argoproj.argo_workflows.v4.pkg.apis.workflow.v1alpha1.WorkflowTemplateList
 }
 var file_pkg_apiclient_workflowtemplate_workflow_template_proto_depIdxs = []int32{

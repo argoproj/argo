@@ -8,6 +8,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	workflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 )
 
@@ -17,7 +18,7 @@ func LogWorkflow(ctx context.Context, serviceClient workflowpkg.WorkflowServiceC
 		Name:       workflow,
 		Namespace:  namespace,
 		PodName:    podName,
-		LogOptions: logOptions,
+		LogOptions: k8sproto.PodLogOptionsFrom(logOptions),
 		Selector:   selector,
 		Grep:       grep,
 	})
