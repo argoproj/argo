@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -2583,6 +2584,24 @@ func TestSubstituteResourceManifestExpressions(t *testing.T) {
 	matches := patt.FindAllString(replaced, -1)
 	assert.Len(t, matches, 2)
 	assert.Equal(t, matches[0], matches[1])
+}
+
+func TestSubstituteResourceManifestExpressionsAllocations(t *testing.T) {
+	var manifest strings.Builder
+	for i := range 2000 {
+		fmt.Fprintf(&manifest, "{{=v%d}}", i)
+	}
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	replaced := SubstituteResourceManifestExpressions(manifest.String())
+	runtime.ReadMemStats(&after)
+
+	assert.NotContains(t, replaced, "{{")
+	placeholders := regexp.MustCompile(`placeholder-\d+`).FindAllString(replaced, -1)
+	assert.Len(t, placeholders, 2000)
+	// copying the manifest once per distinct expression allocated over 10000 times its size here
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(200*manifest.Len()))
 }
 
 var validWorkflowTemplateWithResourceManifest = `
