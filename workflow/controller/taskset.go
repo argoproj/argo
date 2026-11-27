@@ -233,6 +233,7 @@ func (woc *wfOperationCtx) reconcileTaskSet(ctx context.Context) error {
 				}
 			}
 			woc.updated = true
+			woc.taskSetNodeCompleted = woc.taskSetNodeCompleted || node.Fulfilled()
 		}
 	}
 	return woc.createTaskSet(ctx)

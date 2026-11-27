@@ -1090,6 +1090,9 @@ func (wfc *WorkflowController) processNextItem(ctx context.Context) bool {
 	endTime := time.Now()
 	wfc.metrics.OperationCompleted(ctx, endTime.Sub(startTime).Seconds())
 	wfc.recordWorkflowReconcile(ctx, woc.wf, reconcileStart, endTime)
+	if woc.taskSetNodeCompleted {
+		wfc.enqueueTaskSetCompletion(ctx, key, woc.wf)
+	}
 
 	// TODO: operate should return error if it was unable to operate properly
 	// so we can requeue the work for a later time

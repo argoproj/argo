@@ -112,7 +112,26 @@ func (wfc *WorkflowController) enqueueNodeCompletion(ctx context.Context, key st
 		wfc.wfQueue.AddRateLimited(key)
 		return
 	}
-	delay := wfc.completionRequeueDelay(workflowOwnerUID(owners), time.Now())
+	wfc.enqueueCompletionDelay(ctx, key, workflowOwnerUID(owners))
+}
+
+// enqueueTaskSetCompletion requeues a workflow whose reconcile just completed an
+// HTTP or plugin node, so the node's dependants start after the completion delay
+// rather than at the next routine event. The caller must have recorded that
+// reconcile, so the duty-cycled delay is measured from its end. With
+// COMPLETED_REQUEUE_TIME_MS unset, or once the workflow needs no further
+// reconciliation, nothing is enqueued.
+func (wfc *WorkflowController) enqueueTaskSetCompletion(ctx context.Context, key string, wf *wfv1.Workflow) {
+	if wfc.minCompletionRequeueDelay == nil || !reconciliationNeeded(wf) {
+		return
+	}
+	wfc.enqueueCompletionDelay(ctx, key, wf.UID)
+}
+
+// enqueueCompletionDelay enqueues the workflow with the given UID after its
+// duty-cycled completion delay. The caller must have enabled the floor.
+func (wfc *WorkflowController) enqueueCompletionDelay(ctx context.Context, key string, uid types.UID) {
+	delay := wfc.completionRequeueDelay(uid, time.Now())
 	wfc.metrics.RecordWorkflowCompletionRequeueDelay(ctx, delay.Seconds())
 	wfc.outdatedCompletionRetries.markEnqueuedByCompletion(key)
 	wfc.wfQueue.AddAfter(key, delay)

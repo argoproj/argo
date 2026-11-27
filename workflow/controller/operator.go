@@ -84,6 +84,11 @@ type wfOperationCtx struct {
 	// It is transient, in-memory only, and never persisted; the throttler uses it to
 	// keep the parallelism slot until a later successful reconciliation.
 	reapplyFailed bool
+	// taskSetNodeCompleted records that reconcileTaskSet completed an HTTP or plugin
+	// node. Its results are merged after reconcileTemplate, so the node's dependants
+	// only start in the next reconcile, which processNextItem requeues with the
+	// completion delay.
+	taskSetNodeCompleted bool
 	// log is a logging interfacg to correlate logs with a workflow
 	log logging.Logger
 	// controller reference to workflow controller
