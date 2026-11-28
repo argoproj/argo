@@ -1,0 +1,91 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  annotations:
+    workflows.argoproj.io/pod-name-format: v2
+  name: retry-multiparent
+  namespace: argo
+  labels:
+    workflows.argoproj.io/completed: "true"
+    workflows.argoproj.io/phase: Failed
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    dag:
+      tasks:
+      - name: P
+        template: echo
+      - name: G
+        template: echo
+        withItems: [a, b]
+      - name: X
+        template: echo
+        depends: P && G
+  - name: echo
+    container:
+      image: alpine:3.7
+      command: [echo]
+status:
+  phase: Failed
+  nodes:
+    retry-multiparent:
+      id: retry-multiparent
+      name: retry-multiparent
+      displayName: retry-multiparent
+      type: DAG
+      phase: Failed
+      templateName: main
+      children:
+      - retry-multiparent-P
+      - retry-multiparent-G
+    retry-multiparent-P:
+      id: retry-multiparent-P
+      name: retry-multiparent.P
+      displayName: P
+      type: Pod
+      phase: Succeeded
+      boundaryID: retry-multiparent
+      templateName: echo
+      children:
+      - retry-multiparent-X
+    retry-multiparent-G:
+      id: retry-multiparent-G
+      name: retry-multiparent.G
+      displayName: G
+      type: TaskGroup
+      phase: Succeeded
+      boundaryID: retry-multiparent
+      templateName: echo
+      nodeFlag: {}
+      children:
+      - retry-multiparent-G0
+      - retry-multiparent-G1
+    retry-multiparent-G0:
+      id: retry-multiparent-G0
+      name: retry-multiparent.G(0:a)
+      displayName: G(0:a)
+      type: Pod
+      phase: Succeeded
+      boundaryID: retry-multiparent
+      templateName: echo
+      children:
+      - retry-multiparent-X
+    retry-multiparent-G1:
+      id: retry-multiparent-G1
+      name: retry-multiparent.G(1:b)
+      displayName: G(1:b)
+      type: Pod
+      phase: Succeeded
+      boundaryID: retry-multiparent
+      templateName: echo
+      children:
+      - retry-multiparent-X
+    retry-multiparent-X:
+      id: retry-multiparent-X
+      name: retry-multiparent.X
+      displayName: X
+      type: Pod
+      phase: Failed
+      boundaryID: retry-multiparent
+      templateName: echo

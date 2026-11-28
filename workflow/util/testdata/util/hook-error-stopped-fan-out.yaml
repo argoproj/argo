@@ -1,0 +1,68 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: wf
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    dag:
+      tasks:
+      - {name: pre, template: run, withItems: ["0"]}
+      - {name: A, template: run, hooks: {exit: {template: run}}}
+      - {name: fan, template: run, withItems: ["0", "1"]}
+  - name: run
+    container: {image: alpine, command: [echo]}
+status:
+  phase: Error
+  nodes:
+    wf:
+      id: wf
+      name: wf
+      type: DAG
+      phase: Error
+      children: [wf-pre, wf-A, wf-fan]
+    wf-pre:
+      id: wf-pre
+      name: wf.pre
+      type: TaskGroup
+      boundaryID: wf
+      phase: Succeeded
+      finishedAt: "2026-01-01T10:02:00Z"
+      children: [wf-pre0]
+    wf-pre0:
+      id: wf-pre0
+      name: wf.pre(0:0)
+      type: Pod
+      boundaryID: wf
+      phase: Succeeded
+    wf-A:
+      id: wf-A
+      name: wf.A
+      type: Pod
+      boundaryID: wf
+      phase: Succeeded
+      children: [wf-A-exit]
+    wf-A-exit:
+      id: wf-A-exit
+      name: wf.A.onExit
+      type: Pod
+      boundaryID: wf
+      phase: Error
+      nodeFlag: {hooked: true}
+      finishedAt: "2026-01-01T10:01:00Z"
+    wf-fan:
+      id: wf-fan
+      name: wf.fan
+      type: TaskGroup
+      boundaryID: wf
+      phase: Succeeded
+      message: "items not started because a hook errored: 1"
+      finishedAt: "2026-01-01T10:00:00Z"
+      children: [wf-fan0]
+    wf-fan0:
+      id: wf-fan0
+      name: wf.fan(0:0)
+      type: Pod
+      boundaryID: wf
+      phase: Succeeded

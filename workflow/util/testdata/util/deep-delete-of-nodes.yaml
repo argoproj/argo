@@ -1,0 +1,148 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  creationTimestamp: "2020-09-16T16:07:54Z"
+  generateName: steps-
+  generation: 13
+  labels:
+    workflows.argoproj.io/completed: "true"
+    workflows.argoproj.io/phase: Failed
+  name: steps-9fkqc
+  resourceVersion: "383660"
+  selfLink: /apis/argoproj.io/v1alpha1/namespaces/argo/workflows/steps-9fkqc
+  uid: 241a39ef-4ff1-487f-8461-98df5d2b50fb
+spec:
+
+  entrypoint: foo
+  templates:
+  -
+    inputs: {}
+    metadata: {}
+    name: foo
+    outputs: {}
+    steps:
+    - -
+        name: pass
+        template: pass
+    - -
+        name: fail
+        template: fail
+  -
+    container:
+      args:
+      - exit 0
+      command:
+      - sh
+      - -c
+      image: alpine
+      name: ""
+      resources: {}
+    inputs: {}
+    metadata: {}
+    name: pass
+    outputs: {}
+  -
+    container:
+      args:
+      - exit 1
+      command:
+      - sh
+      - -c
+      image: alpine
+      name: ""
+      resources: {}
+    inputs: {}
+    metadata: {}
+    name: fail
+    outputs: {}
+status:
+  conditions:
+  - status: "True"
+    type: Completed
+  finishedAt: "2020-09-16T16:09:32Z"
+  message: child 'steps-9fkqc-3224593506' failed
+  nodes:
+    steps-9fkqc:
+      children:
+      - steps-9fkqc-2929074125
+      displayName: steps-9fkqc
+      finishedAt: "2020-09-16T16:09:32Z"
+      id: steps-9fkqc
+      message: child 'steps-9fkqc-3224593506' failed
+      name: steps-9fkqc
+      outboundNodes:
+      - steps-9fkqc-3224593506
+      phase: Failed
+      startedAt: "2020-09-16T16:07:54Z"
+      templateName: foo
+      templateScope: local/steps-9fkqc
+      type: Steps
+    steps-9fkqc-1411266092:
+      boundaryID: steps-9fkqc
+      children:
+      - steps-9fkqc-2862110744
+      displayName: pass
+      finishedAt: "2020-09-16T16:07:57Z"
+      hostNodeName: minikube
+      id: steps-9fkqc-1411266092
+      name: steps-9fkqc[0].pass
+      outputs:
+        exitCode: "0"
+      phase: Succeeded
+      resourcesDuration:
+        cpu: 2
+        memory: 1
+      startedAt: "2020-09-16T16:07:54Z"
+      templateName: pass
+      templateScope: local/steps-9fkqc
+      type: Pod
+    steps-9fkqc-2862110744:
+      boundaryID: steps-9fkqc
+      children:
+      - steps-9fkqc-3224593506
+      displayName: '[1]'
+      finishedAt: "2020-09-16T16:09:32Z"
+      id: steps-9fkqc-2862110744
+      message: child 'steps-9fkqc-3224593506' failed
+      name: steps-9fkqc[1]
+      phase: Failed
+      startedAt: "2020-09-16T16:07:59Z"
+      templateName: foo
+      templateScope: local/steps-9fkqc
+      type: StepGroup
+    steps-9fkqc-2929074125:
+      boundaryID: steps-9fkqc
+      children:
+      - steps-9fkqc-1411266092
+      displayName: '[0]'
+      finishedAt: "2020-09-16T16:07:59Z"
+      id: steps-9fkqc-2929074125
+      name: steps-9fkqc[0]
+      phase: Succeeded
+      startedAt: "2020-09-16T16:07:54Z"
+      templateName: foo
+      templateScope: local/steps-9fkqc
+      type: StepGroup
+    steps-9fkqc-3224593506:
+      boundaryID: steps-9fkqc
+      displayName: fail
+      finishedAt: "2020-09-16T16:09:30Z"
+      hostNodeName: minikube
+      id: steps-9fkqc-3224593506
+      message: failed with exit code 1
+      name: steps-9fkqc[1].fail
+      outputs:
+        exitCode: "1"
+      phase: Failed
+      resourcesDuration:
+        cpu: 2
+        memory: 1
+      startedAt: "2020-09-16T16:09:27Z"
+      templateName: fail
+      templateScope: local/steps-9fkqc
+      type: Pod
+  phase: Failed
+  resourcesDuration:
+    cpu: 4
+    memory: 2
+  startedAt: "2020-09-16T16:07:54Z"
