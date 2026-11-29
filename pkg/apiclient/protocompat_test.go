@@ -10,9 +10,8 @@ import (
 	workflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 )
 
-// The package-level init probe already ran by the time this test executes; this
-// pins that marshalling messages carrying Kubernetes types works (via the build
-// tag or the patched vendor tree — see protocompat.go).
+// Messages carrying Kubernetes types marshal with a plain build: no build tag
+// and no patched dependencies, because those fields hold k8sproto wrappers.
 func TestProtoCompat_MarshalKubernetesTypes(t *testing.T) {
 	data, err := proto.Marshal(&workflowpkg.WorkflowGetRequest{
 		Name:       "wf",
