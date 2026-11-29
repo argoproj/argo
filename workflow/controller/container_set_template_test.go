@@ -13,24 +13,7 @@ import (
 )
 
 func TestContainerSetTemplate(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(`
-metadata:
-  name: pod
-spec:
-  entrypoint: main
-  templates:
-    - name: main
-      volumes:
-       - name: workspace
-         emptyDir: { }
-      containerSet:
-        volumeMounts:
-          - name: workspace
-            mountPath: /workspace
-        containers:
-          - name: ctr-0
-            image: argoproj/argosay:v2
-`)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/container_set_template/basic.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -71,34 +54,7 @@ spec:
 }
 
 func TestContainerSetTemplateWithInputArtifacts(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(`
-metadata:
-  name: pod
-spec:
-  entrypoint: main
-  templates:
-    - name: main
-      inputs:
-        artifacts:
-         - name: in-0
-           path: /in/in-0
-           raw:
-             data: hi
-         - name: in-1
-           path: /workspace/in-1
-           raw:
-             data: hi
-      volumes:
-       - name: workspace
-         emptyDir: { }
-      containerSet:
-        volumeMounts:
-          - name: workspace
-            mountPath: /workspace
-        containers:
-          - name: main
-            image: argoproj/argosay:v2
-`)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/container_set_template/input-artifacts.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -149,35 +105,7 @@ spec:
 }
 
 func TestContainerSetTemplateWithOutputArtifacts(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(`
-metadata:
-  name: pod
-spec:
-  entrypoint: main
-  templates:
-    - name: main
-      volumes:
-       - name: workspace
-         emptyDir: { }
-      containerSet:
-        volumeMounts:
-          - name: workspace
-            mountPath: /workspace
-        containers:
-          - name: main
-            image: argoproj/argosay:v2
-            command: [ /argosay ]
-      outputs:
-        artifacts:
-         - name: in-0
-           path: /in/in-0
-           raw:
-             data: hi
-         - name: in-1
-           path: /workspace/in-1
-           raw:
-             data: hi
-`)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/container_set_template/output-artifacts.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
