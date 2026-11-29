@@ -46,6 +46,7 @@ A task's flow is a `Plan` of three phases (Prepare, Run, Collect) over named `St
 `server/apiserver` serves gRPC and grpc-gateway HTTP on one port; artifact up/download endpoints and the embedded UI (`ui/embed.go`) are mounted directly. Auth (`server/auth`) is chosen per-request from the Authorization header: `client` (caller's k8s token, their RBAC), `server` (server's service account), `sso` (OIDC claims mapped to service accounts via RBAC labels); gatekeeper interceptors stash per-request clients in ctx (`auth.GetWfClient(ctx)`). Workflow archive lives in `server/workflowarchive` over `persist/sqldb` (Postgres/MySQL).
 
 `pkg/apiclient` gives every CLI command four transports behind one interface: argo-server gRPC, HTTP1 fallback, offline (lint without a cluster), and direct-kube (no server — service logic runs in-process against the k8s API).
+Kubernetes types embedded in Argo Server API messages are generated wrappers in `pkg/apiclient/k8sproto` (Kubernetes API types aren't google.golang.org/protobuf messages); convert with `k8sproto.<Type>From` and `.K8s()`.
 
 ### Shared layers
 
