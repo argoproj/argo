@@ -1204,6 +1204,9 @@ func (tctx *templateValidationCtx) addOutputsToScope(ctx context.Context, tmpl *
 	if tmpl == nil {
 		return
 	}
+	if tmpl.IsPodType() {
+		scope[ref.PodName.Concretize(name)] = true
+	}
 	if tmpl.Daemon != nil && *tmpl.Daemon {
 		scope[ref.IP.Concretize(name)] = true
 	}

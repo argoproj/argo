@@ -4021,3 +4021,94 @@ func TestValidateGitRepoURL(t *testing.T) {
 		require.NoError(t, err)
 	})
 }
+
+// TestNodeRefPodName checks that {{steps.<name>.podName}} and
+// {{tasks.<name>.podName}} validate when the referenced step or task runs a
+// pod, and are rejected when it does not (#14980).
+func TestNodeRefPodName(t *testing.T) {
+	const tmpl = `
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: pod-name-
+spec:
+  entrypoint: main
+  templates:%s
+  - name: work
+    container:
+      image: alpine
+      command: [echo, hi]
+  - name: nested
+    steps:
+    - - name: inner
+        template: work
+  - name: print
+    inputs:
+      parameters:
+      - name: p
+    container:
+      image: alpine
+      command: [echo, "{{inputs.parameters.p}}"]
+`
+	for _, tc := range []struct {
+		name, main, wantErr string
+	}{
+		{"StepsPod", `
+  - name: main
+    steps:
+    - - name: a
+        template: work
+    - - name: b
+        template: print
+        arguments:
+          parameters:
+          - name: p
+            value: '{{steps.a.podName}}'`, ""},
+		{"DAGPod", `
+  - name: main
+    dag:
+      tasks:
+      - name: a
+        template: work
+      - name: b
+        depends: a
+        template: print
+        arguments:
+          parameters:
+          - name: p
+            value: '{{tasks.a.podName}}'`, ""},
+		{"StepsNotPod", `
+  - name: main
+    steps:
+    - - name: a
+        template: nested
+    - - name: b
+        template: print
+        arguments:
+          parameters:
+          - name: p
+            value: '{{steps.a.podName}}'`, "failed to resolve {{steps.a.podName}}"},
+		{"DAGNotPod", `
+  - name: main
+    dag:
+      tasks:
+      - name: a
+        template: nested
+      - name: b
+        depends: a
+        template: print
+        arguments:
+          parameters:
+          - name: p
+            value: '{{tasks.a.podName}}'`, "failed to resolve {{tasks.a.podName}}"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validate(logging.TestContext(t.Context()), fmt.Sprintf(tmpl, tc.main))
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.wantErr)
+			}
+		})
+	}
+}

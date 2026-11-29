@@ -6,6 +6,7 @@ import v "github.com/argoproj/argo-workflows/v4/util/variables"
 // tasks). The same shape applies to both; instantiated twice.
 type NodeRefKeys struct {
 	ID, Status, StartedAt, IP, HostNodeName *v.Key
+	PodName                                 *v.Key
 	FinishedAt, ExitCode                    *v.Key
 	OutputsResult                           *v.Key
 	OutputsParameterByName                  *v.Key
@@ -36,6 +37,7 @@ func nodeRef(pfx string, inKind v.TemplateKind) NodeRefKeys {
 		StartedAt:     def(".startedAt", "RFC3339 start time (set at controller node-init, before pod creation; populated for all node types)", v.PhAfterNodeInit),
 		IP:            def(".ip", "Pod IP", v.PhAfterPodStart),
 		HostNodeName:  def(".hostNodeName", "Underlying k8s node name", v.PhAfterPodStart),
+		PodName:       def(".podName", "Name of the pod that ran the node (pod-producing templates; the last attempt's pod when retried)", v.PhAfterNodeInit),
 		FinishedAt:    def(".finishedAt", "RFC3339 finish time", v.PhAfterNodeComplete),
 		ExitCode:      def(".exitCode", "Container exit code", v.PhAfterNodeComplete),
 		OutputsResult: def(".outputs.result", "Captured stdout (non-loop nodes)", v.PhAfterNodeSucceeded),
