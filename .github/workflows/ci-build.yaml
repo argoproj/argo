@@ -208,10 +208,6 @@ jobs:
           # one, where 20 parallel test binaries run out of memory.
           GO_TEST_PARALLELISM: ${{ github.event.repository.private && '4' || '20' }}
           KUBECONFIG: /dev/null
-          # This job runs go test directly (not through make), so it must set the
-          # tag the Makefile normally exports: without it, Kubernetes v0.35 types
-          # lack ProtoMessage() and pkg/apiclient's startup probe fails.
-          GOFLAGS: -tags=kubernetes_protomessage_one_more_release
       - name: Upload coverage report
         # runs on PRs as well as main so codecov can comment a coverage report on the PR
         if: github.repository == 'argoproj/argo-workflows'

@@ -1,16 +1,5 @@
 export SHELL:=bash
 export SHELLOPTS:=$(if $(SHELLOPTS),$(SHELLOPTS):)pipefail:errexit
-# Kubernetes v1.35 (k8s.io/* v0.35) moved ProtoMessage() behind this build tag;
-# k8s v1.36 removes it entirely. With the tag, k8s types keep satisfying
-# protoiface.MessageV1, so the protoadapt legacy bridge works. This export only
-# reaches builds driven through make — plain `go build`/`go test`/gopls get no
-# tag and instead rely on the patched vendor tree from hack/vendor-patches.sh
-# (which `make vendor` maintains; plain `go mod vendor` silently reverts it).
-# Module consumers of pkg/apiclient get neither: see the compatibility probe in
-# pkg/apiclient/protocompat.go and docs/upgrading.md.
-# Note: because Go takes the last -tags flag, a caller-supplied GOFLAGS=-tags=x
-# is overridden by this append for make-driven builds.
-export GOFLAGS += -tags=kubernetes_protomessage_one_more_release
 
 .PHONY: help
 help: ## Showcase the help instructions for all documented `make` commands (not an exhaustive list)
@@ -249,7 +238,6 @@ proto-vendor: proto_vendor
 .PHONY: vendor
 vendor:
 	go mod vendor
-	hack/vendor-patches.sh
 override LDFLAGS += \
   -X github.com/argoproj/argo-workflows/v4.version=$(VERSION) \
   -X github.com/argoproj/argo-workflows/v4.buildDate=$(BUILD_DATE) \
