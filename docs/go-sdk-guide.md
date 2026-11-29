@@ -15,25 +15,15 @@ go get github.com/argoproj/argo-workflows/v4@latest
 - Go 1.24 or later
 - Kubernetes 1.28+ (if using Kubernetes client)
 - Argo Workflows v4.0+ installed in your cluster
-- If you use the Argo Server client (`pkg/apiclient`) from v4.2 or later: Kubernetes client libraries (`k8s.io/*`) v0.35, because `pkg/apiclient` does not compile against `k8s.io/client-go` v0.36
+- If you use the Argo Server client (`pkg/apiclient`) from v4.2 or later: Kubernetes client libraries (`k8s.io/*`) v0.35, as described in [Building programs that use the Argo Server client](#building-programs-that-use-the-argo-server-client)
 
-### Kubernetes types in API requests and responses
+### Building programs that use the Argo Server client
 
-The Argo Server client (`pkg/apiclient`) is generated with protoc-gen-go.
-Kubernetes API types can't be used as protobuf messages there, so request and response fields that carry one use a type from `github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto` with the same fields.
-Convert with `k8sproto.<Type>From(...)` and `.K8s()`; both keep `nil` as `nil` and copy nothing:
+From v4.2, the Argo Server client (`github.com/argoproj/argo-workflows/v4/pkg/apiclient`) needs the Kubernetes client libraries (`k8s.io/api`, `k8s.io/apimachinery`, `k8s.io/client-go` and the other `k8s.io/*` modules) at v0.35.
+`pkg/apiclient` does not compile against `k8s.io/client-go` v0.36.
 
-```go
-opts := k8sproto.GetOptionsFrom(&metav1.GetOptions{ResourceVersion: "0"})
-wf, err := serviceClient.GetWorkflow(ctx, &workflowpkg.WorkflowGetRequest{
-    Namespace:  "argo",
-    Name:       "hello-world",
-    GetOptions: opts,
-})
-```
-
-Argo's own resource types (`Workflow`, `WorkflowTemplate`, `CronWorkflow` and so on, in `pkg/apis/workflow/v1alpha1`) are used directly and need no conversion.
-No build tags or patched dependencies are needed.
+Request and response fields that carry a Kubernetes type, such as `ListOptions`, use the type of the same name from `pkg/apiclient/k8sproto`.
+Convert with `k8sproto.<Type>From(...)` and `.K8s()`, for example `ListOptions: k8sproto.ListOptionsFrom(&metav1.ListOptions{Limit: 5})`.
 
 ## Quick Start
 
