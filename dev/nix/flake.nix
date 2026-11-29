@@ -43,7 +43,7 @@
             protocGenGoGrpc = "1.6.2";
             # renovate: datasource=go depName=github.com/grpc-ecosystem/grpc-gateway/v2
             grpcGateway = "2.34.0";
-            kubeOpenapi = "0.0.0-20220124234850-424119656bbf";
+            kubeOpenapi = "0.0.0-20260821135717-be32def86098";
             goSwagger = "0.33.1";
             goimports = "0.35.0";
             gotestsum = "1.12.3";
@@ -365,11 +365,11 @@
               src = pkgs.fetchFromGitHub {
                 owner = "kubernetes";
                 repo = "kube-openapi";
-                rev = "424119656bbf";
-                hash = "sha256-rkI7r75euOv9c0QpGpLTfatFq5S3npynmKKNlflAHug=";
+                rev = "be32def86098";
+                hash = "sha256-qOHlpI97/0PLP1qF1RwogcorySTVb2uotOOfeZjfN6w=";
               };
               subPackages = [ "cmd/openapi-gen" ];
-              vendorHash = "sha256-2PETLn3oDGIsyUQS7cY0XGTdMZvr7LCCc9fcltP0L80=";
+              vendorHash = "sha256-N1jTUaAY16/cFIlyNLMrVwir4eitc3ULIH3T4cVd2hg=";
               doCheck = false;
             };
 
