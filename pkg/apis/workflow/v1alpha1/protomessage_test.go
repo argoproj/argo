@@ -24,6 +24,6 @@ func TestEveryProtoMessageHasMarker(t *testing.T) {
 		return found
 	}
 	messages := read("generated.proto", `(?m)^message (\w+) \{`)
-	markers := read("generated.protomessage.pb.go", `(?m)^func \(\*(\w+)\) ProtoMessage\(\) \{\}$`)
+	markers := read("generated.protomessage.pb.go", `(?m)^func \(\*(\w+)\) ProtoMessage\(\) \{\}`)
 	assert.Equal(t, messages, markers, "run make codegen")
 }
