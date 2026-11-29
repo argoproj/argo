@@ -256,6 +256,9 @@ func TestReplaceStrictExpressionTagsShareEnv(t *testing.T) {
 		"inputs.parameters.x":          "__argo__internal__placeholder-1",
 	}
 	tags := []string{
+		// These change a map in place. The change must not reach the later tags.
+		"{{=sprig.set(tasks.a.outputs, 'result', '2').result}}",
+		"{{=sprig.mustMergeOverwrite(tasks.b.outputs.parameters, sprig.dict('p', 'three')).p}}",
 		"{{=tasks.a.outputs.result}}",
 		"{{=tasks.b.outputs.parameters.p}}",
 		"{{=asInt(tasks.a.outputs.result) + 1}}",
