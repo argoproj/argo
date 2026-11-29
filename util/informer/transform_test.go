@@ -224,17 +224,14 @@ func TestStripLastAppliedConfigurationDoesNotRaceWithReaders(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for range 50 {
-		wg.Add(2)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_, err := StripLastAppliedConfiguration(tmpl)
 			assert.NoError(t, err)
-		}()
-		go func() {
-			defer wg.Done()
+		})
+		wg.Go(func() {
 			// What a lister does: read the cached object without copying first.
 			_ = tmpl.GetAnnotations()
-		}()
+		})
 	}
 	wg.Wait()
 
