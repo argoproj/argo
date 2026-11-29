@@ -43,9 +43,13 @@ func StripManagedFields(i any) (any, error) {
 func StripLastAppliedConfiguration(i any) (any, error) {
 	obj, err := meta.Accessor(i)
 	// err != nil: tombstones (DeletedFinalStateUnknown) etc — pass through.
-	// The membership test is a cost saving rather than behaviour: without it
-	// every object entering the cache has its annotations copied and written
-	// back for nothing. Removing it changes no result, so no test pins it.
+	// The membership test is not a cost saving. Informers re-run the transform
+	// over objects already in the cache on every resync
+	// (kubernetes/kubernetes#124337, which is why StripManagedFields carries
+	// the same check), and these template informers resync every 20 minutes.
+	// Without the test, SetAnnotations writes back into the cached object
+	// while listers are reading it — a data race, pinned by
+	// TestStripLastAppliedConfigurationDoesNotRaceWithReaders.
 	if err == nil {
 		annotations := obj.GetAnnotations()
 		if _, ok := annotations[corev1.LastAppliedConfigAnnotation]; ok {

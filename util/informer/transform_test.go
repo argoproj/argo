@@ -2,6 +2,7 @@ package informer
 
 import (
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -203,4 +204,40 @@ func TestChainThreadsOutput(t *testing.T) {
 	got, err := chain(appendA, appendB)("x")
 	require.NoError(t, err)
 	assert.Equal(t, "xab", got)
+}
+
+// The membership test in StripLastAppliedConfiguration is not an optimisation.
+// Informers re-run the transform over objects already in the cache on every
+// resync (kubernetes/kubernetes#124337), so an object with other annotations
+// but no last-applied one is handed to the transform repeatedly while listers
+// read it. Dropping the test makes SetAnnotations write into that cached
+// object, and `go test -race` reports a race here immediately.
+func TestStripLastAppliedConfigurationDoesNotRaceWithReaders(t *testing.T) {
+	tmpl := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "argoproj.io/v1alpha1",
+		"kind":       "WorkflowTemplate",
+		"metadata": map[string]any{
+			"name":        "my-template",
+			"annotations": map[string]any{"workflows.argoproj.io/description": "unrelated"},
+		},
+	}}
+
+	var wg sync.WaitGroup
+	for range 50 {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_, err := StripLastAppliedConfiguration(tmpl)
+			assert.NoError(t, err)
+		}()
+		go func() {
+			defer wg.Done()
+			// What a lister does: read the cached object without copying first.
+			_ = tmpl.GetAnnotations()
+		}()
+	}
+	wg.Wait()
+
+	assert.Equal(t, map[string]string{"workflows.argoproj.io/description": "unrelated"},
+		tmpl.GetAnnotations(), "an object without the annotation must come back untouched")
 }
