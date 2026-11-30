@@ -41,6 +41,8 @@ func checkDuplicates(items []*syncItem) error {
 }
 
 // syncItemKey holds the names of a syncItem. Deeply equal items have equal keys.
+// It doesn't reuse lockName, because every item whose lock name errors would
+// then share one key, and nothing rejects such items before checkDuplicates.
 type syncItemKey struct {
 	mutex                       bool
 	namespace, name, key, dbKey string

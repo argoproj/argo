@@ -156,8 +156,8 @@ func checkDuplicatesPairwise(items []*syncItem) bool {
 	return false
 }
 
-// syncItemVariants returns items that differ from each other in at most one
-// field, including nil against empty pointers.
+// syncItemVariants returns distinct items, including pairs that differ in
+// exactly one field and nil against empty pointers.
 func syncItemVariants() []*syncItem {
 	t, f := true, false
 	dbs := []*v1alpha1.SyncDatabaseRef{nil, {}, {Key: "a"}}
@@ -195,9 +195,9 @@ func TestCheckDuplicatesMatchesPairwise(t *testing.T) {
 	require.NoError(t, checkDuplicates(variants))
 	for i := range variants {
 		for j := range variants {
-			// a fresh copy of j, so equal items are not the same pointer
-			copied := *variants[j]
-			items := []*syncItem{variants[i], &copied}
+			// a deep copy of j, so equal items share no pointers
+			copied := &syncItem{semaphore: variants[j].semaphore.DeepCopy(), mutex: variants[j].mutex.DeepCopy()}
+			items := []*syncItem{variants[i], copied}
 			assert.Equal(t, checkDuplicatesPairwise(items), checkDuplicates(items) != nil, "items %d and %d", i, j)
 		}
 	}
@@ -213,6 +213,11 @@ func manyMutexes(n int) []*syncItem {
 
 func TestCheckDuplicatesManyItems(t *testing.T) {
 	items := manyMutexes(20000)
+	keys := make(map[syncItemKey]bool, len(items))
+	for _, item := range items {
+		keys[item.key()] = true
+	}
+	require.Len(t, keys, len(items), "distinct mutexes must have distinct keys")
 	require.NoError(t, checkDuplicates(items))
 	items = append(items, &syncItem{mutex: &v1alpha1.Mutex{Name: "mutex-0"}})
 	require.Error(t, checkDuplicates(items))
