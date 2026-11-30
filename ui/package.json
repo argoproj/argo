@@ -48,7 +48,7 @@
     },
     "devDependencies": {
         "@babel/core": "^7.22.11",
-        "@babel/preset-env": "^7.22.10",
+        "@babel/preset-env": "^8.0.0",
         "@fortawesome/fontawesome-free": "^7.0.0",
         "@ianvs/prettier-plugin-sort-imports": "^4.3.1",
         "@playwright/test": "^1.50.0",
