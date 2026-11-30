@@ -20,7 +20,9 @@ It will not be enabled unless `OTEL_EXPORTER_OTLP_ENDPOINT` or the applicable si
 
 You can configure the protocol using the environment variables documented in the [OpenTelemetry standard environment variables](https://opentelemetry.io/docs/languages/sdk-configuration/otlp-exporter/).
 
-By default, GRPC is used; to switch to HTTP, set either the `OTEL_EXPORTER_OTLP_PROTOCOL` or signal-specific `OTEL_EXPORTER_OTLP_METRICS_PROTOCOL` / `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` environment variable to `http/protobuf`.
+By default, `http/protobuf` is used, as in the OpenTelemetry SDKs; to switch to gRPC, set either the `OTEL_EXPORTER_OTLP_PROTOCOL` or signal-specific `OTEL_EXPORTER_OTLP_METRICS_PROTOCOL` / `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` environment variable to `grpc`.
+
+`argoexec` runs inside the `main` container, so `OTEL_*` environment variables that you set on a template's container for your own workload also configure `argoexec` in that container.
 
 To use the [OpenTelemetry collector](https://opentelemetry.io/docs/collector/) you can configure it:
 
@@ -28,8 +30,8 @@ To use the [OpenTelemetry collector](https://opentelemetry.io/docs/collector/) y
 receivers:
   otlp:
     protocols:
-      grpc:
-        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
 ```
 
 ## Metrics

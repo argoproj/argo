@@ -224,6 +224,16 @@ If your log retention covers those versions, check the stored executor logs of t
 
 Output parameter values are unchanged: `jsonPath` expressions still see `managedFields` and `jqFilter` still does not.
 
+### OpenTelemetry exporters default to `http/protobuf`
+
+When `OTEL_EXPORTER_OTLP_ENDPOINT` (or a signal-specific endpoint) is set and no protocol is set, metrics and traces are now exported over `http/protobuf` instead of gRPC.
+This is the default of the OpenTelemetry SDKs, and applies to the workflow-controller and to `argoexec`.
+
+If you export to a gRPC endpoint (usually port 4317) without setting a protocol, metrics and traces stop arriving after the upgrade.
+Set `OTEL_EXPORTER_OTLP_PROTOCOL` to `grpc` wherever you set the endpoint to keep using gRPC, or point the endpoint at your collector's HTTP port (usually 4318).
+
+Previously a step whose container set only an HTTP `OTEL_EXPORTER_OTLP_ENDPOINT` for its own workload took about 10 seconds longer to finish, because `argoexec` in that container tried to export to the same endpoint over gRPC ([#17546](https://github.com/argoproj/argo-workflows/issues/17546)).
+
 ### Protobuf code generation migrated to protoc-gen-go and grpc-gateway v2
 
 The API stubs are now generated with the officially maintained `protoc-gen-go`/`protoc-gen-go-grpc` instead of the unmaintained gogo/protobuf fork, and the HTTP gateway moved from grpc-gateway v1 to v2.
