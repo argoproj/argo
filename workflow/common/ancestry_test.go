@@ -3,11 +3,7 @@ package common
 import (
 	"context"
 	"fmt"
-	"math/rand/v2"
-	"slices"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/argoproj/argo-workflows/v4/util/logging"
 
@@ -30,9 +26,7 @@ func TestGetTaskDependenciesFromDepends(t *testing.T) {
 		},
 	}
 
-	dctx := &testContext{
-		testTasks: testTasks,
-	}
+	dctx := newTestContext(testTasks)
 	ctx := logging.TestContext(t.Context())
 
 	task := &wfv1.DAGTask{Depends: "(task-1 || task-2.Succeeded) && !task-3.Succeeded"}
@@ -96,9 +90,7 @@ func TestGetTaskDependsLogic(t *testing.T) {
 		},
 	}
 
-	dctx := &testContext{
-		testTasks: testTasks,
-	}
+	dctx := newTestContext(testTasks)
 	ctx := logging.TestContext(t.Context())
 	task := &wfv1.DAGTask{Depends: "(task-1 || task-2.Succeeded) && !task-3"}
 	depends := getTaskDependsLogic(ctx, task, dctx)
@@ -119,28 +111,24 @@ func TestGetTaskDependsLogic(t *testing.T) {
 }
 
 type testContext struct {
-	status    map[string]time.Time
 	testTasks []*wfv1.DAGTask
+	tasks     map[string]*wfv1.DAGTask
+}
+
+func newTestContext(tasks []*wfv1.DAGTask) *testContext {
+	d := &testContext{testTasks: tasks, tasks: make(map[string]*wfv1.DAGTask, len(tasks))}
+	for _, task := range tasks {
+		d.tasks[task.Name] = task
+	}
+	return d
 }
 
 func (d *testContext) GetTask(ctx context.Context, taskName string) *wfv1.DAGTask {
-	for _, task := range d.testTasks {
-		if task.Name == taskName {
-			return task
-		}
-	}
-	return nil
+	return d.tasks[taskName]
 }
 
 func (d *testContext) GetTaskDependencies(ctx context.Context, taskName string) []string {
 	return d.GetTask(ctx, taskName).Dependencies
-}
-
-func (d *testContext) GetTaskFinishedAtTime(ctx context.Context, taskName string) time.Time {
-	if finished, ok := d.status[taskName]; ok {
-		return finished
-	}
-	return time.Now()
 }
 
 func TestGetTaskAncestryForValidation(t *testing.T) {
@@ -168,22 +156,21 @@ func TestGetTaskAncestryForValidation(t *testing.T) {
 		},
 	}
 
-	now := time.Now()
-	dctx := &testContext{
-		testTasks: testTasks,
-		status: map[string]time.Time{
-			"task1": now.Add(1 * time.Minute),
-			"task2": now.Add(2 * time.Minute),
-			"task3": now.Add(3 * time.Minute),
-			"task4": now.Add(4 * time.Minute),
-		},
-	}
+	dctx := newTestContext(testTasks)
 
 	tests := []struct {
 		name string
 		args args
 		want []string
 	}{
+		{
+			name: "no ancestors",
+			args: args{
+				ctx:      dctx,
+				taskName: "task1",
+			},
+			want: []string{},
+		},
 		{
 			name: "one task",
 			args: args{
@@ -199,70 +186,6 @@ func TestGetTaskAncestryForValidation(t *testing.T) {
 				taskName: "task4",
 			},
 			want: []string{"task1", "task2", "task3"},
-		},
-	}
-	ctx := logging.TestContext(t.Context())
-	for _, tt := range tests {
-		res := GetTaskAncestry(ctx, tt.args.ctx, tt.args.taskName)
-		assert.Equal(t, tt.want, res)
-	}
-}
-
-func TestGetTaskAncestryForGlobalArtifacts(t *testing.T) {
-	type args struct {
-		ctx      DagContext
-		taskName string
-	}
-
-	testTasks := []*wfv1.DAGTask{
-		{
-			Name:         "task1",
-			Dependencies: make([]string, 0),
-		},
-		{
-			Name:         "task2",
-			Dependencies: []string{"task1"},
-		},
-		{
-			Name:         "task3",
-			Dependencies: []string{"task1"},
-		},
-		{
-			Name:         "task4",
-			Dependencies: []string{"task2", "task3"},
-		},
-	}
-
-	dctx := &testContext{
-		testTasks: testTasks,
-		status: map[string]time.Time{
-			"task1": time.Now().Add(1 * time.Minute),
-			"task2": time.Now().Add(3 * time.Minute),
-			"task3": time.Now().Add(2 * time.Minute),
-			"task4": time.Now().Add(4 * time.Minute),
-		},
-	}
-
-	tests := []struct {
-		name string
-		args args
-		want []string
-	}{
-		{
-			name: "one task",
-			args: args{
-				ctx:      dctx,
-				taskName: "task2",
-			},
-			want: []string{"task1"},
-		},
-		{
-			name: "multiple tasks",
-			args: args{
-				ctx:      dctx,
-				taskName: "task4",
-			},
-			want: []string{"task1", "task3", "task2"},
 		},
 	}
 	ctx := logging.TestContext(t.Context())
@@ -300,37 +223,16 @@ func TestParseDepends(t *testing.T) {
 		ExpandDependency("dep", nil, func(string) string { return "X" }))
 }
 
-// mapDagContext is a DagContext over a map, so lookups stay cheap for large DAGs.
-type mapDagContext struct {
-	tasks      map[string]*wfv1.DAGTask
-	finishedAt map[string]time.Time
-}
-
-func (d *mapDagContext) GetTask(_ context.Context, taskName string) *wfv1.DAGTask {
-	return d.tasks[taskName]
-}
-
-func (d *mapDagContext) GetTaskDependencies(_ context.Context, taskName string) []string {
-	return d.tasks[taskName].Dependencies
-}
-
-func (d *mapDagContext) GetTaskFinishedAtTime(_ context.Context, taskName string) time.Time {
-	return d.finishedAt[taskName]
-}
-
 // chainDagContext returns a DAG of n tasks where each task depends on the one before it.
-func chainDagContext(n int) *mapDagContext {
-	now := time.Now()
-	d := &mapDagContext{tasks: make(map[string]*wfv1.DAGTask, n), finishedAt: make(map[string]time.Time, n)}
+func chainDagContext(n int) *testContext {
+	tasks := make([]*wfv1.DAGTask, n)
 	for i := range n {
-		task := &wfv1.DAGTask{Name: fmt.Sprintf("task%d", i)}
+		tasks[i] = &wfv1.DAGTask{Name: fmt.Sprintf("task%d", i)}
 		if i > 0 {
-			task.Dependencies = []string{fmt.Sprintf("task%d", i-1)}
+			tasks[i].Dependencies = []string{fmt.Sprintf("task%d", i-1)}
 		}
-		d.tasks[task.Name] = task
-		d.finishedAt[task.Name] = now.Add(time.Duration(i) * time.Second)
 	}
-	return d
+	return newTestContext(tasks)
 }
 
 func TestGetTaskAncestryLongChain(t *testing.T) {
@@ -340,80 +242,6 @@ func TestGetTaskAncestryLongChain(t *testing.T) {
 	require.Len(t, res, n-1)
 	for i, name := range res {
 		assert.Equal(t, fmt.Sprintf("task%d", i), name)
-	}
-}
-
-// insertionTaskAncestry is the previous GetTaskAncestry, which kept the
-// ancestry ordered by inserting each task into place.
-func insertionTaskAncestry(ctx context.Context, dctx DagContext, taskName string) []string {
-	visited := make(map[string]time.Time)
-	var getAncestry func(currTask string)
-	getAncestry = func(currTask string) {
-		if _, seen := visited[currTask]; seen {
-			return
-		}
-		for _, depTask := range dctx.GetTaskDependencies(ctx, currTask) {
-			getAncestry(depTask)
-		}
-		if currTask != taskName {
-			if _, ok := visited[currTask]; !ok {
-				visited[currTask] = dctx.GetTaskFinishedAtTime(ctx, currTask)
-			}
-		}
-	}
-	getAncestry(taskName)
-	ancestry := make([]string, len(visited))
-	for newTaskName, finishedAt := range visited {
-		for i, name := range ancestry {
-			if name == "" {
-				ancestry[i] = newTaskName
-				break
-			}
-			if finishedAt.Before(visited[name]) {
-				copy(ancestry[i+1:], ancestry[i:])
-				ancestry[i] = newTaskName
-				break
-			}
-		}
-	}
-	return ancestry
-}
-
-func TestGetTaskAncestryMatchesInsertion(t *testing.T) {
-	ctx := logging.TestContext(t.Context())
-	rng := rand.New(rand.NewPCG(1, 2))
-	now := time.Now()
-	for range 200 {
-		n := 1 + rng.IntN(40)
-		// A small range of finish times gives ties, which both versions break by map iteration order.
-		spread := 1 + rng.IntN(2*n)
-		d := &mapDagContext{tasks: make(map[string]*wfv1.DAGTask, n), finishedAt: make(map[string]time.Time, n)}
-		for i := range n {
-			task := &wfv1.DAGTask{Name: fmt.Sprintf("task%d", i)}
-			for j := range i {
-				if rng.IntN(4) == 0 {
-					task.Dependencies = append(task.Dependencies, fmt.Sprintf("task%d", j))
-				}
-			}
-			d.tasks[task.Name] = task
-			d.finishedAt[task.Name] = now.Add(time.Duration(rng.IntN(spread)) * time.Second)
-		}
-		byTime := func(a, b string) int { return d.finishedAt[a].Compare(d.finishedAt[b]) }
-		byTimeThenName := func(a, b string) int {
-			if c := byTime(a, b); c != 0 {
-				return c
-			}
-			return strings.Compare(a, b)
-		}
-		for name := range d.tasks {
-			got := GetTaskAncestry(ctx, d, name)
-			want := insertionTaskAncestry(ctx, d, name)
-			assert.True(t, slices.IsSortedFunc(got, byTime), "ancestry of %s not ordered by finish time: %v", name, got)
-			assert.True(t, slices.IsSortedFunc(want, byTime))
-			slices.SortFunc(got, byTimeThenName)
-			slices.SortFunc(want, byTimeThenName)
-			assert.Equal(t, want, got, "ancestry of %s", name)
-		}
 	}
 }
 

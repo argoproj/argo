@@ -228,8 +228,8 @@ func (e *DAGEvaluator) GetTask(name string) Task {
 // ancestor, not just its direct dependencies (e.g., {{tasks.grandparent.ip}}).
 //
 // It does not use common.GetTaskAncestry, which works through a DagContext of
-// *wfv1.DAGTask and orders the ancestors by finish time: the evaluator also
-// holds Steps tasks, and the order of the ancestors changes no scope value
+// *wfv1.DAGTask: the evaluator also holds Steps tasks. The order of the
+// ancestors changes no scope value
 // (each ancestor adds only its own {{tasks.<name>}} / {{steps.<name>}} keys).
 func (e *DAGEvaluator) GetAncestors(ctx context.Context, taskName string) ([]Key, error) {
 	visited := make(map[Key]bool)
