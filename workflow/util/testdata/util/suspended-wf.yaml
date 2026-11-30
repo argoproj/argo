@@ -1,0 +1,71 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  creationTimestamp: "2020-04-10T15:21:23Z"
+  name: suspend
+  generation: 2
+  labels:
+    workflows.argoproj.io/phase: Running
+  resourceVersion: "238969"
+  selfLink: /apis/argoproj.io/v1alpha1/namespaces/argo/workflows/suspend
+  uid: 4f08d325-dc5a-43a3-9986-259e259e6ea3
+spec:
+
+  entrypoint: suspend
+  templates:
+  -
+    inputs: {}
+    metadata: {}
+    name: suspend
+    outputs: {}
+    steps:
+    - -
+        name: approve
+        template: approve
+  -
+    inputs: {}
+    metadata: {}
+    name: approve
+    outputs: {}
+    suspend: {}
+status:
+  finishedAt: null
+  nodes:
+    suspend-template-xjsg2:
+      children:
+      - suspend-template-xjsg2-4125372399
+      displayName: suspend-template-xjsg2
+      finishedAt: null
+      id: suspend-template-xjsg2
+      name: suspend-template-xjsg2
+      phase: Running
+      startedAt: "2020-04-10T15:21:23Z"
+      templateName: suspend
+      templateScope: local/suspend-template-xjsg2
+      type: Steps
+    suspend-template-xjsg2-1771269240:
+      boundaryID: suspend-template-xjsg2
+      displayName: approve
+      finishedAt: null
+      id: suspend-template-xjsg2-1771269240
+      name: suspend-template-xjsg2[0].approve
+      phase: Running
+      startedAt: "2020-04-10T15:21:23Z"
+      templateName: approve
+      templateScope: local/suspend-template-xjsg2
+      type: Suspend
+    suspend-template-xjsg2-4125372399:
+      boundaryID: suspend-template-xjsg2
+      children:
+      - suspend-template-xjsg2-1771269240
+      displayName: '[0]'
+      finishedAt: null
+      id: suspend-template-xjsg2-4125372399
+      name: suspend-template-xjsg2[0]
+      phase: Running
+      startedAt: "2020-04-10T15:21:23Z"
+      templateName: suspend
+      templateScope: local/suspend-template-xjsg2
+      type: StepGroup
+  phase: Running
+  startedAt: "2020-04-10T15:21:23Z"

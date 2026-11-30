@@ -1032,7 +1032,8 @@ func (woc *wfOperationCtx) reapplyUpdate(ctx context.Context, wfClient v1alpha1.
 }
 
 // Substitute replaces parameters in a string. Tags under strictPrefixes must
-// resolve; other unresolved tags are left for a later pass (see dag.Substitutor).
+// resolve, except {{tasks.name}} and {{steps.name}}; other unresolved tags are
+// left for a later pass (see dag.Substitutor).
 func (woc *wfOperationCtx) Substitute(text string, scope map[string]string, strictPrefixes []string) (string, error) {
 	t, err := template.NewTemplate(text)
 	if err != nil {
@@ -1413,6 +1414,40 @@ func (woc *wfOperationCtx) markAllContainersDeleted(ctx context.Context, nodeID 
 	}
 }
 
+// failContainersWithoutStatus fails the container nodes of a failed containerSet pod
+// that have no container status, e.g. because kubelet rejected the pod at admission.
+// Otherwise they would stay Pending forever.
+func (woc *wfOperationCtx) failContainersWithoutStatus(ctx context.Context, pod *apiv1.Pod, podNode *wfv1.NodeStatus, message string) {
+	reported := make(map[string]bool, len(pod.Status.ContainerStatuses))
+	for _, c := range pod.Status.ContainerStatuses {
+		reported[fmt.Sprintf("%s.%s", podNode.Name, c.Name)] = true
+	}
+	// Walk only the pod's container graph. Leaf containers link to the pod's dependents,
+	// which are outside the pod's boundary.
+	var pending []string
+	visited := make(map[string]bool)
+	queue := append([]string(nil), podNode.Children...)
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		if visited[id] {
+			continue
+		}
+		visited[id] = true
+		node, err := woc.wf.Status.Nodes.Get(id)
+		if err != nil || node.Type != wfv1.NodeTypeContainer || node.BoundaryID != podNode.ID {
+			continue
+		}
+		if !reported[node.Name] && !node.Fulfilled() {
+			pending = append(pending, node.Name)
+		}
+		queue = append(queue, node.Children...)
+	}
+	for _, name := range pending {
+		woc.markNodePhase(ctx, name, wfv1.NodeFailed, message)
+	}
+}
+
 // shouldPrintPodSpec return eligible to print to the pod spec
 func (woc *wfOperationCtx) shouldPrintPodSpec(node *wfv1.NodeStatus) bool {
 	return woc.controller.Config.PodSpecLogStrategy.AllPods ||
@@ -1509,8 +1544,8 @@ func (woc *wfOperationCtx) assessNodeStatus(ctx context.Context, pod *apiv1.Pod,
 		return nil
 	}
 	if tmpl == nil {
-		woc.log.WithFields(logging.Fields{"nodeName": old.Name, "templateName": old.TemplateName}).
-			Debug(ctx, "no template resolved for node (expected for inline templates); daemon teardown detection is disabled for it")
+		woc.log.WithFields(logging.Fields{"nodeName": old.Name, "templateName": old.TemplateName, "templateScope": old.TemplateScope}).
+			Debug(ctx, "could not resolve node template; skipping daemon teardown detection")
 	}
 	// The only way a daemon node becomes Succeeded while its pod is still alive is
 	// killDaemonedChildren, which marks the node and then requests pod termination.
@@ -1658,6 +1693,9 @@ func (woc *wfOperationCtx) assessNodeStatus(ctx context.Context, pod *apiv1.Pod,
 		case c.State.Running != nil:
 			woc.markNodePhase(ctx, ctrNodeName, wfv1.NodeRunning)
 		}
+	}
+	if pod.Status.Phase == apiv1.PodFailed && !stoppedDaemon && updated.Phase != wfv1.NodePending {
+		woc.failContainersWithoutStatus(ctx, pod, old, updated.Message)
 	}
 
 	// only update Pod IP for daemoned nodes to reduce number of updates
@@ -2249,7 +2287,13 @@ func buildRetryStrategyLocalScope(node *wfv1.NodeStatus, nodes wfv1.Nodes) map[s
 	if lastChildNode == nil || len(childNodeIds) == 0 {
 		return localScope
 	}
-	localScope[varkeys.Retries.Template()] = strconv.Itoa(len(childNodeIds) - 1)
+	// The last attempt's number, as in handleRetries: a workflow saved by an
+	// older controller can skip a number, so the count can be lower.
+	retries := len(childNodeIds) - 1
+	if n, ok := retryAttemptNum(node.Name, lastChildNode.Name); ok {
+		retries = n
+	}
+	localScope[varkeys.Retries.Template()] = strconv.Itoa(retries)
 
 	exitCode := "-1"
 	if lastChildNode.Outputs != nil && lastChildNode.Outputs.ExitCode != nil {
@@ -2782,26 +2826,24 @@ func (woc *wfOperationCtx) childrenFulfilled(node *wfv1.NodeStatus) bool {
 }
 
 func (woc *wfOperationCtx) GetNodeTemplate(ctx context.Context, node *wfv1.NodeStatus) (*wfv1.Template, error) {
-	if node.TemplateRef != nil {
-		// Check storedTemplates first so that modifications to the CWT after the workflow
-		// started do not cause assessNodeStatus to spuriously mark the node as Error.
-		scope, name := node.GetTemplateScope()
-		if tmpl := woc.wf.GetStoredTemplate(scope, name, node); tmpl != nil {
-			return tmpl, nil
-		}
-		tmplCtx, err := woc.createTemplateContext(ctx, scope, name)
-		if err != nil {
-			woc.markNodeError(ctx, node.Name, err)
-			return nil, err
-		}
-		tmpl, err := tmplCtx.GetTemplateFromRef(ctx, node.TemplateRef)
-		if err != nil {
-			woc.markNodeError(ctx, node.Name, err)
-			return tmpl, err
-		}
+	if tmpl := woc.wf.GetTemplateFromSnapshot(woc.wf.GetNodeTemplateKey(node)); tmpl != nil {
 		return tmpl, nil
 	}
-	return woc.wf.GetTemplateByName(node.TemplateName), nil
+	if node.TemplateRef == nil {
+		return nil, nil
+	}
+	// Keep the live lookup for explicit references that have no stored snapshot.
+	scope, name := node.GetTemplateScope()
+	tmplCtx, err := woc.createTemplateContext(ctx, scope, name)
+	if err != nil {
+		woc.markNodeError(ctx, node.Name, err)
+		return nil, err
+	}
+	tmpl, err := tmplCtx.GetTemplateFromRef(ctx, node.TemplateRef)
+	if err != nil {
+		woc.markNodeError(ctx, node.Name, err)
+	}
+	return tmpl, err
 }
 
 func (woc *wfOperationCtx) markWorkflowRunning(ctx context.Context) context.Context {
@@ -3115,6 +3157,7 @@ func (woc *wfOperationCtx) recordNodePhaseEvent(ctx context.Context, node *wfv1.
 		annotations,
 		eventType,
 		fmt.Sprintf("WorkflowNode%s", node.Phase),
+		"%s",
 		message,
 	)
 }
@@ -3176,9 +3219,13 @@ func (woc *wfOperationCtx) markNodeWaitingForLock(ctx context.Context, nodeName 
 	}
 
 	if lockName == "" {
-		// If we are no longer waiting for a lock, nil out the sync status
+		// If we are no longer waiting for a lock, nil out the sync status.
+		// An ended node, re-entered while it holds its lock until its task
+		// result arrives, keeps its message: it says how the node ended.
 		node.SynchronizationStatus = nil
-		node.Message = ""
+		if !node.Phase.Completed() {
+			node.Message = ""
+		}
 	} else {
 		node.SynchronizationStatus.Waiting = lockName
 	}
@@ -4547,8 +4594,10 @@ func setWfTemplateLabel(wf *wfv1.Workflow) {
 	}
 }
 
-// getChildNodeIdsAndLastRetriedNode returns child node ids and last retried node, which are marked as `NodeStatus.NodeFlag.Retried=true`.
-// This function aims to remove some unnecessary child nodes for `NodeType: Retry`, such as hooked nodes.
+// getChildNodeIdsAndLastRetriedNode returns the ids of the attempts of a Retry
+// node and its last attempt. Attempts are the children named "<retry node>(N)"
+// with `NodeStatus.NodeFlag.Retried=true` (or no NodeFlag, from older
+// controllers). Its other children, such as hooks, are left out.
 func getChildNodeIdsAndLastRetriedNode(node *wfv1.NodeStatus, nodes wfv1.Nodes) ([]string, *wfv1.NodeStatus) {
 	childNodeIds := getChildNodeIdsRetried(node, nodes)
 
@@ -4563,12 +4612,19 @@ func getChildNodeIdsAndLastRetriedNode(node *wfv1.NodeStatus, nodes wfv1.Nodes) 
 	return childNodeIds, lastChildNode
 }
 
-// getChildNodeIdsRetried returns child node ids `NodeStatus.NodeFlag.Retried` are set to true.
+// getChildNodeIdsRetried returns the ids of the attempts of a Retry node: the
+// children named "<retry node>(N)" that have NodeFlag.Retried set or no
+// NodeFlag at all.
 func getChildNodeIdsRetried(node *wfv1.NodeStatus, nodes wfv1.Nodes) []string {
 	childrenIds := []string{}
 	for i := 0; i < len(node.Children); i++ {
 		n := getChildNodeIndex(node, nodes, i)
 		if n == nil {
+			continue
+		}
+		// Attempts are always named "<retry node>(N)". A hook saved by an
+		// older controller can carry the Retried flag, but it is not an attempt.
+		if !isRetryAttemptName(node.Name, n.Name) {
 			continue
 		}
 		// Include children with Retried flag set, OR children with no NodeFlag
@@ -4578,6 +4634,24 @@ func getChildNodeIdsRetried(node *wfv1.NodeStatus, nodes wfv1.Nodes) []string {
 		}
 	}
 	return childrenIds
+}
+
+// isRetryAttemptName reports whether name is that of an attempt of the Retry
+// node retryNodeName: "<retryNodeName>(N)".
+func isRetryAttemptName(retryNodeName, name string) bool {
+	_, ok := retryAttemptNum(retryNodeName, name)
+	return ok
+}
+
+// retryAttemptNum reports whether name is that of an attempt of the Retry node
+// retryNodeName, "<retryNodeName>(N)", and returns N.
+func retryAttemptNum(retryNodeName, name string) (int, bool) {
+	num, ok := strings.CutPrefix(name, retryNodeName+"(")
+	if !ok || !strings.HasSuffix(num, ")") {
+		return 0, false
+	}
+	n, err := strconv.Atoi(num[:len(num)-1])
+	return n, err == nil
 }
 
 func (woc *wfOperationCtx) setNodeDisplayName(ctx context.Context, node *wfv1.NodeStatus, displayName string) {

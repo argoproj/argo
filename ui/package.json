@@ -49,7 +49,7 @@
     "devDependencies": {
         "@babel/core": "^7.22.11",
         "@babel/preset-env": "^7.22.10",
-        "@fortawesome/fontawesome-free": "^6.5.1",
+        "@fortawesome/fontawesome-free": "^7.0.0",
         "@ianvs/prettier-plugin-sort-imports": "^4.3.1",
         "@playwright/test": "^1.50.0",
         "@types/node": "^20.11.0",
@@ -101,7 +101,7 @@
         "qs": ">=6.14.1",
         "serialize-javascript": "^7.0.5",
         "uuid": "^11.1.1",
-        "@tootallnate/once": "^2.0.1",
+        "@tootallnate/once": "^3.0.0",
         "braces": "^3.0.3",
         "decode-uri-component": "^0.5.0",
         "**/@typescript-eslint/typescript-estree/minimatch": "^11.0.0"

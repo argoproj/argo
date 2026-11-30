@@ -1,0 +1,44 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: wf
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    dag:
+      tasks:
+      - name: gen
+        template: run
+      - name: fan
+        template: run
+        dependencies: [gen]
+        withParam: "{{tasks.gen.outputs.result}}"
+  - name: run
+    container:
+      image: busybox
+status:
+  phase: Error
+  nodes:
+    wf:
+      id: wf
+      name: wf
+      type: DAG
+      phase: Error
+      children: [wf-gen]
+    wf-gen:
+      id: wf-gen
+      name: wf.gen
+      type: Pod
+      boundaryID: wf
+      phase: Succeeded
+      outputs:
+        result: not json
+      children: [wf-fan]
+    wf-fan:
+      id: wf-fan
+      name: wf.fan
+      type: Skipped
+      boundaryID: wf
+      phase: Error
+      message: "withParam value could not be parsed as a JSON list"

@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -60,26 +61,18 @@ func (woc *wfOperationCtx) checkConstraints(ctx context.Context, nodeName string
 	// Check the timeout and pendingTimeout deadlines for Pending nodes.
 	// This also covers the resource-forbidden and synchronization scenarios,
 	// where only the node exists, in a pending state, with no pod created.
-	deadline, pendingDeadline, err := templateTimeoutDeadlines(processedTmpl, node, time.Now().UTC())
+	tmplToCheck := processedTmpl
+	if woc.retryStrategy(processedTmpl) != nil {
+		// retry variables are bound per attempt in handleRetries; check
+		// against the first attempt's values
+		var err error
+		if tmplToCheck, err = woc.resolveTimeoutWithRetries(ctx, processedTmpl, "0"); err != nil {
+			return err
+		}
+	}
+	deadline, pendingDeadline, err := templateTimeoutDeadlines(tmplToCheck, node, time.Now().UTC())
 	if err != nil {
-		woc.log.WithField("template", processedTmpl.Name).Warn(ctx, "Template exceeded its deadline")
-		if node != nil && node.Type == wfv1.NodeTypePod {
-			// delete the timed-out pod so the resources it was waiting for are freed.
-			// Deletion is by UID so a pod recreated by a retry cannot be affected.
-			if pod, exists, podErr := woc.podExists(node.ID); podErr != nil {
-				woc.log.WithError(podErr).Warn(ctx, "failed to check pod existence while cleaning up timed-out node")
-			} else if exists {
-				woc.controller.PodController.DeletePodByUID(ctx, pod.Namespace, pod.Name, string(pod.UID))
-			}
-		}
-		phase := wfv1.NodeFailed
-		if node != nil && node.NodeFlag != nil && node.NodeFlag.Hooked {
-			// A timed-out hook errored rather than failed: like a
-			// hook that could not run, it ends its task's boundary Error.
-			phase = wfv1.NodeError
-		}
-		_ = woc.markNodePhase(ctx, nodeName, phase, err.Error())
-		return err
+		return woc.markTimeoutError(ctx, processedTmpl, node, nodeName, err)
 	}
 	// Ensure that we will check again soon after the earliest deadline
 	if deadline == nil || (pendingDeadline != nil && pendingDeadline.Before(*deadline)) {
@@ -93,6 +86,40 @@ func (woc *wfOperationCtx) checkConstraints(ctx context.Context, nodeName string
 		return err
 	}
 	return nil
+}
+
+// resolveTimeoutWithRetries resolves the template timeout with the given retry count
+func (woc *wfOperationCtx) resolveTimeoutWithRetries(ctx context.Context, tmpl *wfv1.Template, retries string) (*wfv1.Template, error) {
+	localParams := map[string]string{
+		varkeys.Retries.Template():             retries,
+		varkeys.RetriesLastExitCode.Template(): "0",
+		varkeys.RetriesLastStatus.Template():   "",
+		varkeys.RetriesLastDuration.Template(): "0",
+		varkeys.RetriesLastMessage.Template():  "",
+	}
+	globalParams := woc.globalParams()
+	allParams := make(map[string]string)
+	maps.Copy(allParams, globalParams)
+	maps.Copy(allParams, localParams)
+	return common.SubstituteParams(ctx, tmpl.DeepCopy(), allParams, nil)
+}
+
+// markTimeoutError marks a node as failed/error due to timeout and returns the error
+func (woc *wfOperationCtx) markTimeoutError(ctx context.Context, processedTmpl *wfv1.Template, node *wfv1.NodeStatus, nodeName string, err error) error {
+	woc.log.WithField("template", processedTmpl.Name).Warn(ctx, "Template exceeded its deadline")
+	if node != nil && node.Type == wfv1.NodeTypePod {
+		if pod, exists, podErr := woc.podExists(node.ID); podErr != nil {
+			woc.log.WithError(podErr).Warn(ctx, "failed to check pod existence while cleaning up timed-out node")
+		} else if exists {
+			woc.controller.PodController.DeletePodByUID(ctx, pod.Namespace, pod.Name, string(pod.UID))
+		}
+	}
+	phase := wfv1.NodeFailed
+	if node != nil && node.NodeFlag != nil && node.NodeFlag.Hooked {
+		phase = wfv1.NodeError
+	}
+	_ = woc.markNodePhase(ctx, nodeName, phase, err.Error())
+	return err
 }
 
 // handleSynchronization attempts to acquire the lock.
@@ -219,13 +246,11 @@ func (woc *wfOperationCtx) emitPassedAttemptMetrics(ctx context.Context, attempt
 
 // isRetryAttempt reports whether node is an attempt of a Retry node: named
 // "<retry node>(N)" and listed in that Retry node's children.
-// (NodeFlag.Retried does not tell: a Retry node can carry it too.)
+// (NodeFlag.Retried alone does not tell: a hook's Retry node saved by an
+// older controller can carry it too.)
 func (woc *wfOperationCtx) isRetryAttempt(node *wfv1.NodeStatus) bool {
 	open := strings.LastIndexByte(node.Name, '(')
-	if open < 0 || !strings.HasSuffix(node.Name, ")") {
-		return false
-	}
-	if _, err := strconv.Atoi(node.Name[open+1 : len(node.Name)-1]); err != nil {
+	if open < 0 || !isRetryAttemptName(node.Name[:open], node.Name) {
 		return false
 	}
 	retry, err := woc.wf.GetNodeByName(node.Name[:open])
@@ -247,10 +272,14 @@ func (woc *wfOperationCtx) handleRetries(ctx context.Context, node *wfv1.NodeSta
 		woc.log.WithField("nodeName", retryNodeName).Debug(ctx, "Inject a retry node")
 		_, retryParentNode = woc.initializeExecutableNode(ctx, retryNodeName, wfv1.NodeTypeRetry, templateScope, processedTmpl, orgTmpl, opts.boundaryID, wfv1.NodeRunning, opts.nodeFlag, true)
 	}
-	if opts.nodeFlag == nil {
-		opts.nodeFlag = &wfv1.NodeFlag{}
+	// The attempts get their own flag: sharing it would also flag the Retry
+	// node, which would then count as an attempt of its parent.
+	attemptFlag := opts.nodeFlag.DeepCopy()
+	if attemptFlag == nil {
+		attemptFlag = &wfv1.NodeFlag{}
 	}
-	opts.nodeFlag.Retried = true
+	attemptFlag.Retried = true
+	opts.nodeFlag = attemptFlag
 	processedRetryParentNode, continueExecution, err := woc.processNodeRetries(ctx, retryParentNode, *woc.retryStrategy(processedTmpl), opts)
 	if err != nil {
 		return woc.markNodeError(ctx, retryNodeName, err), err
@@ -272,13 +301,22 @@ func (woc *wfOperationCtx) handleRetries(ctx context.Context, node *wfv1.NodeSta
 		woc.handleNodeFulfilled(ctx, retryParentNode, processedTmpl)
 		return retryParentNode, nil
 	}
+	// Attempts are numbered from the last one, not by counting them: an older
+	// controller counted a retried hook as an attempt, so a saved workflow can
+	// skip a number, e.g. "step(0)", "step(2)".
+	lastAttemptNumber := len(childNodeIDs) - 1
+	if lastChildNode != nil {
+		if n, ok := retryAttemptNum(retryParentNode.Name, lastChildNode.Name); ok {
+			lastAttemptNumber = n
+		}
+	}
 	var retryNum int
 	if lastChildNode != nil && !lastChildNode.Phase.Fulfilled(lastChildNode.TaskResultSynced) {
 		nodeName = lastChildNode.Name
 		node = lastChildNode
-		retryNum = len(childNodeIDs) - 1
+		retryNum = lastAttemptNumber
 	} else {
-		retryNum = len(childNodeIDs)
+		retryNum = lastAttemptNumber + 1
 		nodeName = fmt.Sprintf("%s(%d)", retryNodeName, retryNum)
 		// We need to check if the node already exists in case we are re-processing
 		node, _ = woc.wf.GetNodeByName(nodeName)

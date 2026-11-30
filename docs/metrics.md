@@ -536,7 +536,7 @@ This will tell you the number of workflows with running pods.
 
 A histogram of per-workflow worker utilization between reconciliations.
 Records a workflow's reconciliation duration divided by the elapsed time since its preceding reconciliation ended.
-Reconciliation is measured from just after acquiring the workflow lock and reading the cached workflow through the end of `operate()`, including conversion, copying and hydration.
+Reconciliation is measured from just after acquiring the workflow lock and reading the cached workflow until the controller has finished processing it, including conversion, copying and hydration.
 Values are fractions between 0 and 1, not percentages.
 Time waiting for the workflow lock is excluded from the reconciliation duration but included in the elapsed interval.
 The first reconciliation has no preceding interval and produces no sample.
