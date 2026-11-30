@@ -356,6 +356,16 @@ func (m *Metrics) RecordWorkflowReconcileUtilization(ctx context.Context, val fl
 	m.Record(ctx, InstrumentWorkflowReconcileUtilization.Name(), val, Attributes{})
 }
 
+// AddWorkflowactionsProcessedTotal adds a value to the workflowactions_processed_total counter
+func (m *Metrics) AddWorkflowactionsProcessedTotal(ctx context.Context, val int64, workflowActionType string, workflowActionOutcome string, workflowNamespace string) {
+	attribs := Attributes{
+		{Name: AttribWorkflowActionType, Value: workflowActionType},
+		{Name: AttribWorkflowActionOutcome, Value: workflowActionOutcome},
+		{Name: AttribWorkflowNamespace, Value: workflowNamespace},
+	}
+	m.AddInt(ctx, InstrumentWorkflowactionsProcessedTotal.Name(), val, attribs)
+}
+
 // RecordWorkflowtemplateRuntime records a value to the workflowtemplate_runtime histogram
 func (m *Metrics) RecordWorkflowtemplateRuntime(ctx context.Context, val float64, templateName string, templateNamespace string, templateCluster bool) {
 	attribs := Attributes{

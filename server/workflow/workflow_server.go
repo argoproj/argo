@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -573,104 +574,174 @@ func (s *workflowServer) ResubmitWorkflow(ctx context.Context, req *workflowpkg.
 	return created, nil
 }
 
-func (s *workflowServer) ResumeWorkflow(ctx context.Context, req *workflowpkg.WorkflowResumeRequest) (*wfv1.Workflow, error) {
+// workflowActionTimeout is how long the action endpoints wait for the controller to perform a
+// requested action before returning DeadlineExceeded. A variable so tests can shorten it.
+var workflowActionTimeout = 30 * time.Second
+
+// performAction requests a workflow lifecycle action by creating a WorkflowAction (using the
+// caller's own client, so RBAC maps to the requester) and watching it until the controller
+// records a terminal phase. On success the freshly updated Workflow is returned, preserving the
+// endpoints' existing response shape.
+func (s *workflowServer) performAction(ctx context.Context, wf *wfv1.Workflow, spec wfv1.WorkflowActionSpec, action creator.ActionType) (*wfv1.Workflow, error) {
 	wfClient := auth.GetWfClient(ctx)
-	wf, err := s.getWorkflow(ctx, wfClient, req.Namespace, req.Name, "", metav1.GetOptions{})
+	a := &wfv1.WorkflowAction{
+		ObjectMeta: metav1.ObjectMeta{
+			GenerateName: actionGenerateName(wf.Name, spec.Action),
+			Namespace:    wf.Namespace,
+			Labels:       map[string]string{common.LabelKeyWorkflow: wf.Name},
+		},
+		Spec: spec,
+	}
+	creator.LabelActor(ctx, a, action)
+	s.instanceIDService.Label(a)
+	created, err := wfClient.ArgoprojV1alpha1().WorkflowActions(wf.Namespace).Create(ctx, a, metav1.CreateOptions{})
 	if err != nil {
 		return nil, sutils.ToStatusError(err, codes.Internal)
 	}
-
-	err = s.validateWorkflow(wf)
+	callerCtx := ctx
+	ctx, cancel := context.WithTimeout(ctx, workflowActionTimeout)
+	defer cancel()
+	w, err := wfClient.ArgoprojV1alpha1().WorkflowActions(wf.Namespace).Watch(ctx, metav1.ListOptions{
+		FieldSelector:   "metadata.name=" + created.Name,
+		ResourceVersion: created.ResourceVersion,
+	})
 	if err != nil {
+		return nil, sutils.ToStatusError(err, codes.Internal)
+	}
+	defer w.Stop()
+	// The controller may have recorded a terminal phase between the create and the watch
+	// starting; check once so that case cannot wait out the timeout.
+	if latest, getErr := wfClient.ArgoprojV1alpha1().WorkflowActions(wf.Namespace).Get(ctx, created.Name, metav1.GetOptions{}); getErr == nil && latest.Status.Fulfilled() {
+		return s.actionOutcome(ctx, wfClient, wf, latest)
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			if callerCtx.Err() != nil {
+				// the caller went away or hit its own deadline; do not report a controller timeout
+				return nil, status.FromContextError(callerCtx.Err()).Err()
+			}
+			return nil, status.Errorf(codes.DeadlineExceeded,
+				"timed out waiting for the workflow controller to perform %s; the request is recorded as WorkflowAction %q and may still be applied", spec.Action, created.Name)
+		case ev, ok := <-w.ResultChan():
+			if !ok {
+				return nil, status.Error(codes.Internal, "watch on WorkflowAction closed unexpectedly")
+			}
+			switch ev.Type {
+			case watch.Error:
+				// e.g. 410 Gone: surface the API server's reason rather than a closed channel
+				return nil, sutils.ToStatusError(apierr.FromObject(ev.Object), codes.Internal)
+			case watch.Deleted:
+				return nil, status.Errorf(codes.Aborted, "WorkflowAction %q was deleted before the workflow controller performed %s", created.Name, spec.Action)
+			}
+			got, ok := ev.Object.(*wfv1.WorkflowAction)
+			if !ok || got.Name != created.Name || !got.Status.Fulfilled() {
+				continue
+			}
+			return s.actionOutcome(ctx, wfClient, wf, got)
+		}
+	}
+}
+
+func (s *workflowServer) actionOutcome(ctx context.Context, wfClient versioned.Interface, wf *wfv1.Workflow, a *wfv1.WorkflowAction) (*wfv1.Workflow, error) {
+	if a.Status.Phase == wfv1.WorkflowActionFailed {
+		return nil, actionFailureError(a)
+	}
+	return s.getWorkflow(ctx, wfClient, wf.Namespace, wf.Name, "", metav1.GetOptions{})
+}
+
+// actionFailureError maps a Failed WorkflowAction's reason to a gRPC code: NotFound for a missing
+// target, FailedPrecondition for a completed one, InvalidArgument for anything the controller
+// rejected. (The direct-mutation implementation was inconsistent here, returning InvalidArgument
+// or Internal for a completed workflow depending on the action.)
+func actionFailureError(a *wfv1.WorkflowAction) error {
+	msg := a.Status.Message
+	if msg == "" {
+		msg = a.Status.Reason
+	}
+	switch a.Status.Reason {
+	case wfv1.WorkflowActionReasonWorkflowNotFound:
+		return status.Error(codes.NotFound, msg)
+	case wfv1.WorkflowActionReasonWorkflowCompleted:
+		return status.Error(codes.FailedPrecondition, msg)
+	default:
+		return status.Error(codes.InvalidArgument, msg)
+	}
+}
+
+func actionGenerateName(wfName string, action wfv1.WorkflowActionType) string {
+	prefix := fmt.Sprintf("%s-%s-", wfName, strings.ToLower(string(action)))
+	if len(prefix) > 240 {
+		prefix = prefix[:240]
+	}
+	return prefix
+}
+
+// actionRef pins the action to the workflow the caller just looked at, by UID as well as name, so
+// that a workflow recreated under the same name in the meantime is not acted on by mistake.
+func actionRef(wf *wfv1.Workflow) wfv1.WorkflowActionRef {
+	return wfv1.WorkflowActionRef{Name: wf.Name, UID: wf.UID}
+}
+
+// actionTarget fetches and validates the workflow an action endpoint was called for. Only live
+// workflows are considered: unlike getWorkflow it does not fall back to the archive, since the
+// controller can only act on a live workflow and would just fail the action as not found.
+func (s *workflowServer) actionTarget(ctx context.Context, namespace, name string) (*wfv1.Workflow, error) {
+	wfClient := auth.GetWfClient(ctx)
+	var wf *wfv1.Workflow
+	var err error
+	if name == latestAlias {
+		wf, err = getLatestWorkflow(ctx, wfClient, namespace)
+	} else {
+		wf, err = wfClient.ArgoprojV1alpha1().Workflows(namespace).Get(ctx, name, metav1.GetOptions{})
+	}
+	if err != nil {
+		return nil, sutils.ToStatusError(err, codes.Internal)
+	}
+	if err := s.validateWorkflow(wf); err != nil {
 		return nil, sutils.ToStatusError(err, codes.InvalidArgument)
 	}
-
-	err = util.ResumeWorkflow(ctx, wfClient.ArgoprojV1alpha1().Workflows(req.Namespace), s.hydrator, wf.Name, req.NodeFieldSelector)
-	if err != nil {
-		logger := logging.RequireLoggerFromContext(ctx)
-		logger.WithFields(logging.Fields{"name": wf.Name}).WithError(err).Warn(ctx, "Failed to resume")
-		return nil, sutils.ToStatusError(err, codes.Internal)
-	}
-
-	wf, err = wfClient.ArgoprojV1alpha1().Workflows(req.Namespace).Get(ctx, wf.Name, metav1.GetOptions{})
-	if err != nil {
-		return nil, sutils.ToStatusError(err, codes.Internal)
-	}
-
 	return wf, nil
+}
+
+func (s *workflowServer) ResumeWorkflow(ctx context.Context, req *workflowpkg.WorkflowResumeRequest) (*wfv1.Workflow, error) {
+	wf, err := s.actionTarget(ctx, req.Namespace, req.Name)
+	if err != nil {
+		return nil, err
+	}
+	spec := wfv1.WorkflowActionSpec{WorkflowRef: actionRef(wf), Action: wfv1.ActionTypeResume}
+	if req.NodeFieldSelector != "" {
+		spec.Resume = &wfv1.ResumeAction{NodeFieldSelector: req.NodeFieldSelector}
+	}
+	return s.performAction(ctx, wf, spec, creator.ActionResume)
 }
 
 func (s *workflowServer) SuspendWorkflow(ctx context.Context, req *workflowpkg.WorkflowSuspendRequest) (*wfv1.Workflow, error) {
-	wfClient := auth.GetWfClient(ctx)
-
-	wf, err := s.getWorkflow(ctx, wfClient, req.Namespace, req.Name, "", metav1.GetOptions{})
+	wf, err := s.actionTarget(ctx, req.Namespace, req.Name)
 	if err != nil {
-		return nil, sutils.ToStatusError(err, codes.Internal)
+		return nil, err
 	}
-
-	err = s.validateWorkflow(wf)
-	if err != nil {
-		return nil, sutils.ToStatusError(err, codes.InvalidArgument)
-	}
-
-	err = util.SuspendWorkflow(ctx, wfClient.ArgoprojV1alpha1().Workflows(wf.Namespace), wf.Name)
-	if err != nil {
-		return nil, sutils.ToStatusError(err, codes.Internal)
-	}
-
-	wf, err = wfClient.ArgoprojV1alpha1().Workflows(req.Namespace).Get(ctx, wf.Name, metav1.GetOptions{})
-	if err != nil {
-		return nil, sutils.ToStatusError(err, codes.Internal)
-	}
-
-	return wf, nil
+	return s.performAction(ctx, wf, wfv1.WorkflowActionSpec{WorkflowRef: actionRef(wf), Action: wfv1.ActionTypeSuspend}, creator.ActionSuspend)
 }
 
 func (s *workflowServer) TerminateWorkflow(ctx context.Context, req *workflowpkg.WorkflowTerminateRequest) (*wfv1.Workflow, error) {
-	wfClient := auth.GetWfClient(ctx)
-
-	wf, err := s.getWorkflow(ctx, wfClient, req.Namespace, req.Name, "", metav1.GetOptions{})
+	wf, err := s.actionTarget(ctx, req.Namespace, req.Name)
 	if err != nil {
-		return nil, sutils.ToStatusError(err, codes.Internal)
+		return nil, err
 	}
-
-	err = s.validateWorkflow(wf)
-	if err != nil {
-		return nil, sutils.ToStatusError(err, codes.InvalidArgument)
-	}
-
-	err = util.TerminateWorkflow(ctx, wfClient.ArgoprojV1alpha1().Workflows(req.Namespace), wf.Name)
-	if err != nil {
-		return nil, sutils.ToStatusError(err, codes.Internal)
-	}
-
-	wf, err = wfClient.ArgoprojV1alpha1().Workflows(req.Namespace).Get(ctx, wf.Name, metav1.GetOptions{})
-	if err != nil {
-		return nil, sutils.ToStatusError(err, codes.Internal)
-	}
-	return wf, nil
+	return s.performAction(ctx, wf, wfv1.WorkflowActionSpec{WorkflowRef: actionRef(wf), Action: wfv1.ActionTypeTerminate}, creator.ActionTerminate)
 }
 
 func (s *workflowServer) StopWorkflow(ctx context.Context, req *workflowpkg.WorkflowStopRequest) (*wfv1.Workflow, error) {
-	wfClient := auth.GetWfClient(ctx)
-	wf, err := s.getWorkflow(ctx, wfClient, req.Namespace, req.Name, "", metav1.GetOptions{})
+	wf, err := s.actionTarget(ctx, req.Namespace, req.Name)
 	if err != nil {
-		return nil, sutils.ToStatusError(err, codes.Internal)
+		return nil, err
 	}
-	err = s.validateWorkflow(wf)
-	if err != nil {
-		return nil, sutils.ToStatusError(err, codes.InvalidArgument)
+	spec := wfv1.WorkflowActionSpec{WorkflowRef: actionRef(wf), Action: wfv1.ActionTypeStop}
+	if req.NodeFieldSelector != "" || req.Message != "" {
+		spec.Stop = &wfv1.StopAction{Message: req.Message, NodeFieldSelector: req.NodeFieldSelector}
 	}
-	err = util.StopWorkflow(ctx, wfClient.ArgoprojV1alpha1().Workflows(req.Namespace), s.hydrator, wf.Name, req.NodeFieldSelector, req.Message)
-	if err != nil {
-		return nil, sutils.ToStatusError(err, codes.Internal)
-	}
-
-	wf, err = wfClient.ArgoprojV1alpha1().Workflows(req.Namespace).Get(ctx, wf.Name, metav1.GetOptions{})
-	if err != nil {
-		return nil, sutils.ToStatusError(err, codes.Internal)
-	}
-	return wf, nil
+	return s.performAction(ctx, wf, spec, creator.ActionStop)
 }
 
 func (s *workflowServer) SetWorkflow(ctx context.Context, req *workflowpkg.WorkflowSetRequest) (*wfv1.Workflow, error) {

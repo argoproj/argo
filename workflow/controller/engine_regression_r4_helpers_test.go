@@ -29,7 +29,6 @@ import (
 	"github.com/argoproj/argo-workflows/v4/util/logging"
 	"github.com/argoproj/argo-workflows/v4/workflow/common"
 	wfsync "github.com/argoproj/argo-workflows/v4/workflow/sync"
-	wfutil "github.com/argoproj/argo-workflows/v4/workflow/util"
 )
 
 // r4Operate re-reads the workflow's stored status from the fake clientset,
@@ -377,7 +376,7 @@ func (r *r4Run) r4AgeNode(ctx context.Context, display string, d time.Duration) 
 func (r *r4Run) r4Resume(ctx context.Context) {
 	r.t.Helper()
 	wfs := r.controller.wfclientset.ArgoprojV1alpha1().Workflows(r.woc.wf.Namespace)
-	require.NoError(r.t, wfutil.ResumeWorkflow(ctx, wfs, r.controller.hydrator, r.woc.wf.Name, ""))
+	require.NoError(r.t, resumeWorkflow(ctx, wfs, r.woc.wf.Name, ""))
 	r.op(ctx)
 }
 

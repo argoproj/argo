@@ -435,7 +435,7 @@ func TestRegressionR4_C17_ApprovalMutexWaiter(t *testing.T) {
 	woc = r4Operate(t, ctx, controller, woc.wf)
 
 	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace)
-	require.NoError(t, wfutil.ResumeWorkflow(ctx, wfcset, controller.hydrator, wf.Name, ""))
+	require.NoError(t, resumeWorkflow(ctx, wfcset, wf.Name, ""))
 	woc = r4Operate(t, ctx, controller, woc.wf)
 	woc = r4Operate(t, ctx, controller, woc.wf)
 
@@ -7062,7 +7062,7 @@ spec:
 	require.Equal(t, wfv1.NodeRunning, r4NodePhase(woc, hookName))
 
 	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace)
-	require.NoError(t, wfutil.ResumeWorkflow(ctx, wfcset, controller.hydrator, wf.Name, "displayName=A.onExit"))
+	require.NoError(t, resumeWorkflow(ctx, wfcset, wf.Name, "displayName=A.onExit"))
 	stored, err := wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	woc = newWorkflowOperationCtx(ctx, stored, controller)
