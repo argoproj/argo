@@ -108,6 +108,10 @@ attributes:
     displayName: completed
     description: "True if the task result is marked completed"
     type: bool
+  - name: TaskResultMarksCompleted
+    displayName: marks_completed
+    description: "True if this write marks the task result completed"
+    type: bool
   - name: TaskResultName
     displayName: name
     description: The name of the task result
@@ -528,7 +532,7 @@ metrics:
     description: A histogram of per-workflow worker utilization between reconciliations
     extendedDescription: |
       Records a workflow's reconciliation duration divided by the elapsed time since its preceding reconciliation ended.
-      Reconciliation is measured from just after acquiring the workflow lock and reading the cached workflow through the end of `operate()`, including conversion, copying and hydration.
+      Reconciliation is measured from just after acquiring the workflow lock and reading the cached workflow until the controller has finished processing it, including conversion, copying and hydration.
       Values are fractions between 0 and 1, not percentages.
       Time waiting for the workflow lock is excluded from the reconciliation duration but included in the elapsed interval.
       The first reconciliation has no preceding interval and produces no sample.
@@ -570,6 +574,8 @@ spans:
     parents: [RunWaitContainer, RunSupervisorContainer, RunWorkerTask]
   - name: CreateTaskResult
     description: Creating the WorkflowTaskResult
+    attributes:
+      - name: TaskResultMarksCompleted
     parents: [RunWaitContainer, RunMainContainer, RunSupervisorContainer, RunWorkerTask]
   - name: CreateWorkflowPod
     description: Creating a workflow pod for a node
@@ -605,9 +611,8 @@ spans:
     deterministic: true
   - name: PatchTaskResult
     description: Patching the WorkflowTaskResult
-    parents: [RunWaitContainer, RunMainContainer, RunSupervisorContainer, RunWorkerTask]
-  - name: PatchTaskResultLabels
-    description: Patching the labels of WorkflowTaskResult
+    attributes:
+      - name: TaskResultMarksCompleted
     parents: [RunWaitContainer, RunMainContainer, RunSupervisorContainer, RunWorkerTask]
   - name: PersistUpdates
     description: Persisting workflow status updates to Kubernetes
@@ -630,6 +635,14 @@ spans:
   - name: ReconcileWorkflow
     description: Reconciliation between actual and desired state for a single workflow
     parents: [Workflow]
+  - name: RunAgentTask
+    description: Run one HTTP or plugin task in the agent
+    root: true
+    extendedDescription: |
+      The agent pod doesn't use the `executor` configuration, so set `OTEL_EXPORTER_OTLP_ENDPOINT` on its `main` container with `podSpecPatch` to get this span.
+    attributes:
+      - name: WorkflowName
+      - name: WorkflowNamespace
   - name: RunInitContainer
     description: Run the init container of a workload
     parents: [CreateWorkflowPod]

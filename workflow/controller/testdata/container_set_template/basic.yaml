@@ -1,0 +1,16 @@
+metadata:
+  name: pod
+spec:
+  entrypoint: main
+  templates:
+    - name: main
+      volumes:
+       - name: workspace
+         emptyDir: { }
+      containerSet:
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+        containers:
+          - name: ctr-0
+            image: argoproj/argosay:v2
