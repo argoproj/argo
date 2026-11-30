@@ -3,19 +3,14 @@ kind: Workflow
 metadata:
   annotations:
     workflows.argoproj.io/pod-name-format: v2
-  creationTimestamp: "2024-10-01T04:27:23Z"
   generateName: dag-diamond-
-  generation: 16
   labels:
     workflows.argoproj.io/completed: "true"
     workflows.argoproj.io/phase: Succeeded
   name: dag-diamond-82q7s
   namespace: argo
-  resourceVersion: "4633"
-  uid: dd3d2674-43d8-446a-afdf-17ec95afade2
 spec:
   activeDeadlineSeconds: 300
-  arguments: {}
   entrypoint: diamond
   podSpecPatch: |
     terminationGracePeriodSeconds: 3
@@ -49,72 +44,37 @@ spec:
         depends: B && C
         name: D
         template: echo
-    inputs: {}
-    metadata: {}
     name: diamond
-    outputs: {}
   - container:
       command:
       - echo
       - '{{inputs.parameters.message}}'
       image: alpine:3.23
-      name: ""
-      resources: {}
     inputs:
       parameters:
       - name: message
-    metadata: {}
     name: echo
-    outputs: {}
 status:
-  artifactGCStatus:
-    notSpecified: true
-  artifactRepositoryRef:
-    artifactRepository:
-      archiveLogs: true
-      s3:
-        accessKeySecret:
-          key: accesskey
-          name: my-minio-cred
-        bucket: my-bucket
-        endpoint: minio:9000
-        insecure: true
-        secretKeySecret:
-          key: secretkey
-          name: my-minio-cred
-    configMap: artifact-repositories
-    key: default-v1
-    namespace: argo
   conditions:
   - status: "False"
     type: PodRunning
   - status: "True"
     type: Completed
-  finishedAt: "2024-10-01T04:27:42Z"
   nodes:
     dag-diamond-82q7s:
       children:
       - dag-diamond-82q7s-1310542453
       displayName: dag-diamond-82q7s
-      finishedAt: "2024-10-01T04:27:42Z"
       id: dag-diamond-82q7s
       name: dag-diamond-82q7s
       outboundNodes:
       - dag-diamond-82q7s-1226654358
       phase: Succeeded
-      progress: 4/4
-      resourcesDuration:
-        cpu: 0
-        memory: 8
-      startedAt: "2024-10-01T04:27:23Z"
       templateName: diamond
-      templateScope: local/dag-diamond-82q7s
       type: DAG
     dag-diamond-82q7s-1226654358:
       boundaryID: dag-diamond-82q7s
       displayName: D
-      finishedAt: "2024-10-01T04:27:39Z"
-      hostNodeName: k3d-k3s-default-server-0
       id: dag-diamond-82q7s-1226654358
       inputs:
         parameters:
@@ -128,21 +88,13 @@ status:
             key: dag-diamond-82q7s/dag-diamond-82q7s-echo-1226654358/main.log
         exitCode: "0"
       phase: Succeeded
-      progress: 1/1
-      resourcesDuration:
-        cpu: 0
-        memory: 2
-      startedAt: "2024-10-01T04:27:36Z"
       templateName: echo
-      templateScope: local/dag-diamond-82q7s
       type: Pod
     dag-diamond-82q7s-1260209596:
       boundaryID: dag-diamond-82q7s
       children:
       - dag-diamond-82q7s-1226654358
       displayName: B
-      finishedAt: "2024-10-01T04:27:33Z"
-      hostNodeName: k3d-k3s-default-server-0
       id: dag-diamond-82q7s-1260209596
       inputs:
         parameters:
@@ -156,21 +108,13 @@ status:
             key: dag-diamond-82q7s/dag-diamond-82q7s-echo-1260209596/main.log
         exitCode: "0"
       phase: Succeeded
-      progress: 1/1
-      resourcesDuration:
-        cpu: 0
-        memory: 2
-      startedAt: "2024-10-01T04:27:30Z"
       templateName: echo
-      templateScope: local/dag-diamond-82q7s
       type: Pod
     dag-diamond-82q7s-1276987215:
       boundaryID: dag-diamond-82q7s
       children:
       - dag-diamond-82q7s-1226654358
       displayName: C
-      finishedAt: "2024-10-01T04:27:33Z"
-      hostNodeName: k3d-k3s-default-server-0
       id: dag-diamond-82q7s-1276987215
       inputs:
         parameters:
@@ -184,13 +128,7 @@ status:
             key: dag-diamond-82q7s/dag-diamond-82q7s-echo-1276987215/main.log
         exitCode: "0"
       phase: Succeeded
-      progress: 1/1
-      resourcesDuration:
-        cpu: 0
-        memory: 2
-      startedAt: "2024-10-01T04:27:30Z"
       templateName: echo
-      templateScope: local/dag-diamond-82q7s
       type: Pod
     dag-diamond-82q7s-1310542453:
       boundaryID: dag-diamond-82q7s
@@ -198,8 +136,6 @@ status:
       - dag-diamond-82q7s-1260209596
       - dag-diamond-82q7s-1276987215
       displayName: A
-      finishedAt: "2024-10-01T04:27:27Z"
-      hostNodeName: k3d-k3s-default-server-0
       id: dag-diamond-82q7s-1310542453
       inputs:
         parameters:
@@ -213,20 +149,9 @@ status:
             key: dag-diamond-82q7s/dag-diamond-82q7s-echo-1310542453/main.log
         exitCode: "0"
       phase: Succeeded
-      progress: 1/1
-      resourcesDuration:
-        cpu: 0
-        memory: 2
-      startedAt: "2024-10-01T04:27:23Z"
       templateName: echo
-      templateScope: local/dag-diamond-82q7s
       type: Pod
   phase: Succeeded
-  progress: 4/4
-  resourcesDuration:
-    cpu: 0
-    memory: 8
-  startedAt: "2024-10-01T04:27:23Z"
   taskResultsCompletionStatus:
     dag-diamond-82q7s-1226654358: true
     dag-diamond-82q7s-1260209596: true

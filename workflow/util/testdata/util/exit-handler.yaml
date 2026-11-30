@@ -1,25 +1,17 @@
 metadata:
   name: retry-script-6xt68
   generateName: retry-script-
-  uid: d0cb3766-6bbc-48f0-84c3-820ababfc8ff
-  resourceVersion: '9897789'
-  generation: 4
-  creationTimestamp: '2022-11-09T09:08:23Z'
   labels:
     workflows.argoproj.io/completed: 'true'
     workflows.argoproj.io/phase: Failed
 spec:
   templates:
     - name: retry-script
-      inputs: {}
-      outputs: {}
-      metadata: {}
       script:
         name: ''
         image: python:alpine3.23
         command:
           - python
-        resources: {}
         source: |
           import sys;
           exit_code = 1;
@@ -28,8 +20,6 @@ spec:
       inputs:
         parameters:
           - name: message
-      outputs: {}
-      metadata: {}
       container:
         name: ''
         image: alpine:3.23
@@ -38,9 +28,7 @@ spec:
           - '-c'
         args:
           - echo {{inputs.parameters.message}}
-        resources: {}
   entrypoint: retry-script
-  arguments: {}
   hooks:
     exit:
       template: handler
@@ -50,9 +38,6 @@ spec:
             value: '{{ workflow.status }}'
 status:
   phase: Failed
-  startedAt: '2022-11-09T09:08:23Z'
-  finishedAt: '2022-11-09T09:08:43Z'
-  progress: 1/2
   message: Error (exit code 1)
   nodes:
     retry-script-6xt68:
@@ -61,36 +46,21 @@ status:
       displayName: retry-script-6xt68
       type: Pod
       templateName: retry-script
-      templateScope: local/retry-script-6xt68
       phase: Failed
       message: Error (exit code 1)
-      startedAt: '2022-11-09T09:08:23Z'
-      finishedAt: '2022-11-09T09:08:28Z'
-      progress: 0/1
-      resourcesDuration:
-        cpu: 4
-        memory: 4
       outputs:
         artifacts:
           - name: main-logs
             s3:
               key: retry-script-6xt68/retry-script-6xt68/main.log
         exitCode: '1'
-      hostNodeName: minikube
     retry-script-6xt68-3924170365:
       id: retry-script-6xt68-3924170365
       name: retry-script-6xt68.onExit
       displayName: retry-script-6xt68.onExit
       type: Pod
       templateName: handler
-      templateScope: local/retry-script-6xt68
       phase: Succeeded
-      startedAt: '2022-11-09T09:08:33Z'
-      finishedAt: '2022-11-09T09:08:38Z'
-      progress: 1/1
-      resourcesDuration:
-        cpu: 3
-        memory: 3
       inputs:
         parameters:
           - name: message
@@ -102,12 +72,8 @@ status:
               key: >-
                 retry-script-6xt68/retry-script-6xt68-handler-3924170365/main.log
         exitCode: '0'
-      hostNodeName: minikube
   conditions:
     - type: PodRunning
       status: 'False'
     - type: Completed
       status: 'True'
-  resourcesDuration:
-    cpu: 7
-    memory: 7
