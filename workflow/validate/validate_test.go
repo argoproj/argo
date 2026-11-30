@@ -3672,6 +3672,58 @@ func TestDynamicStepNameInvalidSkeletonStillFails(t *testing.T) {
 	require.Contains(t, err.Error(), "is invalid")
 }
 
+var dynamicDAGTaskName17704 = `
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: test-dynamic-dag-task-name-
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    dag:
+      tasks:
+      - name: deploy-region
+        template: region-deploy
+        arguments:
+          parameters:
+          - name: region
+            value: us-east-1
+  - name: region-deploy
+    inputs:
+      parameters:
+      - name: region
+    dag:
+      tasks:
+      - name: deploy-per-app-{{inputs.parameters.region}}
+        template: worker
+      - name: verify-{{inputs.parameters.region}}
+        template: worker
+  - name: worker
+    container:
+      image: busybox
+      command: [echo]
+      args: ["hello"]
+`
+
+// TestDynamicDAGTaskNameWithInputParameters verifies that using {{inputs.parameters.xxx}}
+// in DAG task names does not cause validation errors due to placeholder contamination.
+// Regression test for https://github.com/argoproj/argo-workflows/issues/17704
+func TestDynamicDAGTaskNameWithInputParameters(t *testing.T) {
+	err := validate(logging.TestContext(t.Context()), dynamicDAGTaskName17704)
+	require.NoError(t, err)
+}
+
+// TestDynamicDAGTaskNameInvalidSkeletonStillFails verifies that an invalid literal
+// skeleton around a placeholder (here an underscore in "deploy_{{...}}") is still
+// rejected for DAG task names.
+func TestDynamicDAGTaskNameInvalidSkeletonStillFails(t *testing.T) {
+	invalid := strings.ReplaceAll(dynamicDAGTaskName17704, "deploy-per-app-", "deploy_per_app_")
+	err := validate(logging.TestContext(t.Context()), invalid)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "is invalid")
+}
+
 var parameterizedGlobalArtifactsWorkflow = `
 apiVersion: argoproj.io/v1alpha1
 kind: Workflow

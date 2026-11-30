@@ -1393,6 +1393,9 @@ func validateWorkflowFieldNames(slice any) error {
 		t := reflect.TypeOf(item)
 		if t == reflect.TypeFor[wfv1.Parameter]() || t == reflect.TypeFor[wfv1.Artifact]() {
 			errs = isValidParamOrArtifactName(name)
+		} else if t == reflect.TypeFor[wfv1.DAGTask]() {
+			// DAG task names may contain internal placeholder tokens from ProcessArgs substitution
+			errs = isValidStepName(name)
 		} else {
 			errs = isValidWorkflowFieldName(name)
 		}
