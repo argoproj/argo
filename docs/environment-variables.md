@@ -182,16 +182,18 @@ data:
         value: "true"
 ```
 
-Then forward the port from a pod that is still running and collect a profile:
+Then forward the port from a pod that is still running, and collect a profile from a second terminal while the forward is open:
 
 ```bash
 kubectl port-forward POD 6060:6060
 go tool pprof http://127.0.0.1:6060/debug/pprof/heap
 ```
 
+`kubectl port-forward` only reaches a `Running` pod, so this works for `wait` and `supervisor` but not for `init`, which runs and exits while the pod is still `Pending`.
 The endpoints listen on loopback inside the pod, so they are not reachable from the rest of the cluster, and `kubectl port-forward` still reaches them.
 They are unauthenticated and anyone who can exec into the pod can read them, so turn them on only while you are investigating.
-The executor shares a network namespace with your own containers, and starts before them; if one of them listens on `6060`, set `ARGO_PPROF_PORT` to a free port, or that container can fail to bind it.
+The executor shares a network namespace with your own containers, so if one of them listens on `6060`, whichever starts second cannot bind it: your container fails to start, or the executor logs a warning and runs without profiling.
+Set `ARGO_PPROF_PORT` to a free port to avoid both.
 
 ## Argo Server
 
