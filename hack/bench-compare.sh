@@ -10,7 +10,7 @@
 # while they run lands on both sides. benchstat then compares them.
 #
 # A change only counts when benchstat finds it significant and it is worse
-# than the threshold for its unit:
+# than the threshold for its unit (any increase from zero is):
 #   BENCH_FAIL_THRESHOLDS    regressions to flag (OUT_DIR/status is "regressed")
 #   BENCH_REPORT_THRESHOLDS  regressions to list without flagging
 # Both are space-separated unit=percent pairs. A unit in neither list is only
@@ -77,8 +77,7 @@ for pkg in "${pkgs[@]}"; do
 	echo "Building $pkg"
 	(cd "$head_src" && go test -c -o "$out/bin/head/$bin" "./$pkg")
 	if [ -d "$base_src/$pkg" ]; then
-		(cd "$base_src" && go test -c -o "$out/bin/base/$bin" "./$pkg") ||
-			echo "warning: $pkg does not build at $base_sha, comparing head only" >&2
+		(cd "$base_src" && go test -c -o "$out/bin/base/$bin" "./$pkg")
 	fi
 done
 
@@ -114,8 +113,10 @@ done
 # Lists the significant regressions over the thresholds as markdown table rows.
 # benchstat's CSV has a ",base,,head,,," row then a ",UNIT,CI,UNIT,CI,vs base,P"
 # row before each unit's table, and "pkg: ..." lines between packages. Its
-# "vs base" column is "~" unless the change is significant. Every unit it
-# reports (sec/op, B/op, allocs/op) is worse when it goes up.
+# "vs base" column is "~" unless the change is significant, and "?" when it is
+# significant but base is zero, so there is no percentage: any such increase
+# counts as over the threshold. Every unit it reports (sec/op, B/op, allocs/op)
+# is worse when it goes up.
 regressions() {
 	awk -F, -v thresholds="$1" '
 		BEGIN {
@@ -128,7 +129,12 @@ regressions() {
 		/^pkg: / { pkg = substr($0, 6); sub(/^github.com\/argoproj\/argo-workflows\/v4\//, "", pkg); next }
 		$1 == "" && $3 == "CI" { unit = $2; next }
 		$1 == "" || $1 == "geomean" || NF < 7 { next }
-		$6 ~ /^\+[0-9.]+%$/ && (unit in limit) {
+		!(unit in limit) { next }
+		$6 == "?" && $2 + 0 == 0 && $4 + 0 > 0 {
+			printf "| `%s` | `%s` | %s | 0 → %s | %s |\n", pkg, $1, unit, $4, $7
+			next
+		}
+		$6 ~ /^\+[0-9.]+%$/ {
 			pct = substr($6, 2); sub(/%$/, "", pct)
 			if (pct + 0 > limit[unit]) printf "| `%s` | `%s` | %s | %s | %s |\n", pkg, $1, unit, $6, $7
 		}
