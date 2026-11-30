@@ -47,7 +47,7 @@
         "yaml": "^2.8.3"
     },
     "devDependencies": {
-        "@babel/core": "^7.22.11",
+        "@babel/core": "^8.0.0",
         "@babel/preset-env": "^7.22.10",
         "@fortawesome/fontawesome-free": "^7.0.0",
         "@ianvs/prettier-plugin-sort-imports": "^4.3.1",
