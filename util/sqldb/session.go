@@ -397,10 +397,12 @@ func (sp *SessionProxy) reconnectLocked(ctx context.Context) error {
 	for attempt := 0; attempt <= sp.maxRetries; attempt++ {
 		// Perform the reconnection attempt
 		// Retire the bad connection if it exists: it closes once the With
-		// callers using it have finished, rather than right now.
+		// callers using it have finished, rather than right now. Keep it in
+		// sp.sess so Session() still returns it: a nil session panics in
+		// callers like ConfigureDBSession, while the retired session's
+		// setters are no-ops once its pool is gone.
 		if sp.sess != nil {
 			old := sp.sess
-			sp.sess = nil
 			sp.closed = true
 			_ = old.retire()
 		}
@@ -456,9 +458,7 @@ func (sp *SessionProxy) Close() error {
 	sp.closed = true
 
 	if sp.sess != nil {
-		old := sp.sess
-		sp.sess = nil
-		return old.retire()
+		return sp.sess.retire()
 	}
 
 	return nil

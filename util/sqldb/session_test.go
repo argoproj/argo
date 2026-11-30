@@ -242,7 +242,8 @@ func TestSessionProxyReconnectWhileSessionInUse(t *testing.T) {
 }
 
 // releaseProbeSession satisfies only the calls SessionProxy.With makes around
-// the callback, so the reference-counting tests below need no database.
+// the callback plus the pool setters ConfigureDBSession calls, so the tests
+// below need no database.
 type releaseProbeSession struct {
 	db.Session
 	closed   bool
@@ -251,6 +252,9 @@ type releaseProbeSession struct {
 
 func (s *releaseProbeSession) WithContext(ctx context.Context) db.Session { return s }
 func (s *releaseProbeSession) Close() error                               { s.closed = true; return s.closeErr }
+func (s *releaseProbeSession) SetMaxOpenConns(int)                        {}
+func (s *releaseProbeSession) SetMaxIdleConns(int)                        {}
+func (s *releaseProbeSession) SetConnMaxLifetime(time.Duration)           {}
 
 func TestSessionProxyWithReleasesReferenceOnPanic(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
@@ -296,4 +300,33 @@ func TestSessionProxyCloseReturnsSessionError(t *testing.T) {
 	assert.False(t, probe.closed, "a session still in use must not be closed")
 	live.release()
 	assert.True(t, probe.closed)
+}
+
+// updateConfig re-applies ConfigureDBSession to Session() on every ConfigMap
+// reload. After a failed Reconnect or a Close the proxy keeps no live
+// session, but Session() must still return the retired one: a nil session
+// panics in the pool setters, while a retired session's setters are no-ops.
+func TestSessionProxySessionAfterFailedReconnectAndClose(t *testing.T) {
+	ctx := logging.TestContext(t.Context())
+	pool := &config.ConnectionPool{MaxOpenConns: 5, MaxIdleConns: 2, ConnMaxLifetime: config.TTL(60 * time.Second)}
+
+	// The proxy has no credentials, so Reconnect fails immediately and
+	// retires the only session it had.
+	probe := &releaseProbeSession{}
+	sp := &SessionProxy{sess: &liveSession{sess: probe}}
+	require.Error(t, sp.Reconnect(ctx))
+	assert.True(t, probe.closed)
+	require.NotNil(t, sp.Session(ctx), "Session() must return the retired session, not nil")
+	assert.NotPanics(t, func() {
+		ConfigureDBSession(sp.Session(ctx), pool)
+	})
+
+	// Same for Close: Session() keeps returning the retired session.
+	probe = &releaseProbeSession{}
+	sp = &SessionProxy{sess: &liveSession{sess: probe}}
+	require.NoError(t, sp.Close())
+	require.NotNil(t, sp.Session(ctx), "Session() must return the retired session, not nil")
+	assert.NotPanics(t, func() {
+		ConfigureDBSession(sp.Session(ctx), pool)
+	})
 }
