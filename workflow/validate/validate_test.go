@@ -4024,7 +4024,9 @@ func TestValidateGitRepoURL(t *testing.T) {
 
 // TestNodeRefPodName checks that {{steps.<name>.podName}} and
 // {{tasks.<name>.podName}} validate when the referenced step or task runs a
-// pod, and are rejected when it does not (#14980).
+// pod, and are rejected when it does not (#14980). An expanded step or task
+// runs one pod per item and its own node is a group, so it has no podName
+// either, whichever of withItems, withParam or withSequence expands it.
 func TestNodeRefPodName(t *testing.T) {
 	const tmpl = `
 apiVersion: argoproj.io/v1alpha1
@@ -4094,6 +4096,86 @@ spec:
       tasks:
       - name: a
         template: nested
+      - name: b
+        depends: a
+        template: print
+        arguments:
+          parameters:
+          - name: p
+            value: '{{tasks.a.podName}}'`, "failed to resolve {{tasks.a.podName}}"},
+		{"StepsWithItems", `
+  - name: main
+    steps:
+    - - name: a
+        template: work
+        withItems: [one, two]
+    - - name: b
+        template: print
+        arguments:
+          parameters:
+          - name: p
+            value: '{{steps.a.podName}}'`, "failed to resolve {{steps.a.podName}}"},
+		{"DAGWithItems", `
+  - name: main
+    dag:
+      tasks:
+      - name: a
+        template: work
+        withItems: [one, two]
+      - name: b
+        depends: a
+        template: print
+        arguments:
+          parameters:
+          - name: p
+            value: '{{tasks.a.podName}}'`, "failed to resolve {{tasks.a.podName}}"},
+		{"StepsWithParam", `
+  - name: main
+    steps:
+    - - name: a
+        template: work
+        withParam: '["one", "two"]'
+    - - name: b
+        template: print
+        arguments:
+          parameters:
+          - name: p
+            value: '{{steps.a.podName}}'`, "failed to resolve {{steps.a.podName}}"},
+		{"DAGWithParam", `
+  - name: main
+    dag:
+      tasks:
+      - name: a
+        template: work
+        withParam: '["one", "two"]'
+      - name: b
+        depends: a
+        template: print
+        arguments:
+          parameters:
+          - name: p
+            value: '{{tasks.a.podName}}'`, "failed to resolve {{tasks.a.podName}}"},
+		{"StepsWithSequence", `
+  - name: main
+    steps:
+    - - name: a
+        template: work
+        withSequence:
+          count: "2"
+    - - name: b
+        template: print
+        arguments:
+          parameters:
+          - name: p
+            value: '{{steps.a.podName}}'`, "failed to resolve {{steps.a.podName}}"},
+		{"DAGWithSequence", `
+  - name: main
+    dag:
+      tasks:
+      - name: a
+        template: work
+        withSequence:
+          count: "2"
       - name: b
         depends: a
         template: print

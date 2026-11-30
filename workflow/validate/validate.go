@@ -1107,7 +1107,8 @@ func (tctx *templateValidationCtx) validateSteps(ctx context.Context, scope map[
 			}
 
 			if step.HasExitHook() {
-				tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.StepsNodeRef, varkeys.StepsAggregate, step.Name, scope, false, false)
+				expanded := len(step.WithItems) > 0 || step.WithParam != "" || step.WithSequence != nil
+				tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.StepsNodeRef, varkeys.StepsAggregate, step.Name, scope, false, expanded, false)
 			}
 			resolvedTemplates[step.Name] = resolvedTmpl
 
@@ -1136,8 +1137,9 @@ func (tctx *templateValidationCtx) validateSteps(ctx context.Context, scope map[
 			}
 
 			aggregate := len(step.WithItems) > 0 || step.WithParam != ""
+			expanded := aggregate || step.WithSequence != nil
 
-			tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.StepsNodeRef, varkeys.StepsAggregate, step.Name, scope, aggregate, false)
+			tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.StepsNodeRef, varkeys.StepsAggregate, step.Name, scope, aggregate, expanded, false)
 
 			// Validate the template again with actual arguments.
 			_, err = tctx.validateTemplateHolder(ctx, &step, tmplCtx, &step.Arguments, workflowTemplateValidation)
@@ -1196,7 +1198,7 @@ func addItemsToScope(withItems []wfv1.Item, withParam string, withSequence *wfv1
 	return nil
 }
 
-func (tctx *templateValidationCtx) addOutputsToScope(ctx context.Context, tmpl *wfv1.Template, ref varkeys.NodeRefKeys, agg varkeys.AggregateKeys, name string, scope map[string]any, aggregate bool, isAncestor bool) {
+func (tctx *templateValidationCtx) addOutputsToScope(ctx context.Context, tmpl *wfv1.Template, ref varkeys.NodeRefKeys, agg varkeys.AggregateKeys, name string, scope map[string]any, aggregate, expanded, isAncestor bool) {
 	scope[ref.ID.Concretize(name)] = true
 	scope[ref.StartedAt.Concretize(name)] = true
 	scope[ref.FinishedAt.Concretize(name)] = true
@@ -1204,7 +1206,9 @@ func (tctx *templateValidationCtx) addOutputsToScope(ctx context.Context, tmpl *
 	if tmpl == nil {
 		return
 	}
-	if tmpl.IsPodType() {
+	// An expanded step or task runs one pod per item, and its own node is a
+	// group with no pod, so podName is never set for it.
+	if tmpl.IsPodType() && !expanded {
 		scope[ref.PodName.Concretize(name)] = true
 	}
 	if tmpl.Daemon != nil && *tmpl.Daemon {
@@ -1502,7 +1506,8 @@ func (tctx *templateValidationCtx) validateDAG(ctx context.Context, scope map[st
 		resolvedTemplates[task.Name] = resolvedTmpl
 
 		aggregate := len(task.WithItems) > 0 || task.WithParam != ""
-		tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.TasksNodeRef, varkeys.TasksAggregate, task.Name, scope, aggregate, false)
+		expanded := aggregate || task.WithSequence != nil
+		tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.TasksNodeRef, varkeys.TasksAggregate, task.Name, scope, aggregate, expanded, false)
 
 		err = common.ValidateTaskResults(&task)
 		if err != nil {
@@ -1541,9 +1546,10 @@ func (tctx *templateValidationCtx) validateDAG(ctx context.Context, scope map[st
 		if task.Hooks != nil {
 			scope[varkeys.TasksNodeRef.Status.Concretize(task.Name)] = true
 		}
-		tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.TasksNodeRef, varkeys.TasksAggregate, task.Name, scope, false, false)
+		expanded := len(task.WithItems) > 0 || task.WithParam != "" || task.WithSequence != nil
+		tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.TasksNodeRef, varkeys.TasksAggregate, task.Name, scope, false, expanded, false)
 		if task.HasExitHook() {
-			tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.TasksNodeRef, varkeys.TasksAggregate, task.Name, scope, false, false)
+			tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.TasksNodeRef, varkeys.TasksAggregate, task.Name, scope, false, expanded, false)
 		}
 		taskBytes, err := json.Marshal(task)
 		if err != nil {
@@ -1556,7 +1562,8 @@ func (tctx *templateValidationCtx) validateDAG(ctx context.Context, scope map[st
 			ancestorTask := dagValidationCtx.GetTask(ctx, ancestor)
 			resolvedTmpl := resolvedTemplates[ancestor]
 			aggregate := len(ancestorTask.WithItems) > 0 || ancestorTask.WithParam != ""
-			tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.TasksNodeRef, varkeys.TasksAggregate, ancestor, taskScope, aggregate, true)
+			expanded := aggregate || ancestorTask.WithSequence != nil
+			tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.TasksNodeRef, varkeys.TasksAggregate, ancestor, taskScope, aggregate, expanded, true)
 		}
 		if i := task.Inline; i != nil {
 			for _, p := range i.Inputs.Parameters {

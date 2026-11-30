@@ -171,9 +171,9 @@ spec:
 }
 
 // TestNodeRefPodNameExpanded checks that a step expanded with withItems has
-// no podName: it ran one pod per item, so there is no single name to give.
-// The reference must never resolve to the name of a pod that does not exist,
-// which is what computing a pod name for the step's group node would give.
+// no podName: it runs one pod per item, so there is no single name to give.
+// The reference is rejected when the workflow is validated, before any pod
+// runs, rather than failing the consumer after the items have already run.
 func TestNodeRefPodNameExpanded(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx)
@@ -212,22 +212,10 @@ spec:
 `)
 	wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows("").Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	var woc *wfOperationCtx
-	for range 6 {
-		woc = r4Operate(t, ctx, controller, wf)
-		makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	}
+	woc := r4Operate(t, ctx, controller, wf)
+	assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
+	assert.Contains(t, woc.wf.Status.Message, "failed to resolve {{steps.a.podName}}")
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
-	itemPods := map[string]bool{}
-	for _, pod := range pods.Items {
-		if pod.Annotations[common.AnnotationKeyNodeName] != "pod-name-items[1].b" {
-			itemPods[pod.Name] = true
-		}
-	}
-	require.Len(t, itemPods, 2, "one pod per item of step a")
-	if b := podForNode(ctx, t, woc, "pod-name-items[1].b"); b != nil {
-		arg := b.Spec.Containers[1].Args[0]
-		assert.True(t, arg == "" || itemPods[arg], "step b got %q, the name of a pod that does not exist", arg)
-	}
+	assert.Empty(t, pods.Items, "no pod may run for a workflow that fails validation")
 }
