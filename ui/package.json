@@ -54,7 +54,7 @@
         "@playwright/test": "^1.50.0",
         "@types/node": "^20.11.0",
         "@testing-library/dom": "^10.4.0",
-        "@testing-library/jest-dom": "^6.6.3",
+        "@testing-library/jest-dom": "^8.0.0",
         "@testing-library/react": "^16.3.0",
         "@types/chart.js": "^2.9.24",
         "@types/classnames": "^2.3.1",
