@@ -12,16 +12,45 @@ import (
 	workflowv1alpha1 "github.com/argoproj/argo-workflows/v4/pkg/client/listers/workflow/v1alpha1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	runtime "k8s.io/apimachinery/pkg/runtime"
+	schema "k8s.io/apimachinery/pkg/runtime/schema"
 	watch "k8s.io/apimachinery/pkg/watch"
 	cache "k8s.io/client-go/tools/cache"
 )
 
 // ClusterWorkflowTemplateInformer provides access to a shared informer and lister for
-// ClusterWorkflowTemplates.
+// ClusterWorkflowTemplates. Prefer using the type-safe variant (see [TypedClusterWorkflowTemplateInformer]).
 type ClusterWorkflowTemplateInformer interface {
 	Informer() cache.SharedIndexInformer
 	Lister() workflowv1alpha1.ClusterWorkflowTemplateLister
 }
+
+// TypedClusterWorkflowTemplateInformer provides access to a shared informer and lister for
+// ClusterWorkflowTemplates, including the type-safe TypedInformer variant.
+// It is a superset of ClusterWorkflowTemplateInformer.
+type TypedClusterWorkflowTemplateInformer interface {
+	Informer() cache.SharedIndexInformer
+	TypedInformer() ClusterWorkflowTemplateIndexInformer
+	Lister() workflowv1alpha1.ClusterWorkflowTemplateLister
+}
+
+// ClusterWorkflowTemplateIndexInformer is a wrapper around the underlying [cache.SharedIndexInformer]
+// with type-safe variants of several methods.
+type ClusterWorkflowTemplateIndexInformer cache.TypedSharedIndexInformer[*apisworkflowv1alpha1.ClusterWorkflowTemplate]
+
+// ClusterWorkflowTemplateHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerFuncs] for ClusterWorkflowTemplate.
+type ClusterWorkflowTemplateHandlerFuncs = cache.TypedResourceEventHandlerFuncs[*apisworkflowv1alpha1.ClusterWorkflowTemplate]
+
+// ClusterWorkflowTemplateDetailedHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerDetailedFuncs] for ClusterWorkflowTemplate.
+type ClusterWorkflowTemplateDetailedHandlerFuncs = cache.TypedResourceEventHandlerDetailedFuncs[*apisworkflowv1alpha1.ClusterWorkflowTemplate]
+
+// ClusterWorkflowTemplateFilteringHandler is a specialization of [cache.TypedFilteringResourceEventHandler] for ClusterWorkflowTemplate.
+type ClusterWorkflowTemplateFilteringHandler = cache.TypedFilteringResourceEventHandler[*apisworkflowv1alpha1.ClusterWorkflowTemplate]
+
+// ClusterWorkflowTemplateIndexers is a specialization of [cache.TypedIndexers] for ClusterWorkflowTemplate.
+type ClusterWorkflowTemplateIndexers = cache.TypedIndexers[*apisworkflowv1alpha1.ClusterWorkflowTemplate]
+
+// DeletedClusterWorkflowTemplate is a specialization of [cache.DeletedObject] for ClusterWorkflowTemplate.
+type DeletedClusterWorkflowTemplate = cache.DeletedObject[*apisworkflowv1alpha1.ClusterWorkflowTemplate]
 
 type clusterWorkflowTemplateInformer struct {
 	factory          internalinterfaces.SharedInformerFactory
@@ -31,55 +60,132 @@ type clusterWorkflowTemplateInformer struct {
 // NewClusterWorkflowTemplateInformer constructs a new informer for ClusterWorkflowTemplate type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedClusterWorkflowTemplateInformer]).
 func NewClusterWorkflowTemplateInformer(client versioned.Interface, resyncPeriod time.Duration, indexers cache.Indexers) cache.SharedIndexInformer {
-	return NewFilteredClusterWorkflowTemplateInformer(client, resyncPeriod, indexers, nil)
+	return NewClusterWorkflowTemplateInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers})
+}
+
+// NewTypedClusterWorkflowTemplateInformer constructs a new informer for ClusterWorkflowTemplate type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedClusterWorkflowTemplateInformer(client versioned.Interface, resyncPeriod time.Duration, indexers ClusterWorkflowTemplateIndexers) ClusterWorkflowTemplateIndexInformer {
+	return NewTypedClusterWorkflowTemplateInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers)})
 }
 
 // NewFilteredClusterWorkflowTemplateInformer constructs a new informer for ClusterWorkflowTemplate type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedFilteredClusterWorkflowTemplateInformer]).
 func NewFilteredClusterWorkflowTemplateInformer(client versioned.Interface, resyncPeriod time.Duration, indexers cache.Indexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) cache.SharedIndexInformer {
-	return cache.NewSharedIndexInformer(
+	return NewTypedClusterWorkflowTemplateInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers, TweakListOptions: tweakListOptions})
+}
+
+// NewTypedFilteredClusterWorkflowTemplateInformer constructs a new informer for ClusterWorkflowTemplate type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedFilteredClusterWorkflowTemplateInformer(client versioned.Interface, resyncPeriod time.Duration, indexers ClusterWorkflowTemplateIndexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) ClusterWorkflowTemplateIndexInformer {
+	return NewTypedClusterWorkflowTemplateInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers), TweakListOptions: tweakListOptions})
+}
+
+// NewClusterWorkflowTemplateInformerWithOptions constructs a new informer for ClusterWorkflowTemplate type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedClusterWorkflowTemplateInformerWithOptions]).
+func NewClusterWorkflowTemplateInformerWithOptions(client versioned.Interface, options internalinterfaces.InformerOptions) cache.SharedIndexInformer {
+	return NewTypedClusterWorkflowTemplateInformerWithOptions(client, options)
+}
+
+// NewTypedClusterWorkflowTemplateInformerWithOptions constructs a new informer for ClusterWorkflowTemplate type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedClusterWorkflowTemplateInformerWithOptions(client versioned.Interface, options internalinterfaces.InformerOptions) ClusterWorkflowTemplateIndexInformer {
+	gvr := schema.GroupVersionResource{Group: "argoproj.io", Version: "v1alpha1", Resource: "clusterworkflowtemplates"}
+	identifier := options.InformerName.WithResource(gvr)
+	tweakListOptions := options.TweakListOptions
+	return cache.NewTypedSharedIndexInformer[*apisworkflowv1alpha1.ClusterWorkflowTemplate](cache.NewSharedIndexInformerWithOptions(
 		cache.ToListWatcherWithWatchListSemantics(&cache.ListWatch{
-			ListFunc: func(options v1.ListOptions) (runtime.Object, error) {
+			ListFunc: func(opts v1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.ArgoprojV1alpha1().ClusterWorkflowTemplates().List(context.Background(), options)
+				return client.ArgoprojV1alpha1().ClusterWorkflowTemplates().List(context.Background(), opts)
 			},
-			WatchFunc: func(options v1.ListOptions) (watch.Interface, error) {
+			WatchFunc: func(opts v1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.ArgoprojV1alpha1().ClusterWorkflowTemplates().Watch(context.Background(), options)
+				return client.ArgoprojV1alpha1().ClusterWorkflowTemplates().Watch(context.Background(), opts)
 			},
-			ListWithContextFunc: func(ctx context.Context, options v1.ListOptions) (runtime.Object, error) {
+			ListWithContextFunc: func(ctx context.Context, opts v1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.ArgoprojV1alpha1().ClusterWorkflowTemplates().List(ctx, options)
+				return client.ArgoprojV1alpha1().ClusterWorkflowTemplates().List(ctx, opts)
 			},
-			WatchFuncWithContext: func(ctx context.Context, options v1.ListOptions) (watch.Interface, error) {
+			WatchFuncWithContext: func(ctx context.Context, opts v1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.ArgoprojV1alpha1().ClusterWorkflowTemplates().Watch(ctx, options)
+				return client.ArgoprojV1alpha1().ClusterWorkflowTemplates().Watch(ctx, opts)
 			},
 		}, client),
 		&apisworkflowv1alpha1.ClusterWorkflowTemplate{},
-		resyncPeriod,
-		indexers,
-	)
+		cache.SharedIndexInformerOptions{
+			ResyncPeriod: options.ResyncPeriod,
+			Indexers:     options.Indexers,
+			Identifier:   identifier,
+		},
+	))
 }
 
 func (f *clusterWorkflowTemplateInformer) defaultInformer(client versioned.Interface, resyncPeriod time.Duration) cache.SharedIndexInformer {
-	return NewFilteredClusterWorkflowTemplateInformer(client, resyncPeriod, cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, f.tweakListOptions)
+	return NewTypedClusterWorkflowTemplateInformerWithOptions(client, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, InformerName: f.factory.InformerName(), TweakListOptions: f.tweakListOptions})
 }
 
 func (f *clusterWorkflowTemplateInformer) Informer() cache.SharedIndexInformer {
-	return f.factory.InformerFor(&apisworkflowv1alpha1.ClusterWorkflowTemplate{}, f.defaultInformer)
+	return f.TypedInformer()
+}
+
+func (f *clusterWorkflowTemplateInformer) TypedInformer() ClusterWorkflowTemplateIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisworkflowv1alpha1.ClusterWorkflowTemplate](f.factory.InformerFor(&apisworkflowv1alpha1.ClusterWorkflowTemplate{}, f.defaultInformer))
 }
 
 func (f *clusterWorkflowTemplateInformer) Lister() workflowv1alpha1.ClusterWorkflowTemplateLister {
 	return workflowv1alpha1.NewClusterWorkflowTemplateLister(f.Informer().GetIndexer())
+}
+
+// ToTypedClusterWorkflowTemplateInformer converts an untyped informer into a TypedClusterWorkflowTemplateInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *ClusterWorkflowTemplate. If that is not the case, calling type-safe methods of the returned
+// TypedClusterWorkflowTemplateInformer leads to runtime panics. A safer alternative is to pass
+// around a TypedClusterWorkflowTemplateInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToTypedClusterWorkflowTemplateInformer(informer ClusterWorkflowTemplateInformer) TypedClusterWorkflowTemplateInformer {
+	if informer, ok := informer.(TypedClusterWorkflowTemplateInformer); ok {
+		return informer
+	}
+	return &clusterWorkflowTemplateTypedInformerAdapter{informer}
+}
+
+type clusterWorkflowTemplateTypedInformerAdapter struct {
+	ClusterWorkflowTemplateInformer
+}
+
+func (a *clusterWorkflowTemplateTypedInformerAdapter) TypedInformer() ClusterWorkflowTemplateIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisworkflowv1alpha1.ClusterWorkflowTemplate](a.Informer())
+}
+
+// ToClusterWorkflowTemplateIndexInformer converts an untyped informer into a ClusterWorkflowTemplateIndexInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *ClusterWorkflowTemplate. If that is not the case, calling type-safe methods of the returned
+// ClusterWorkflowTemplateIndexInformer leads to runtime panics. A safer alternative is to pass
+// around a ClusterWorkflowTemplateIndexInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToClusterWorkflowTemplateIndexInformer(informer cache.SharedIndexInformer) ClusterWorkflowTemplateIndexInformer {
+	if informer, ok := informer.(ClusterWorkflowTemplateIndexInformer); ok {
+		return informer
+	}
+	return cache.NewTypedSharedIndexInformer[*apisworkflowv1alpha1.ClusterWorkflowTemplate](informer)
 }

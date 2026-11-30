@@ -12,16 +12,45 @@ import (
 	workflowv1alpha1 "github.com/argoproj/argo-workflows/v4/pkg/client/listers/workflow/v1alpha1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	runtime "k8s.io/apimachinery/pkg/runtime"
+	schema "k8s.io/apimachinery/pkg/runtime/schema"
 	watch "k8s.io/apimachinery/pkg/watch"
 	cache "k8s.io/client-go/tools/cache"
 )
 
 // WorkflowArtifactGCTaskInformer provides access to a shared informer and lister for
-// WorkflowArtifactGCTasks.
+// WorkflowArtifactGCTasks. Prefer using the type-safe variant (see [TypedWorkflowArtifactGCTaskInformer]).
 type WorkflowArtifactGCTaskInformer interface {
 	Informer() cache.SharedIndexInformer
 	Lister() workflowv1alpha1.WorkflowArtifactGCTaskLister
 }
+
+// TypedWorkflowArtifactGCTaskInformer provides access to a shared informer and lister for
+// WorkflowArtifactGCTasks, including the type-safe TypedInformer variant.
+// It is a superset of WorkflowArtifactGCTaskInformer.
+type TypedWorkflowArtifactGCTaskInformer interface {
+	Informer() cache.SharedIndexInformer
+	TypedInformer() WorkflowArtifactGCTaskIndexInformer
+	Lister() workflowv1alpha1.WorkflowArtifactGCTaskLister
+}
+
+// WorkflowArtifactGCTaskIndexInformer is a wrapper around the underlying [cache.SharedIndexInformer]
+// with type-safe variants of several methods.
+type WorkflowArtifactGCTaskIndexInformer cache.TypedSharedIndexInformer[*apisworkflowv1alpha1.WorkflowArtifactGCTask]
+
+// WorkflowArtifactGCTaskHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerFuncs] for WorkflowArtifactGCTask.
+type WorkflowArtifactGCTaskHandlerFuncs = cache.TypedResourceEventHandlerFuncs[*apisworkflowv1alpha1.WorkflowArtifactGCTask]
+
+// WorkflowArtifactGCTaskDetailedHandlerFuncs is a specialization of [cache.TypedResourceEventHandlerDetailedFuncs] for WorkflowArtifactGCTask.
+type WorkflowArtifactGCTaskDetailedHandlerFuncs = cache.TypedResourceEventHandlerDetailedFuncs[*apisworkflowv1alpha1.WorkflowArtifactGCTask]
+
+// WorkflowArtifactGCTaskFilteringHandler is a specialization of [cache.TypedFilteringResourceEventHandler] for WorkflowArtifactGCTask.
+type WorkflowArtifactGCTaskFilteringHandler = cache.TypedFilteringResourceEventHandler[*apisworkflowv1alpha1.WorkflowArtifactGCTask]
+
+// WorkflowArtifactGCTaskIndexers is a specialization of [cache.TypedIndexers] for WorkflowArtifactGCTask.
+type WorkflowArtifactGCTaskIndexers = cache.TypedIndexers[*apisworkflowv1alpha1.WorkflowArtifactGCTask]
+
+// DeletedWorkflowArtifactGCTask is a specialization of [cache.DeletedObject] for WorkflowArtifactGCTask.
+type DeletedWorkflowArtifactGCTask = cache.DeletedObject[*apisworkflowv1alpha1.WorkflowArtifactGCTask]
 
 type workflowArtifactGCTaskInformer struct {
 	factory          internalinterfaces.SharedInformerFactory
@@ -32,55 +61,132 @@ type workflowArtifactGCTaskInformer struct {
 // NewWorkflowArtifactGCTaskInformer constructs a new informer for WorkflowArtifactGCTask type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedWorkflowArtifactGCTaskInformer]).
 func NewWorkflowArtifactGCTaskInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers cache.Indexers) cache.SharedIndexInformer {
-	return NewFilteredWorkflowArtifactGCTaskInformer(client, namespace, resyncPeriod, indexers, nil)
+	return NewWorkflowArtifactGCTaskInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers})
+}
+
+// NewTypedWorkflowArtifactGCTaskInformer constructs a new informer for WorkflowArtifactGCTask type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedWorkflowArtifactGCTaskInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers WorkflowArtifactGCTaskIndexers) WorkflowArtifactGCTaskIndexInformer {
+	return NewTypedWorkflowArtifactGCTaskInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers)})
 }
 
 // NewFilteredWorkflowArtifactGCTaskInformer constructs a new informer for WorkflowArtifactGCTask type.
 // Always prefer using an informer factory to get a shared informer instead of getting an independent
 // one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedFilteredWorkflowArtifactGCTaskInformer]).
 func NewFilteredWorkflowArtifactGCTaskInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers cache.Indexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) cache.SharedIndexInformer {
-	return cache.NewSharedIndexInformer(
+	return NewTypedWorkflowArtifactGCTaskInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: indexers, TweakListOptions: tweakListOptions})
+}
+
+// NewTypedFilteredWorkflowArtifactGCTaskInformer constructs a new informer for WorkflowArtifactGCTask type.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedFilteredWorkflowArtifactGCTaskInformer(client versioned.Interface, namespace string, resyncPeriod time.Duration, indexers WorkflowArtifactGCTaskIndexers, tweakListOptions internalinterfaces.TweakListOptionsFunc) WorkflowArtifactGCTaskIndexInformer {
+	return NewTypedWorkflowArtifactGCTaskInformerWithOptions(client, namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.TypedIndexersToIndexers(indexers), TweakListOptions: tweakListOptions})
+}
+
+// NewWorkflowArtifactGCTaskInformerWithOptions constructs a new informer for WorkflowArtifactGCTask type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+// If you really need an independent one, prefer using the type-safe variant (see [NewTypedWorkflowArtifactGCTaskInformerWithOptions]).
+func NewWorkflowArtifactGCTaskInformerWithOptions(client versioned.Interface, namespace string, options internalinterfaces.InformerOptions) cache.SharedIndexInformer {
+	return NewTypedWorkflowArtifactGCTaskInformerWithOptions(client, namespace, options)
+}
+
+// NewTypedWorkflowArtifactGCTaskInformerWithOptions constructs a new informer for WorkflowArtifactGCTask type with additional options.
+// Always prefer using an informer factory to get a shared informer instead of getting an independent
+// one. This reduces memory footprint and number of connections to the server.
+func NewTypedWorkflowArtifactGCTaskInformerWithOptions(client versioned.Interface, namespace string, options internalinterfaces.InformerOptions) WorkflowArtifactGCTaskIndexInformer {
+	gvr := schema.GroupVersionResource{Group: "argoproj.io", Version: "v1alpha1", Resource: "workflowartifactgctasks"}
+	identifier := options.InformerName.WithResource(gvr)
+	tweakListOptions := options.TweakListOptions
+	return cache.NewTypedSharedIndexInformer[*apisworkflowv1alpha1.WorkflowArtifactGCTask](cache.NewSharedIndexInformerWithOptions(
 		cache.ToListWatcherWithWatchListSemantics(&cache.ListWatch{
-			ListFunc: func(options v1.ListOptions) (runtime.Object, error) {
+			ListFunc: func(opts v1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.ArgoprojV1alpha1().WorkflowArtifactGCTasks(namespace).List(context.Background(), options)
+				return client.ArgoprojV1alpha1().WorkflowArtifactGCTasks(namespace).List(context.Background(), opts)
 			},
-			WatchFunc: func(options v1.ListOptions) (watch.Interface, error) {
+			WatchFunc: func(opts v1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.ArgoprojV1alpha1().WorkflowArtifactGCTasks(namespace).Watch(context.Background(), options)
+				return client.ArgoprojV1alpha1().WorkflowArtifactGCTasks(namespace).Watch(context.Background(), opts)
 			},
-			ListWithContextFunc: func(ctx context.Context, options v1.ListOptions) (runtime.Object, error) {
+			ListWithContextFunc: func(ctx context.Context, opts v1.ListOptions) (runtime.Object, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.ArgoprojV1alpha1().WorkflowArtifactGCTasks(namespace).List(ctx, options)
+				return client.ArgoprojV1alpha1().WorkflowArtifactGCTasks(namespace).List(ctx, opts)
 			},
-			WatchFuncWithContext: func(ctx context.Context, options v1.ListOptions) (watch.Interface, error) {
+			WatchFuncWithContext: func(ctx context.Context, opts v1.ListOptions) (watch.Interface, error) {
 				if tweakListOptions != nil {
-					tweakListOptions(&options)
+					tweakListOptions(&opts)
 				}
-				return client.ArgoprojV1alpha1().WorkflowArtifactGCTasks(namespace).Watch(ctx, options)
+				return client.ArgoprojV1alpha1().WorkflowArtifactGCTasks(namespace).Watch(ctx, opts)
 			},
 		}, client),
 		&apisworkflowv1alpha1.WorkflowArtifactGCTask{},
-		resyncPeriod,
-		indexers,
-	)
+		cache.SharedIndexInformerOptions{
+			ResyncPeriod: options.ResyncPeriod,
+			Indexers:     options.Indexers,
+			Identifier:   identifier,
+		},
+	))
 }
 
 func (f *workflowArtifactGCTaskInformer) defaultInformer(client versioned.Interface, resyncPeriod time.Duration) cache.SharedIndexInformer {
-	return NewFilteredWorkflowArtifactGCTaskInformer(client, f.namespace, resyncPeriod, cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, f.tweakListOptions)
+	return NewTypedWorkflowArtifactGCTaskInformerWithOptions(client, f.namespace, internalinterfaces.InformerOptions{ResyncPeriod: resyncPeriod, Indexers: cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}, InformerName: f.factory.InformerName(), TweakListOptions: f.tweakListOptions})
 }
 
 func (f *workflowArtifactGCTaskInformer) Informer() cache.SharedIndexInformer {
-	return f.factory.InformerFor(&apisworkflowv1alpha1.WorkflowArtifactGCTask{}, f.defaultInformer)
+	return f.TypedInformer()
+}
+
+func (f *workflowArtifactGCTaskInformer) TypedInformer() WorkflowArtifactGCTaskIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisworkflowv1alpha1.WorkflowArtifactGCTask](f.factory.InformerFor(&apisworkflowv1alpha1.WorkflowArtifactGCTask{}, f.defaultInformer))
 }
 
 func (f *workflowArtifactGCTaskInformer) Lister() workflowv1alpha1.WorkflowArtifactGCTaskLister {
 	return workflowv1alpha1.NewWorkflowArtifactGCTaskLister(f.Informer().GetIndexer())
+}
+
+// ToTypedWorkflowArtifactGCTaskInformer converts an untyped informer into a TypedWorkflowArtifactGCTaskInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *WorkflowArtifactGCTask. If that is not the case, calling type-safe methods of the returned
+// TypedWorkflowArtifactGCTaskInformer leads to runtime panics. A safer alternative is to pass
+// around a TypedWorkflowArtifactGCTaskInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToTypedWorkflowArtifactGCTaskInformer(informer WorkflowArtifactGCTaskInformer) TypedWorkflowArtifactGCTaskInformer {
+	if informer, ok := informer.(TypedWorkflowArtifactGCTaskInformer); ok {
+		return informer
+	}
+	return &workflowArtifactGCTaskTypedInformerAdapter{informer}
+}
+
+type workflowArtifactGCTaskTypedInformerAdapter struct {
+	WorkflowArtifactGCTaskInformer
+}
+
+func (a *workflowArtifactGCTaskTypedInformerAdapter) TypedInformer() WorkflowArtifactGCTaskIndexInformer {
+	return cache.NewTypedSharedIndexInformer[*apisworkflowv1alpha1.WorkflowArtifactGCTask](a.Informer())
+}
+
+// ToWorkflowArtifactGCTaskIndexInformer converts an untyped informer into a WorkflowArtifactGCTaskIndexInformer.
+//
+// WARNING: this conversion is only safe if the informer handles objects of type
+// *WorkflowArtifactGCTask. If that is not the case, calling type-safe methods of the returned
+// WorkflowArtifactGCTaskIndexInformer leads to runtime panics. A safer alternative is to pass
+// around a WorkflowArtifactGCTaskIndexInformer instances that was obtained from a
+// SharedInformerFactory.
+func ToWorkflowArtifactGCTaskIndexInformer(informer cache.SharedIndexInformer) WorkflowArtifactGCTaskIndexInformer {
+	if informer, ok := informer.(WorkflowArtifactGCTaskIndexInformer); ok {
+		return informer
+	}
+	return cache.NewTypedSharedIndexInformer[*apisworkflowv1alpha1.WorkflowArtifactGCTask](informer)
 }

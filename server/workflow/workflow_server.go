@@ -22,6 +22,7 @@ import (
 
 	"github.com/argoproj/argo-workflows/v4/errors"
 	"github.com/argoproj/argo-workflows/v4/persist/sqldb"
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	workflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 	"github.com/argoproj/argo-workflows/v4/pkg/apis/workflow"
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
@@ -162,7 +163,7 @@ func (s *workflowServer) CreateWorkflow(ctx context.Context, req *workflowpkg.Wo
 func (s *workflowServer) GetWorkflow(ctx context.Context, req *workflowpkg.WorkflowGetRequest) (*wfv1.Workflow, error) {
 	wfGetOption := metav1.GetOptions{}
 	if req.GetOptions != nil {
-		wfGetOption = *req.GetOptions
+		wfGetOption = *req.GetOptions.K8s()
 	}
 	wfClient := auth.GetWfClient(ctx)
 	wf, err := s.getWorkflow(ctx, wfClient, req.Namespace, req.Name, req.Uid, wfGetOption)
@@ -192,7 +193,7 @@ func (s *workflowServer) GetWorkflow(ctx context.Context, req *workflowpkg.Workf
 func (s *workflowServer) ListWorkflows(ctx context.Context, req *workflowpkg.WorkflowListRequest) (*wfv1.WorkflowList, error) {
 	listOption := metav1.ListOptions{}
 	if req.ListOptions != nil {
-		listOption = *req.ListOptions
+		listOption = *req.ListOptions.K8s()
 	}
 	s.instanceIDService.With(&listOption)
 
@@ -326,7 +327,7 @@ func (s *workflowServer) WatchWorkflows(req *workflowpkg.WatchWorkflowsRequest, 
 	wfClient := auth.GetWfClient(ctx)
 	opts := &metav1.ListOptions{}
 	if req.ListOptions != nil {
-		opts = req.ListOptions
+		opts = req.ListOptions.K8s()
 		wfName := argoutil.RecoverWorkflowNameFromSelectorStringIfAny(opts.FieldSelector)
 		if wfName != "" {
 			// If we are using an alias (such as `@latest`) we need to dereference it.
@@ -406,7 +407,7 @@ func (s *workflowServer) WatchEvents(req *workflowpkg.WatchEventsRequest, ws wor
 	kubeClient := auth.GetKubeClient(ctx)
 	opts := &metav1.ListOptions{}
 	if req.ListOptions != nil {
-		opts = req.ListOptions
+		opts = req.ListOptions.K8s()
 	}
 	s.instanceIDService.With(opts)
 	eventInterface := kubeClient.CoreV1().Events(req.Namespace)
@@ -443,7 +444,7 @@ func (s *workflowServer) WatchEvents(req *workflowpkg.WatchEventsRequest, ws wor
 			logger.Debug(ctx, "Sending event")
 			err = ws.Send(&workflowpkg.EventWatchEvent{
 				Type:   string(event.Type),
-				Object: e,
+				Object: k8sproto.EventFrom(e),
 			})
 			if err != nil {
 				return sutils.ToStatusError(err, codes.Internal)

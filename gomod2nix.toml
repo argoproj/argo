@@ -320,8 +320,8 @@ schema = 3
     version = "v1.10.1"
     hash = "sha256-6LBLgsh4nKkMpgRKVsYFEaGDSU1fncBcWVSjKBdfgjU="
   [mod."github.com/fxamacker/cbor/v2"]
-    version = "v2.9.0"
-    hash = "sha256-/IZK76MRCrz9XCiilieH5tKaLnIWyPJhwxDoVKB8dFc="
+    version = "v2.9.1"
+    hash = "sha256-lwx/RvW1pEXTezGAZRjAXEtDymE+pfBn7HOTpDdkF9o="
   [mod."github.com/gaganhr94/docker-credential-acr"]
     version = "v1.0.2"
     hash = "sha256-tn1WA/K0Yyzb7ABP9tF6p59euljQunFSmu9PPT7znxs="
@@ -430,9 +430,6 @@ schema = 3
   [mod."github.com/google/gnostic-models"]
     version = "v0.7.0"
     hash = "sha256-sxShRxqOUVlz9IkAz0C/NP/7CmLBW3ffwoZTdh+rIOc="
-  [mod."github.com/google/go-cmp"]
-    version = "v0.7.0"
-    hash = "sha256-JbxZFBFGCh/Rj5XZ1vG94V2x7c18L8XKB0N9ZD5F2rM="
   [mod."github.com/google/go-containerregistry"]
     version = "v0.22.1"
     hash = "sha256-uo7PstupArFJ7LVXRS9xrLV4c/TkQVQnIxSSZPaz2D4="
@@ -463,9 +460,6 @@ schema = 3
   [mod."github.com/gorilla/websocket"]
     version = "v1.5.4-0.20250319132907-e064f32e3674"
     hash = "sha256-a8n6oe20JDpwThClgAyVhJDi6QVaS0qzT4PvRxlQ9to="
-  [mod."github.com/gregjones/httpcache"]
-    version = "v0.0.0-20190611155906-901d90724c79"
-    hash = "sha256-AEfenLNBYwZjwHsMG48bpwUyUtjx1BBiK2W5HQruIBc="
   [mod."github.com/grpc-ecosystem/go-grpc-prometheus"]
     version = "v1.2.0"
     hash = "sha256-XtdBJuUYTXEokPrUetjD6iEqxFTBgyrm1M0X7r+1Uys="
@@ -743,8 +737,8 @@ schema = 3
     version = "v1.0.3"
     hash = "sha256-Bm1sq6fFfoySkE6W7qib1drLBDQlOHMKJx8WyXzcNHM="
   [mod."github.com/sergi/go-diff"]
-    version = "v1.3.2-0.20230802210424-5b0b94c5c0d3"
-    hash = "sha256-UcLU83CPMbSoKI8RLvLJ7nvGaE2xRSL1RjoHCVkMzUM="
+    version = "v1.4.0"
+    hash = "sha256-rs9NKpv/qcQEMRg7CmxGdP4HGuFdBxlpWf9LbA9wS4k="
   [mod."github.com/sethvargo/go-limiter"]
     version = "v1.2.0"
     hash = "sha256-/km0GECCqwhXRCJRzbQGLzeJai6Mk9+92U7HHSccyY0="
@@ -986,29 +980,29 @@ schema = 3
     version = "v0.1.2"
     hash = "sha256-ATVL9yEmgYbkJ1DkltDGRn/auGAjqGOfjQyBYyUo8s8="
   [mod."k8s.io/api"]
-    version = "v0.35.4"
-    hash = "sha256-QiykPDGY9yD/uwEXd3P56VHgImHudLiE9Sag4+GY8f4="
+    version = "v0.37.2"
+    hash = "sha256-i6yUt2ea/tA4RgYBOM7LZXtuoDhOyk//iIsRJfTOWh8="
   [mod."k8s.io/apiextensions-apiserver"]
-    version = "v0.35.4"
-    hash = "sha256-F0jPg+DzBHE1FyqGDGgmHRfS7hIx9JWb0iypA0PPVnI="
+    version = "v0.37.2"
+    hash = "sha256-r8gJx7uCXkj4XrwYfv+SWrGOm9YyiQNB/NvrcFX1j44="
   [mod."k8s.io/apimachinery"]
-    version = "v0.35.4"
-    hash = "sha256-2THXGj+IHegAUB6l+4FVW1apliSNgrfgz6M4saX66yY="
+    version = "v0.37.2"
+    hash = "sha256-EU424OtsjCflnxuUCHAKsGFJyjfV5J9H4mvVAP7z95I="
   [mod."k8s.io/apiserver"]
-    version = "v0.35.4"
-    hash = "sha256-WzXOOT5A+2861nr/jZAQ2/PiTFHhy97Q+V/lROSCDeU="
+    version = "v0.37.2"
+    hash = "sha256-vBRohlpRq+FS4xLNeS9t5GtU+tcOT+oN+nP2zwq1Gf8="
   [mod."k8s.io/cli-runtime"]
-    version = "v0.35.4"
-    hash = "sha256-+FB9XGPssOXSTVPf65lbQCYEkI3LIQJL8Eg/9ar9tcg="
+    version = "v0.37.2"
+    hash = "sha256-cU0zbnGhVmPIh9My4N5g3Q3vuxekdGYPFasu8kEny2k="
   [mod."k8s.io/client-go"]
-    version = "v0.35.4"
-    hash = "sha256-gnzJG0M89eu2LpgAXiFQak91eX/1byIfoOI8nk6huNo="
+    version = "v0.37.2"
+    hash = "sha256-IxzLsEgGilnqzn+WTR9z/r96V/RLhXTQkJLC3Oa59IM="
   [mod."k8s.io/component-base"]
-    version = "v0.35.4"
-    hash = "sha256-EfWkrAxyQZApPUGS+R2gptCnLgDCerRk23hWbhaHndA="
+    version = "v0.37.2"
+    hash = "sha256-0mjJ+OPt8OprUiAkvIulWY52DrRyYzMVdArZMk1GzAE="
   [mod."k8s.io/component-helpers"]
-    version = "v0.35.4"
-    hash = "sha256-Mtv+T3dwaceLUHuqGpXn0wezJyov/Spxy4eu29r8BaU="
+    version = "v0.37.2"
+    hash = "sha256-FtR62cDtdyfTVv/AwAZZMbfuS71MMzRbdlamqMza+i4="
   [mod."k8s.io/gengo"]
     version = "v0.0.0-20261127004247-4075b3b62abc"
     hash = "sha256-oX1jUQcNzbAjBwKtzOpafc0qi8zyEFBQphyzyPQ6nfA="
@@ -1019,11 +1013,14 @@ schema = 3
     version = "v0.0.0-20260821135717-be32def86098"
     hash = "sha256-JtWjyKiZdcZNIEAp+lug42AFkH6BQpk3VQ7eE42Lkmo="
   [mod."k8s.io/kubectl"]
-    version = "v0.35.4"
-    hash = "sha256-F5GQjWI/xxoOnfxVW6IRJuQI38aVlXXeMcVhPFAadgk="
+    version = "v0.37.2"
+    hash = "sha256-HslRbz7ohXrG8Pp+iQwn++4zKec/lkLMUBrVLak4HLQ="
   [mod."k8s.io/metrics"]
-    version = "v0.35.4"
-    hash = "sha256-qQ+d6Be34puAk4cYSltBU5Dz4azZ4dzYXGAw/HYsj/c="
+    version = "v0.37.2"
+    hash = "sha256-iIeYIRJrWO1j92JnaWC8L/00KsDUzVFToG5bQlz7nxU="
+  [mod."k8s.io/streaming"]
+    version = "v0.37.2"
+    hash = "sha256-4W7hLvTbWk+BRaWELOO04dRFIFZASmQ8Z412jlJeZcA="
   [mod."k8s.io/utils"]
     version = "v0.0.0-20261023123148-ca04ba58ecab"
     hash = "sha256-qIrvwpCcBNxhw0VNpuU+HvlKg0bBHSZJWgeQBj4Swhw="
@@ -1046,20 +1043,20 @@ schema = 3
     version = "v0.0.0-20260909141634-11ed52e25bc5"
     hash = "sha256-Dj5Vcvq3ETZtUpMO1ALu93zwG5ltne7LjMS7lzBL9KY="
   [mod."sigs.k8s.io/kustomize/api"]
-    version = "v0.20.1"
-    hash = "sha256-kcZREdlFsFC7xaMRzvwkE+93lQJBTanImDJjgYMyzRU="
+    version = "v0.21.1"
+    hash = "sha256-g5DO6rs//ITGA+pleWYO0N03SZGpyqRsiDR+toKILtM="
   [mod."sigs.k8s.io/kustomize/kustomize/v5"]
-    version = "v5.7.1"
-    hash = "sha256-dlDQdlEtG2gJ22oASeHnwebuTjJmR2VZyK60OEvdvyU="
+    version = "v5.8.1"
+    hash = "sha256-8s6mAK8Hk4WP1ZBn5Qrfp4kuP+dZWFMJDTp+T2ld1cs="
   [mod."sigs.k8s.io/kustomize/kyaml"]
-    version = "v0.20.1"
-    hash = "sha256-k87zgSRMFVcph06vqMd4KG9kE1GzllxKu36mWKdSisY="
+    version = "v0.21.1"
+    hash = "sha256-9CoO6DK0x1+l9ILmkyrvCIstubJY17dWe2nvM7IqKnY="
   [mod."sigs.k8s.io/randfill"]
     version = "v1.0.0"
     hash = "sha256-xldQxDwW84hmlihdSOFfjXyauhxEWV9KmIDLZMTcYNo="
   [mod."sigs.k8s.io/structured-merge-diff/v6"]
-    version = "v6.4.1"
-    hash = "sha256-9ZoaaRvTiiv4GpROcm1oa6NPlmEtUGuH+O5XBiaWq7k="
+    version = "v6.4.2"
+    hash = "sha256-Q4GT7pinbkhNOae9Q3WuTKAVOLqNvrP9EfrEDEM1S3I="
   [mod."sigs.k8s.io/yaml"]
     version = "v1.6.0"
     hash = "sha256-49hg7IVPzwxeovp+HTMiWa/10NMMTSTjAdCmIv6p9dw="

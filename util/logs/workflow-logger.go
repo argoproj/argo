@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/kubernetes"
 
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	workflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	"github.com/argoproj/argo-workflows/v4/pkg/client/clientset/versioned"
@@ -32,7 +33,7 @@ type request interface {
 	GetNamespace() string
 	GetName() string
 	GetPodName() string
-	GetLogOptions() *corev1.PodLogOptions
+	GetLogOptions() *k8sproto.PodLogOptions
 	GetGrep() string
 	GetSelector() string
 }
@@ -102,7 +103,7 @@ func WorkflowLogs(ctx context.Context, wfClient versioned.Interface, kubeClient 
 	var wg sync.WaitGroup
 	// A non-blocking channel for log entries to go down.
 	unsortedEntries := make(chan logEntry, 128)
-	logOptions := req.GetLogOptions()
+	logOptions := req.GetLogOptions().K8s()
 	if logOptions == nil {
 		logOptions = &corev1.PodLogOptions{}
 	}
@@ -162,7 +163,7 @@ func WorkflowLogs(ctx context.Context, wfClient versioned.Interface, kubeClient 
 						}
 						// You might ask - why don't we let the client do this? Well, it is because
 						// this is the same as how this works for `kubectl logs`
-						if req.GetLogOptions().Timestamps {
+						if logOptions.Timestamps {
 							content = line
 						}
 						if rx.MatchString(content) { // this means we filter the lines in the server, but will still incur the cost of retrieving them from Kubernetes

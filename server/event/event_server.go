@@ -103,7 +103,7 @@ func (s *Controller) ReceiveEvent(ctx context.Context, req *eventpkg.EventReques
 func (s *Controller) ListWorkflowEventBindings(ctx context.Context, in *eventpkg.ListWorkflowEventBindingsRequest) (*wfv1.WorkflowEventBindingList, error) {
 	listOptions := metav1.ListOptions{}
 	if in.ListOptions != nil {
-		listOptions = *in.ListOptions
+		listOptions = *in.ListOptions.K8s()
 	}
 	eventBindings, err := auth.GetWfClient(ctx).ArgoprojV1alpha1().WorkflowEventBindings(in.Namespace).List(ctx, listOptions)
 	if err != nil {

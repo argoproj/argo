@@ -22,11 +22,15 @@
   ],
   "packageRules": [
     {
-      "description": "Group k8s.io code-generator, proto vendor, and OpenAPI spec versions",
+      "description": "Group the k8s.io modules, code-generator, proto vendor, and OpenAPI spec versions: they must move together",
       "matchPackageNames": [
         "k8s.io/code-generator",
         "k8s.io/api",
         "k8s.io/apimachinery",
+        "k8s.io/apiextensions-apiserver",
+        "k8s.io/cli-runtime",
+        "k8s.io/client-go",
+        "k8s.io/kubectl",
         "kubernetes/kubernetes"
       ],
       "groupName": "k8s.io codegen and proto deps"

@@ -12,23 +12,16 @@ go get github.com/argoproj/argo-workflows/v4@latest
 
 ### Minimum Requirements
 
-- Go 1.24 or later
-- Kubernetes 1.28+ (if using Kubernetes client)
-- Argo Workflows v4.0+ installed in your cluster
-- If you use the Argo Server client (`pkg/apiclient`) from v4.2 or later: Kubernetes client libraries (`k8s.io/*`) v0.35, and the `kubernetes_protomessage_one_more_release` build tag, as described in [Building programs that use the Argo Server client](#building-programs-that-use-the-argo-server-client)
+- The Go version in the `go` line of the Argo Workflows `go.mod`, or later.
+- The same Kubernetes client library (`k8s.io/*`) versions as the Argo Workflows `go.mod`.
+  Go raises a lower version to the one Argo Workflows requires as soon as you import it; a higher version may not compile.
+- A Kubernetes cluster at one of the [tested versions](releases.md#tested-versions).
+- Argo Workflows v4.0 or later installed in your cluster.
 
 ### Building programs that use the Argo Server client
 
-From v4.2, the Argo Server client (`github.com/argoproj/argo-workflows/v4/pkg/apiclient`) needs two things from your build:
-
-- Keep the Kubernetes client libraries (`k8s.io/api`, `k8s.io/apimachinery`, `k8s.io/client-go` and the other `k8s.io/*` modules) at v0.35.
-  `pkg/apiclient` does not compile against `k8s.io/client-go` v0.36.
-- Build with the `kubernetes_protomessage_one_more_release` build tag, for example `go build -tags=kubernetes_protomessage_one_more_release ./...`.
-  Pass the same tag to `go test` and `go run`, and add it to the build flags of your editor or `gopls`.
-
-The API messages embed Kubernetes types, and the protobuf runtime needs those types' `ProtoMessage()` methods to marshal them.
-The `k8s.io/*` v0.35 modules only include these methods when the build tag is set, and v0.36 removes them, so the tag only works with v0.35.
-Without the tag, your program panics at startup with `pkg/apiclient cannot marshal Kubernetes types`.
+Request and response fields that carry a Kubernetes type, such as `ListOptions`, use the type of the same name from `pkg/apiclient/k8sproto`.
+Convert with `k8sproto.<Type>From(...)` and `.K8s()`, for example `ListOptions: k8sproto.ListOptionsFrom(&metav1.ListOptions{Limit: 5})`.
 
 ## Quick Start
 
@@ -606,9 +599,9 @@ err = wfClient.DeleteCollection(ctx, metav1.DeleteOptions{}, metav1.ListOptions{
 	fmt.Printf("\nListing recent workflows in namespace '%s'...\n", *namespace)
 	list, err := serviceClient.ListWorkflows(ctx, &workflowpkg.WorkflowListRequest{
 		Namespace: *namespace,
-		ListOptions: &metav1.ListOptions{
+		ListOptions: k8sproto.ListOptionsFrom(&metav1.ListOptions{
 			Limit: 5,
-		},
+		}),
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error listing workflows: %v\n", err)

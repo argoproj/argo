@@ -7,11 +7,11 @@
 package event
 
 import (
+	k8sproto "github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	v1alpha1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
-	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -131,7 +131,7 @@ func (*EventResponse) Descriptor() ([]byte, []int) {
 type ListWorkflowEventBindingsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	ListOptions   *v1.ListOptions        `protobuf:"bytes,2,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
+	ListOptions   *k8sproto.ListOptions  `protobuf:"bytes,2,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -173,7 +173,7 @@ func (x *ListWorkflowEventBindingsRequest) GetNamespace() string {
 	return ""
 }
 
-func (x *ListWorkflowEventBindingsRequest) GetListOptions() *v1.ListOptions {
+func (x *ListWorkflowEventBindingsRequest) GetListOptions() *k8sproto.ListOptions {
 	if x != nil {
 		return x.ListOptions
 	}
@@ -215,7 +215,7 @@ var file_pkg_apiclient_event_event_proto_goTypes = []any{
 	(*EventResponse)(nil),                     // 1: event.EventResponse
 	(*ListWorkflowEventBindingsRequest)(nil),  // 2: event.ListWorkflowEventBindingsRequest
 	(*v1alpha1.Item)(nil),                     // 3: github.com.argoproj.argo_workflows.v4.pkg.apis.workflow.v1alpha1.Item
-	(*v1.ListOptions)(nil),                    // 4: k8s.io.apimachinery.pkg.apis.meta.v1.ListOptions
+	(*k8sproto.ListOptions)(nil),              // 4: k8s.io.apimachinery.pkg.apis.meta.v1.ListOptions
 	(*v1alpha1.WorkflowEventBindingList)(nil), // 5: github.com.argoproj.argo_workflows.v4.pkg.apis.workflow.v1alpha1.WorkflowEventBindingList
 }
 var file_pkg_apiclient_event_event_proto_depIdxs = []int32{

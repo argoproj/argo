@@ -83,7 +83,7 @@ func (cwts *Server) ListClusterWorkflowTemplates(ctx context.Context, req *clust
 	wfClient := auth.GetWfClient(ctx)
 	options := &v1.ListOptions{}
 	if req.ListOptions != nil {
-		options = req.ListOptions
+		options = req.ListOptions.K8s()
 	}
 	cwts.instanceIDService.With(options)
 	cwfList, err := wfClient.ArgoprojV1alpha1().ClusterWorkflowTemplates().List(ctx, *options)

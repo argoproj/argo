@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -17,9 +18,9 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	workflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	"github.com/argoproj/argo-workflows/v4/util/logging"
@@ -57,7 +58,7 @@ func (s *fakeWorkflowServer) WatchEvents(req *workflowpkg.WatchEventsRequest, ws
 	for i, eventType := range []string{"ADDED", "DELETED"} {
 		if err := ws.Send(&workflowpkg.EventWatchEvent{
 			Type: eventType,
-			Object: &corev1.Event{
+			Object: &k8sproto.Event{
 				ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("event-%d", i), Namespace: req.Namespace},
 				Message:    fmt.Sprintf("message-%d", i),
 			},
@@ -76,6 +77,28 @@ func (s *fakeWorkflowServer) WorkflowLogs(req *workflowpkg.WorkflowLogRequest, w
 	return ws.Send(&workflowpkg.LogEntry{
 		Content: fmt.Sprintf("container=%s follow=%v", req.LogOptions.Container, req.LogOptions.Follow),
 	})
+}
+
+// Echo the query-populated list options back so the test can verify population.
+func (s *fakeWorkflowServer) ListWorkflows(_ context.Context, req *workflowpkg.WorkflowListRequest) (*wfv1.WorkflowList, error) {
+	o := req.GetListOptions().K8s()
+	return &wfv1.WorkflowList{Items: wfv1.Workflows{{ObjectMeta: metav1.ObjectMeta{
+		Name: fmt.Sprintf("selector=%s limit=%d match=%s", o.LabelSelector, o.Limit, o.ResourceVersionMatch),
+	}}}}, nil
+}
+
+// Echo the query-populated delete options back, as a FailedPrecondition error
+// (the response has no fields), so the tests can verify population.
+func (s *fakeWorkflowServer) DeleteWorkflow(_ context.Context, req *workflowpkg.WorkflowDeleteRequest) (*workflowpkg.WorkflowDeleteResponse, error) {
+	o := req.GetDeleteOptions().K8s()
+	if o == nil || o.PropagationPolicy == nil {
+		return nil, status.Errorf(codes.InvalidArgument, "delete options not populated: %v", o)
+	}
+	grace := "unset"
+	if o.GracePeriodSeconds != nil {
+		grace = strconv.FormatInt(*o.GracePeriodSeconds, 10)
+	}
+	return nil, status.Errorf(codes.FailedPrecondition, "propagationPolicy=%s gracePeriodSeconds=%s", *o.PropagationPolicy, grace)
 }
 
 // newGatewayServer starts a real gRPC server on a bufconn listener, registers
@@ -109,7 +132,12 @@ func newGatewayServer(t *testing.T) *httptest.Server {
 // fully read and closed in here so callers cannot leak it.
 func get(t *testing.T, server *httptest.Server, path string, sse bool) (int, http.Header, string) {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+path, nil)
+	return do(t, server, http.MethodGet, path, sse)
+}
+
+func do(t *testing.T, server *httptest.Server, method, path string, sse bool) (int, http.Header, string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, server.URL+path, nil)
 	require.NoError(t, err)
 	if sse {
 		req.Header.Set("Accept", "text/event-stream")
@@ -208,10 +236,10 @@ func TestGatewayRoundtrip_NonSSEStream(t *testing.T) {
 }
 
 // The gateway populates ?logOptions.*= query parameters into the embedded
-// corev1.PodLogOptions via protoreflect, which derives descriptors for the
-// Kubernetes type from its struct tags. Kubernetes mis-tags the `stream` field
-// (varint for a *string); without the hack/vendor-patches.sh tag fix, every
-// log request with logOptions parameters panics the handler.
+// k8sproto.PodLogOptions via protoreflect, which derives descriptors from its
+// struct tags. Kubernetes mis-tags the `stream` field (varint for a *string);
+// k8sproto.PodLogOptions corrects the tag. Before that, every log request with
+// logOptions parameters panicked the handler.
 func TestGatewayRoundtrip_LogQueryParamsPopulateK8sOptions(t *testing.T) {
 	server := newGatewayServer(t)
 
@@ -219,4 +247,40 @@ func TestGatewayRoundtrip_LogQueryParamsPopulateK8sOptions(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, status, "body: %s", s)
 	assert.Contains(t, s, "container=main follow=true")
+}
+
+// The gateway populates ?listOptions.*= into the embedded k8sproto.ListOptions
+// via protoreflect.
+func TestGatewayRoundtrip_ListQueryParamsPopulateK8sOptions(t *testing.T) {
+	server := newGatewayServer(t)
+
+	status, _, body := get(t, server, "/api/v1/workflows/argo?listOptions.labelSelector=a%3Db&listOptions.limit=3&listOptions.resourceVersionMatch=Exact", false)
+
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	assert.Contains(t, body, "selector=a=b limit=3 match=Exact")
+}
+
+// DELETE requests populate ?deleteOptions.*= query parameters into the
+// embedded k8sproto.DeleteOptions, which then travels over gRPC. Kubernetes
+// tags the propagationPolicy field (a string type) as varint;
+// k8sproto.DeleteOptions corrects the tag. Before that, any non-nil
+// DeleteOptions panicked the protobuf runtime.
+func TestGatewayRoundtrip_DeleteQueryParamsPopulateK8sOptions(t *testing.T) {
+	server := newGatewayServer(t)
+
+	status, _, body := do(t, server, http.MethodDelete, "/api/v1/workflows/argo/my-wf?deleteOptions.propagationPolicy=Background", false)
+
+	// The fake answers FailedPrecondition with the options it received.
+	require.Equal(t, http.StatusBadRequest, status, "body: %s", body)
+	assert.Contains(t, body, "propagationPolicy=Background gracePeriodSeconds=unset")
+}
+
+// A zero grace period must arrive as set-to-zero, not as unset.
+func TestGatewayRoundtrip_DeleteQueryParamsZeroGracePeriod(t *testing.T) {
+	server := newGatewayServer(t)
+
+	status, _, body := do(t, server, http.MethodDelete, "/api/v1/workflows/argo/my-wf?deleteOptions.propagationPolicy=Foreground&deleteOptions.gracePeriodSeconds=0", false)
+
+	require.Equal(t, http.StatusBadRequest, status, "body: %s", body)
+	assert.Contains(t, body, "propagationPolicy=Foreground gracePeriodSeconds=0")
 }
