@@ -303,6 +303,7 @@ spec:
 
 Set `pattern` on a parameter in `spec.arguments.parameters` to require that its value matches a regular expression.
 The UI shows an error and disables submission while the value does not match, and the server rejects it.
+The UI checks with JavaScript regular expressions and skips patterns it cannot compile, such as `(?i)^foo$`; the server still checks them.
 
 ```yaml
 spec:
