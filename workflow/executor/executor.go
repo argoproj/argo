@@ -25,7 +25,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	apiv1 "k8s.io/api/core/v1"
-	apierr "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -36,6 +35,7 @@ import (
 	argoerrs "github.com/argoproj/argo-workflows/v4/errors"
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	argoprojv1 "github.com/argoproj/argo-workflows/v4/pkg/client/clientset/versioned/typed/workflow/v1alpha1"
+	executorplugins "github.com/argoproj/argo-workflows/v4/pkg/plugins/executor"
 	"github.com/argoproj/argo-workflows/v4/util"
 	"github.com/argoproj/argo-workflows/v4/util/archive"
 	errorsutil "github.com/argoproj/argo-workflows/v4/util/errors"
@@ -46,13 +46,13 @@ import (
 	"github.com/argoproj/argo-workflows/v4/workflow/artifacts"
 	artifactcommon "github.com/argoproj/argo-workflows/v4/workflow/artifacts/common"
 	"github.com/argoproj/argo-workflows/v4/workflow/common"
+	"github.com/argoproj/argo-workflows/v4/workflow/executor/maindriver"
 	"github.com/argoproj/argo-workflows/v4/workflow/executor/tracing"
 )
 
-const (
-	// This directory temporarily stores the tarballs of the artifacts before uploading
-	tempOutArtDir = "/tmp/argo/outputs/artifacts"
-)
+// deadlineExceededMessage is a task's failure when it runs past its
+// deadline.
+const deadlineExceededMessage = "Step exceeded its deadline"
 
 // defaultTaskResultBackoff spaces out task result retries: the delay grows
 // until it reaches Cap and then stays there. Only the retry timeout ends
@@ -76,9 +76,10 @@ var defaultTaskResultBackoff = wait.Backoff{
 const defaultInterimResultRetryTimeout = 30 * time.Second
 
 // Process holds the state shared by every task an argoexec process runs:
-// API clients, the container runtime, tracing and pod-scoped settings. It
-// is built once per process by NewProcess; the per-task state lives in the
-// WorkflowExecutor that Process.NewExecutor derives from it.
+// API clients, tracing and pod-scoped settings. It is built once per
+// process by NewProcess; the per-task state, including each task's
+// container runtime, lives in the WorkflowExecutor that
+// Process.NewExecutor derives from it.
 type Process struct {
 	PodName          string
 	podUID           types.UID
@@ -86,8 +87,10 @@ type Process struct {
 	taskResultClient argoprojv1.WorkflowTaskResultInterface
 	RESTClient       rest.Interface
 	Namespace        string
-	RuntimeExecutor  ContainerRuntimeExecutor
 	Tracing          *tracing.Tracing
+
+	// newRuntime builds the container runtime for a task from its paths.
+	newRuntime func(paths TaskPaths) ContainerRuntimeExecutor
 
 	// memoizedConfigMaps caches configmap lookups (used by some artifact
 	// drivers, e.g. HDFS for Kerberos config). memoizedMu guards it because
@@ -103,9 +106,20 @@ type Process struct {
 	terminationGracePeriod       time.Duration
 	artifactPluginNames          string
 	removeLocalArtPath           bool
-	initlessPod                  bool
 	retryBackoff                 wait.Backoff
-	resourceStateCheckInterval   time.Duration
+	environ                      []string
+	mainDriver                   maindriver.MainDriver
+	executorPlugins              []executorplugins.TemplateExecutor
+	// agentWorkspace is the directory the agent shares with its executor
+	// plugins, with a directory in it for each plugin task with artifacts,
+	// and agentStagingDir the agent's own directory for those tasks. Both
+	// are empty outside the agent.
+	agentWorkspace  string
+	agentStagingDir string
+	// newDriver builds the artifact drivers that load and save plugin
+	// tasks' artifacts.
+	newDriver                  artifacts.NewDriverFunc
+	resourceStateCheckInterval time.Duration
 	// taskResultRetryTimeout limits the retries of the final task result
 	// writes and interimResultRetryTimeout those of the writes before
 	// them; taskResultBackoff spaces out the retries of both. NewProcess
@@ -124,9 +138,13 @@ type Process struct {
 type WorkflowExecutor struct {
 	*Process
 
-	workflow            string
-	workflowUID         types.UID
-	nodeID              string
+	workflow    string
+	workflowUID types.UID
+	nodeID      string
+	paths       TaskPaths
+	layout      Layout
+	// RuntimeExecutor reads and signals this task's containers.
+	RuntimeExecutor     ContainerRuntimeExecutor
 	Template            wfv1.Template
 	IncludeScriptOutput bool
 	Deadline            time.Time
@@ -156,8 +174,8 @@ type WorkflowExecutor struct {
 	// current progress which is synced every `annotationPatchTickDuration` to the pods annotations.
 	progress wfv1.Progress
 
-	// flag to indicate if the task result was created
-	taskResultCreated bool
+	// sink is where the task's result goes.
+	sink ResultSink
 }
 
 // ProcessConfig carries the process-wide values a Process is constructed
@@ -183,8 +201,6 @@ type ProcessConfig struct {
 	// RemoveLocalArtPath deletes local artifacts after upload to reduce peak
 	// disk usage (REMOVE_LOCAL_ART_PATH).
 	RemoveLocalArtPath bool
-	// InitlessPod reports whether the pod runs the init-less layout (ARGO_INITLESS_POD).
-	InitlessPod bool
 	// RetryBackoff is the backoff used when retrying transient failures
 	// (EXECUTOR_RETRY_BACKOFF_*, see util/retry.ExecutorRetry).
 	RetryBackoff wait.Backoff
@@ -195,6 +211,22 @@ type ProcessConfig struct {
 	// transient errors (EXECUTOR_TASK_RESULT_RETRY_TIMEOUT_SECONDS); zero means
 	// retry.DefaultExecutorTaskResultRetryTimeout.
 	TaskResultRetryTimeout time.Duration
+	// Environ is the environment a worker gives the commands it runs
+	// in-process, before the template's own env. Unused in a pod, where
+	// main is its own container.
+	Environ []string
+	// MainDriver runs main in-process for the worker layout. Nil in a pod,
+	// where main runs in its own container.
+	MainDriver maindriver.MainDriver
+	// ExecutorPlugins are the agent's executor plugins, offered each plugin
+	// template in turn. Nil outside the agent.
+	ExecutorPlugins []executorplugins.TemplateExecutor
+	// AgentWorkspace is the directory the agent shares with its executor
+	// plugins, where it loads and saves plugin tasks' artifacts, and
+	// AgentStagingDir its own directory for those artifacts, which the
+	// plugins cannot reach. Empty outside the agent.
+	AgentWorkspace  string
+	AgentStagingDir string
 }
 
 // TaskConfig carries the per-task values a WorkflowExecutor is constructed
@@ -213,6 +245,13 @@ type TaskConfig struct {
 	// InputArtifactPluginNames lists the artifact plugins that serve this
 	// task's input artifacts (see common.EnvVarInputArtifactPluginNames).
 	InputArtifactPluginNames []wfv1.ArtifactPluginName
+}
+
+// Task is one task as a Process runs it: what to run, and where its files
+// live.
+type Task struct {
+	Config TaskConfig
+	Paths  TaskPaths
 }
 
 type Initializer interface {
@@ -260,7 +299,7 @@ func NewProcess(
 	clientset kubernetes.Interface,
 	taskResultClient argoprojv1.WorkflowTaskResultInterface,
 	restClient rest.Interface,
-	cre ContainerRuntimeExecutor,
+	newRuntime func(paths TaskPaths) ContainerRuntimeExecutor,
 	cfg ProcessConfig,
 ) (*Process, error) {
 	logging.RequireLoggerFromContext(ctx).WithFields(logging.Fields{
@@ -280,7 +319,7 @@ func NewProcess(
 		taskResultClient:             taskResultClient,
 		RESTClient:                   restClient,
 		Namespace:                    cfg.Namespace,
-		RuntimeExecutor:              cre,
+		newRuntime:                   newRuntime,
 		Tracing:                      tracing,
 		memoizedConfigMaps:           map[string]string{},
 		annotationPatchTickDuration:  cfg.AnnotationPatchTickDuration,
@@ -289,8 +328,13 @@ func NewProcess(
 		terminationGracePeriod:       cfg.TerminationGracePeriod,
 		artifactPluginNames:          cfg.ArtifactPluginNames,
 		removeLocalArtPath:           cfg.RemoveLocalArtPath,
-		initlessPod:                  cfg.InitlessPod,
 		retryBackoff:                 cfg.RetryBackoff,
+		environ:                      cfg.Environ,
+		mainDriver:                   cfg.MainDriver,
+		executorPlugins:              cfg.ExecutorPlugins,
+		agentWorkspace:               cfg.AgentWorkspace,
+		agentStagingDir:              cfg.AgentStagingDir,
+		newDriver:                    artifacts.NewDriver,
 		resourceStateCheckInterval:   cfg.ResourceStateCheckInterval,
 		taskResultRetryTimeout:       cmp.Or(cfg.TaskResultRetryTimeout, retry.DefaultExecutorTaskResultRetryTimeout),
 		interimResultRetryTimeout:    defaultInterimResultRetryTimeout,
@@ -301,9 +345,14 @@ func NewProcess(
 // NewExecutor derives the executor for one task from the process-wide
 // state. It has no process-level side effects, so a Process may call it
 // once per task.
-func (p *Process) NewExecutor(cfg TaskConfig) *WorkflowExecutor {
+func (p *Process) NewExecutor(task Task, layout Layout, sink ResultSink) *WorkflowExecutor {
+	cfg := task.Config
 	return &WorkflowExecutor{
 		Process:                  p,
+		paths:                    task.Paths,
+		layout:                   layout,
+		sink:                     sink,
+		RuntimeExecutor:          p.newRuntime(task.Paths),
 		workflow:                 cfg.WorkflowName,
 		workflowUID:              cfg.WorkflowUID,
 		nodeID:                   cfg.NodeID,
@@ -314,6 +363,11 @@ func (p *Process) NewExecutor(cfg TaskConfig) *WorkflowExecutor {
 		inputArtifactPluginNames: cfg.InputArtifactPluginNames,
 		errors:                   []error{},
 	}
+}
+
+// outputArtifactsDir is where output artifacts are tarred before upload.
+func (we *WorkflowExecutor) outputArtifactsDir() string {
+	return path.Join(we.paths.Scratch, "outputs", "artifacts")
 }
 
 // capturedOutputs returns the task's output set, copying it from the
@@ -410,7 +464,7 @@ func (we *WorkflowExecutor) loadArtifact(ctx context.Context, pluginName wfv1.Ar
 	var artPath string
 	mnt := common.FindOverlappingVolume(&we.Template, art.Path)
 	if mnt == nil {
-		artPath = path.Join(common.ExecutorArtifactBaseDir, art.Name)
+		artPath = path.Join(we.paths.InputArtifacts, art.Name)
 	} else {
 		// If we get here, it means the input artifact path overlaps with a user-specified
 		// volumeMount in the container. Because we also implement input artifacts as volume
@@ -418,7 +472,7 @@ func (we *WorkflowExecutor) loadArtifact(ctx context.Context, pluginName wfv1.Ar
 		// as opposed to the `input-artifacts` volume that is an implementation detail
 		// unbeknownst to the user.
 		logger.WithFields(logging.Fields{"path": art.Path, "mountPath": mnt.MountPath}).Info(ctx, "Specified artifact path overlaps with volume mount, extracting to volume mount")
-		artPath = path.Join(common.ExecutorMainFilesystemDir, art.Path)
+		artPath = path.Join(we.paths.MainFS, art.Path)
 	}
 
 	// The artifact is downloaded to a temporary location, after which we determine if
@@ -504,7 +558,7 @@ func unarchive(ctx context.Context, isTar, isZip bool, tempArtPath, artPath stri
 	var err error
 	switch {
 	case isTar:
-		err = untar(unarchiveCtx, tempArtPath, artPath)
+		err = untar(ctx, tempArtPath, artPath)
 		_ = os.Remove(tempArtPath)
 	case isZip:
 		err = unzip(ctx, tempArtPath, artPath)
@@ -536,8 +590,8 @@ func (we *WorkflowExecutor) StageFiles(ctx context.Context) error {
 	mode := os.FileMode(0o644)
 	switch we.Template.GetType() {
 	case wfv1.TemplateTypeScript:
-		logger.WithField("path", common.ExecutorScriptSourcePath).Info(ctx, "Loading script source")
-		filePath = common.ExecutorScriptSourcePath
+		filePath = we.paths.ScriptSource()
+		logger.WithField("path", filePath).Info(ctx, "Loading script source")
 		body = []byte(we.Template.Script.Source)
 		mode = os.FileMode(0o755)
 	case wfv1.TemplateTypeResource:
@@ -570,7 +624,7 @@ func (we *WorkflowExecutor) SaveArtifacts(ctx context.Context) (wfv1.Artifacts, 
 	}
 
 	logger.Info(ctx, "Saving output artifacts")
-	err := os.MkdirAll(tempOutArtDir, os.ModePerm)
+	err := os.MkdirAll(we.outputArtifactsDir(), os.ModePerm)
 	if err != nil {
 		return artifacts, argoerrs.InternalWrapError(err)
 	}
@@ -698,13 +752,13 @@ func (we *WorkflowExecutor) stageArchiveFile(ctx context.Context, containerName 
 		// If we get here, we are uploading an artifact from a mirrored volume mount which the wait
 		// sidecar has direct access to. We can upload directly from the shared volume mount,
 		// instead of copying it from the container.
-		mountedArtPath := filepath.Join(common.ExecutorMainFilesystemDir, art.Path)
+		mountedArtPath := filepath.Join(we.paths.MainFS, art.Path)
 		logger.WithFields(logging.Fields{"path": art.Path, "mountedArtPath": mountedArtPath}).Info(ctx, "Staging from mirrored volume mount")
-		return archiveLocalPath(ctx, art, mountedArtPath, tempOutArtDir)
+		return archiveLocalPath(ctx, art, mountedArtPath, we.outputArtifactsDir())
 	}
 
 	fileName := fmt.Sprintf("%s.tgz", art.Name)
-	localArtPath := filepath.Join(tempOutArtDir, fileName)
+	localArtPath := filepath.Join(we.outputArtifactsDir(), fileName)
 	logger.WithFields(logging.Fields{"path": art.Path, "localArtPath": localArtPath}).Info(ctx, "Copying from container base image layer")
 
 	err := we.RuntimeExecutor.CopyFile(ctx, containerName, art.Path, localArtPath, compressionLevel)
@@ -738,7 +792,7 @@ func (we *WorkflowExecutor) stageArchiveFile(ctx context.Context, containerName 
 		// If we are uploading a single file, we need to preserve original filename so that
 		// 1. minio client can infer its mime-type, based on file extension
 		// 2. the original filename is incorporated into the final path
-		localArtPath = path.Join(tempOutArtDir, fileName)
+		localArtPath = path.Join(we.outputArtifactsDir(), fileName)
 		err = os.Rename(unarchivedArtPath, localArtPath)
 		if err != nil {
 			return "", "", argoerrs.InternalWrapError(err)
@@ -748,7 +802,7 @@ func (we *WorkflowExecutor) stageArchiveFile(ctx context.Context, containerName 
 	// the logic would go here, and compression would be moved out of the executors
 	if strategy.Zip != nil {
 		fileName = fmt.Sprintf("%s.zip", art.Name)
-		localArtPath = filepath.Join(tempOutArtDir, fileName)
+		localArtPath = filepath.Join(we.outputArtifactsDir(), fileName)
 		f, err := os.Create(localArtPath)
 		if err != nil {
 			return "", "", argoerrs.InternalWrapError(err)
@@ -861,24 +915,25 @@ func (we *WorkflowExecutor) isBaseImagePath(path string) bool {
 			if inArt.Optional && !inArt.HasLocationOrKey() {
 				return true
 			}
-			// In init-less mode the input artifact is delivered as a symlink into
-			// the shared emptyDir rather than a per-artifact SubPath bind mount, and
-			// there is no /mainctrfs mirror for this path. A user that replaces the
-			// file — rm + recreate, or the idiomatic write-temp-then-rename — leaves
-			// a regular file in main's own filesystem while the emptyDir still holds
-			// the original input. Reading the emptyDir would silently upload the
-			// stale input as the output. The emissary, running inside main, has
-			// already tarred the live file to /var/run/argo/outputs/artifacts and
-			// the runtime executor reads it from there, so treat this as a base
-			// image path. (Legacy mode keeps reading the shared mount: there the
+			// When input artifacts are linked (an init-less pod, or a worker) the
+			// input is a symlink into the input-artifacts directory rather than a
+			// per-artifact SubPath bind mount, and there is no /mainctrfs mirror
+			// for this path. A user that replaces the file — rm + recreate, or the
+			// idiomatic write-temp-then-rename — leaves a regular file in main's
+			// own filesystem while the input-artifacts directory still holds the
+			// original input. Reading that would silently upload the stale input as
+			// the output. Main's output stager (the emissary inside main in a pod,
+			// runMain in a worker) has already tarred the live file under
+			// outputs/artifacts and the runtime executor reads it from there, so
+			// treat this as a base image path. (Legacy mode keeps reading the shared mount: there the
 			// SubPath bind mount makes main's writes land in the emptyDir, and rm
 			// fails with EBUSY, so the mount is always current.)
-			return we.initlessPod
+			return we.layout.linksInputArtifacts()
 		}
 		if strings.HasPrefix(path, inArt.Path+"/") {
-			// Output nested under an input artifact directory: the same init-less
-			// reasoning as the exact-match case above applies.
-			return we.initlessPod
+			// Output nested under an input artifact directory: the same reasoning
+			// as the exact-match case above applies.
+			return we.layout.linksInputArtifacts()
 		}
 	}
 	return true
@@ -915,7 +970,7 @@ func (we *WorkflowExecutor) SaveParameters(ctx context.Context) error {
 			}
 		} else {
 			logger.WithField("path", param.ValueFrom.Path).Info(ctx, "Copying from volume mount")
-			mountedPath := filepath.Join(common.ExecutorMainFilesystemDir, param.ValueFrom.Path)
+			mountedPath := filepath.Join(we.paths.MainFS, param.ValueFrom.Path)
 			data, err := os.ReadFile(filepath.Clean(mountedPath))
 			if err != nil {
 				// We have a default value to use instead of returning an error
@@ -941,7 +996,7 @@ func (we *WorkflowExecutor) SaveLogs(ctx context.Context) []wfv1.Artifact {
 	defer span.End()
 
 	var logArtifacts []wfv1.Artifact
-	tempLogsDir := "/tmp/argo/outputs/logs"
+	tempLogsDir := path.Join(we.paths.Scratch, "outputs", "logs")
 
 	if we.Template.SaveLogsAsArtifact() {
 		err := os.MkdirAll(tempLogsDir, os.ModePerm)
@@ -1118,106 +1173,56 @@ func (we *WorkflowExecutor) CaptureScriptResult(ctx context.Context) error {
 	return nil
 }
 
-// FinalizeOutput adds a label or annotation to denote that outputs have completed reporting.
+// FinalizeOutput writes the task's final result and marks its outputs as
+// completely reported, in one write.
 func (we *WorkflowExecutor) FinalizeOutput(ctx context.Context) {
-	logger := logging.RequireLoggerFromContext(ctx)
-	var count uint64
-	err := we.retryTaskResult(ctx, we.taskResultRetryTimeout, func(ctx context.Context) error {
-		err := we.patchTaskResultLabels(ctx, map[string]string{
-			common.LabelKeyReportOutputsCompleted: "true",
-		})
-		if apierr.IsForbidden(err) || apierr.IsNotFound(err) {
-			logger.WithError(err).WithField("attempt", count).Warn(ctx, "failed to patch task result, see https://argo-workflows.readthedocs.io/en/latest/workflow-rbac/")
-		} else if err != nil && count%20 == 0 {
-			logger.WithError(err).WithField("attempt", count).Warn(ctx, "failed to patch task result")
-		}
-		count++
-		return err
-	})
+	if err := we.sink.Finalize(ctx); err != nil {
+		we.AddError(ctx, err)
+	}
+}
+
+// FinalizeOutputFor is FinalizeOutput for a command that runs outside the
+// harness and whose own error is err. It returns err or, if err is nil, the
+// first recorded error, so a failed final write fails the command: otherwise
+// the pod succeeds without its outputs, or with its result never marked
+// complete.
+func (we *WorkflowExecutor) FinalizeOutputFor(ctx context.Context, err error) error {
+	we.FinalizeOutput(ctx)
 	if err != nil {
-		we.AddError(ctx, err)
+		return err
 	}
+	return we.HasError()
 }
 
+// InitializeOutput records the task's placeholder result.
 func (we *WorkflowExecutor) InitializeOutput(ctx context.Context) {
-	if err := we.reportResultWithin(ctx, we.interimResultRetryTimeout, wfv1.NodeResult{}); err != nil {
+	if err := we.sink.Start(ctx); err != nil {
 		we.AddError(ctx, err)
 	}
 }
 
-// ReportOutputs updates the WorkflowTaskResult (or falls back to annotate the Pod)
-func (we *WorkflowExecutor) ReportOutputs(ctx context.Context, artifacts []wfv1.Artifact) error {
+// ReportOutputs reports the captured outputs. A final report is written by
+// FinalizeOutput, in the same write that marks the outputs complete; the
+// caller passes final=false only when another container finalizes the task
+// result, and then the outputs are written straight away.
+func (we *WorkflowExecutor) ReportOutputs(ctx context.Context, artifacts []wfv1.Artifact, final bool) error {
 	outputs := we.capturedOutputs().DeepCopy()
 	outputs.Artifacts = artifacts
-	return we.reportResult(ctx, wfv1.NodeResult{Outputs: outputs})
+	result := wfv1.NodeResult{Outputs: outputs}
+	if !final {
+		return we.sink.Send(ctx, result)
+	}
+	return we.sink.Report(ctx, result)
 }
 
-// ReportOutputsLogs updates the WorkflowTaskResult log fields
+// ReportOutputsLogs reports the log artifacts, for FinalizeOutput to write.
 func (we *WorkflowExecutor) ReportOutputsLogs(ctx context.Context) error {
 	var outputs wfv1.Outputs
 	artifacts := wfv1.Artifacts{}
 	logArtifacts := we.SaveLogs(ctx)
 	artifacts = append(artifacts, logArtifacts...)
 	outputs.Artifacts = artifacts
-	return we.reportResult(ctx, wfv1.NodeResult{Outputs: &outputs})
-}
-
-// reportResult writes one of the task's final results.
-func (we *WorkflowExecutor) reportResult(ctx context.Context, result wfv1.NodeResult) error {
-	return we.reportResultWithin(ctx, we.taskResultRetryTimeout, result)
-}
-
-// reportResultWithin writes result, retrying transient errors for up to
-// limit.
-func (we *WorkflowExecutor) reportResultWithin(ctx context.Context, limit time.Duration, result wfv1.NodeResult) error {
-	var count uint64 // used to avoid spamming with these messages
-	logger := logging.RequireLoggerFromContext(ctx)
-	return we.retryTaskResult(ctx, limit, func(ctx context.Context) error {
-		err := we.upsertTaskResult(ctx, result)
-		if apierr.IsForbidden(err) {
-			logger.WithError(err).WithField("attempt", count).Warn(ctx, "failed to patch task result, see https://argo-workflows.readthedocs.io/en/latest/workflow-rbac/")
-		} else if err != nil && count%20 == 0 {
-			logger.WithError(err).WithField("attempt", count).Warn(ctx, "failed to patch task result")
-		}
-		count++
-		return err
-	})
-}
-
-// retryTaskResult calls op until it succeeds, and returns nil, or fails
-// with an error that isn't transient, and returns that error. op's ctx
-// ends once limit has passed or ctx is done, cutting off an attempt in
-// flight; retryTaskResult then returns the last transient error, or the
-// ctx error if there was none, wrapped to say it gave up if it was limit
-// that ran out.
-func (we *WorkflowExecutor) retryTaskResult(ctx context.Context, limit time.Duration, op func(ctx context.Context) error) error {
-	retryCtx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
-	var lastErr error
-	err := we.taskResultBackoff.DelayFunc().Until(retryCtx, true, true, func(ctx context.Context) (bool, error) {
-		err := op(ctx)
-		switch {
-		case err == nil:
-			return true, nil
-		case ctx.Err() != nil:
-			return false, ctx.Err()
-		case errorsutil.IsTransientErr(ctx, err):
-			lastErr = err
-			return false, nil
-		default:
-			return false, err
-		}
-	})
-	if err == nil || retryCtx.Err() == nil {
-		return err
-	}
-	if lastErr != nil {
-		err = lastErr
-	}
-	if ctx.Err() == nil {
-		return fmt.Errorf("gave up writing task result after %s: %w", limit, err)
-	}
-	return err
+	return we.sink.Report(ctx, wfv1.NodeResult{Outputs: &outputs})
 }
 
 // AddError adds an error to the list of encountered errors during execution
@@ -1632,7 +1637,7 @@ func (we *WorkflowExecutor) monitorProgress(ctx context.Context, progressFile st
 			if current == "" {
 				continue
 			}
-			if err := we.reportResultWithin(ctx, we.interimResultRetryTimeout, wfv1.NodeResult{Progress: current}); err != nil {
+			if err := we.sink.Progress(ctx, current); err != nil {
 				logger.WithError(err).Info(ctx, "failed to report progress")
 			} else {
 				mu.Lock()
@@ -1664,10 +1669,17 @@ func (we *WorkflowExecutor) monitorDeadline(ctx context.Context, containerNames 
 		logger.Info(ctx, "Deadline monitor stopped")
 		return
 	case <-deadlineExceeded:
-		message = "Step exceeded its deadline"
+		message = deadlineExceededMessage
 	}
 	logger.Info(ctx, message)
-	util.WriteTerminateMessage(message)
+	// Fail before the kill, as before the sink existed. Only pods monitor
+	// the deadline here, and there Fail just writes the termination
+	// message; once main is killed this process finishes the task and
+	// exits, and nothing waits for this goroutine, so a message written
+	// after the kill could be lost. A worker's sink retries Fail's write,
+	// which would hold up the kill, so a worker kills first instead
+	// (watchDeadline).
+	we.sink.Fail(ctx, errors.New(message)) //nolint:staticcheck // the message is shown to users as is
 
 	containerNames = slices.DeleteFunc(containerNames, common.IsArtifactPluginSidecar)
 	we.killContainers(ctx, containerNames)

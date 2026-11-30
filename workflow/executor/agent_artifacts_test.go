@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -164,22 +165,34 @@ func writeOutputs(tmpl *wfv1.Template) (executorplugins.ExecuteTemplateReply, er
 	return succeeded(nil), nil
 }
 
-func newArtifactAgent(t *testing.T, driver *bucketDriver, plugin executorplugins.TemplateExecutor) *AgentExecutor {
+// testAgent runs plugin tasks as the agent's task workers do, in the agent's
+// process.
+type testAgent struct {
+	*Process
+}
+
+// processTask runs tmpl as the task of the node nodeID.
+func (a testAgent) processTask(ctx context.Context, nodeID string, tmpl wfv1.Template) (*wfv1.NodeResult, time.Duration, error) {
+	we := a.NewExecutor(Task{Config: TaskConfig{WorkflowName: "my-wf", NodeID: nodeID, Template: tmpl}}, LayoutAgent, nil)
+	return we.processTask(ctx, tmpl)
+}
+
+func newArtifactAgent(t *testing.T, driver *bucketDriver, plugin executorplugins.TemplateExecutor) testAgent {
 	return artifactAgent(t.TempDir(), t.TempDir(), driver, plugin)
 }
 
 // artifactAgent returns an agent with the workspace and staging directory
 // given, as an agent that restarted has those of the agent before it.
-func artifactAgent(workspace, stagingDir string, driver *bucketDriver, plugin executorplugins.TemplateExecutor) *AgentExecutor {
-	return &AgentExecutor{
-		consideredTasks: &sync.Map{},
-		plugins:         []executorplugins.TemplateExecutor{plugin},
-		workspace:       workspace,
-		stagingDir:      stagingDir,
+func artifactAgent(workspace, stagingDir string, driver *bucketDriver, plugin executorplugins.TemplateExecutor) testAgent {
+	return testAgent{&Process{
+		newRuntime:      func(TaskPaths) ContainerRuntimeExecutor { return nil },
+		executorPlugins: []executorplugins.TemplateExecutor{plugin},
+		agentWorkspace:  workspace,
+		agentStagingDir: stagingDir,
 		newDriver: func(context.Context, *wfv1.Artifact, resource.Interface) (artifactcommon.ArtifactDriver, error) {
 			return driver, nil
 		},
-	}
+	}}
 }
 
 func skipSymlinksOnWindows(t *testing.T) {
@@ -253,7 +266,7 @@ func TestAgentPluginSavesOutputArtifacts(t *testing.T) {
 	assert.Equal(t, wfv1.NodeSucceeded, result.Phase)
 
 	// the plugin was told to write into the task's directory
-	taskDir := filepath.Join(ae.workspace, "my-wf-1")
+	taskDir := filepath.Join(ae.agentWorkspace, "my-wf-1")
 	assert.Equal(t, []string{
 		filepath.Join(taskDir, "tmp", "tarred.txt"),
 		filepath.Join(taskDir, "tmp", "raw.txt"),
@@ -274,7 +287,7 @@ func TestAgentPluginSavesOutputArtifacts(t *testing.T) {
 
 	// the task is done with
 	assert.NoDirExists(t, taskDir)
-	assert.NoDirExists(t, filepath.Join(ae.stagingDir, "my-wf-1"))
+	assert.NoDirExists(t, filepath.Join(ae.agentStagingDir, "my-wf-1"))
 }
 
 func TestAgentPluginSavesDirectoryOutputArtifact(t *testing.T) {
@@ -352,7 +365,7 @@ func TestAgentPluginLoadsInputArtifacts(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, wfv1.NodeSucceeded, result.Phase, result.Message)
 	assert.Equal(t, []string{"plain", "tarred"}, read)
-	assert.NoDirExists(t, filepath.Join(ae.workspace, "my-wf-1"))
+	assert.NoDirExists(t, filepath.Join(ae.agentWorkspace, "my-wf-1"))
 }
 
 func TestAgentPluginRequiredInputArtifactMissing(t *testing.T) {
@@ -370,7 +383,7 @@ func TestAgentPluginRequiredInputArtifactMissing(t *testing.T) {
 	assert.Equal(t, wfv1.NodeError, result.Phase)
 	assert.Contains(t, result.Message, "required artifact 'unsupplied' not supplied")
 	assert.False(t, called, "the plugin is not offered a task whose inputs failed to load")
-	assert.NoDirExists(t, filepath.Join(ae.workspace, "my-wf-1"))
+	assert.NoDirExists(t, filepath.Join(ae.agentWorkspace, "my-wf-1"))
 }
 
 // An input artifact the artifact repository does not have fails its task,
@@ -495,7 +508,7 @@ func TestAgentPluginOutputArtifactSaveFails(t *testing.T) {
 	assert.Equal(t, wfv1.NodeError, result.Phase)
 	assert.Equal(t, "failed to save output artifacts: failed to save artifact 'out': the bucket is unavailable", result.Message)
 	assert.Nil(t, result.Outputs)
-	assert.NoDirExists(t, filepath.Join(ae.workspace, "my-wf-1"))
+	assert.NoDirExists(t, filepath.Join(ae.agentWorkspace, "my-wf-1"))
 }
 
 func TestAgentPluginReportedArtifacts(t *testing.T) {
@@ -542,7 +555,7 @@ func TestAgentPluginRequeuedTask(t *testing.T) {
 		wfv1.Artifacts{{Name: "input", Path: "/input.txt", ArtifactLocation: s3Key("input.txt")}},
 		wfv1.Artifacts{{Name: "output", Path: "/output.txt"}},
 	)
-	taskDir := filepath.Join(ae.workspace, "my-wf-1")
+	taskDir := filepath.Join(ae.agentWorkspace, "my-wf-1")
 
 	result, requeue, err := ae.processTask(ctx, "my-wf-1", tmpl)
 	require.NoError(t, err)
@@ -577,8 +590,8 @@ func TestAgentPluginErrorRemovesTask(t *testing.T) {
 	assert.Equal(t, wfv1.NodeFailed, result.Phase)
 	assert.Equal(t, "the plugin crashed", result.Message)
 	assert.Zero(t, driver.saves)
-	assert.NoDirExists(t, filepath.Join(ae.workspace, "my-wf-1"))
-	assert.NoDirExists(t, filepath.Join(ae.stagingDir, "my-wf-1"))
+	assert.NoDirExists(t, filepath.Join(ae.agentWorkspace, "my-wf-1"))
+	assert.NoDirExists(t, filepath.Join(ae.agentStagingDir, "my-wf-1"))
 }
 
 func TestAgentPluginArtifactsStayInTaskDirectory(t *testing.T) {
@@ -634,9 +647,9 @@ func TestAgentPluginArtifactsStayInTaskDirectory(t *testing.T) {
 			ctx := logging.TestContext(t.Context())
 			require.NoError(t, os.WriteFile(outside, []byte("secret"), 0o600))
 			driver := &bucketDriver{dir: t.TempDir()}
-			var ae *AgentExecutor
+			var ae testAgent
 			ae = newArtifactAgent(t, driver, pluginFunc(func(tmpl *wfv1.Template) (executorplugins.ExecuteTemplateReply, error) {
-				tc.plugin(t, ae.workspace, tmpl.Outputs.Artifacts[0].Path)
+				tc.plugin(t, ae.agentWorkspace, tmpl.Outputs.Artifacts[0].Path)
 				return succeeded(nil), nil
 			}))
 
@@ -681,8 +694,8 @@ func TestAgentPluginSavesOutputArtifactsOutOfPluginsReach(t *testing.T) {
 			driver := &bucketDriver{dir: t.TempDir()}
 			ae := newArtifactAgent(t, driver, pluginFunc(writeOutputs))
 			driver.onSave = func(path string) {
-				requireUnder(t, ae.stagingDir, path)
-				out := filepath.Join(ae.workspace, "my-wf-1", "out.txt")
+				requireUnder(t, ae.agentStagingDir, path)
+				out := filepath.Join(ae.agentWorkspace, "my-wf-1", "out.txt")
 				require.NoError(t, os.Remove(out))
 				require.NoError(t, os.Symlink(secret, out))
 			}
@@ -851,8 +864,8 @@ func TestAgentPluginLoadsInputArtifactsOutOfPluginsReach(t *testing.T) {
 		return succeeded(nil), err
 	}))
 	driver.onLoad = func(path string) {
-		requireUnder(t, ae.stagingDir, path)
-		in := filepath.Join(ae.workspace, "my-wf-1", "in")
+		requireUnder(t, ae.agentStagingDir, path)
+		in := filepath.Join(ae.agentWorkspace, "my-wf-1", "in")
 		require.NoError(t, os.MkdirAll(in, 0o777))
 		require.NoError(t, os.Symlink(outside, filepath.Join(in, "input.txt")))
 		require.NoError(t, os.Symlink(outside, filepath.Join(in, "input.txt.tmp")))
@@ -881,7 +894,7 @@ func TestAgentPluginInputArtifactDirectoryIsSymlink(t *testing.T) {
 		return succeeded(nil), nil
 	}))
 	driver.onLoad = func(string) {
-		require.NoError(t, os.Symlink(outside, filepath.Join(ae.workspace, "my-wf-1", "in")))
+		require.NoError(t, os.Symlink(outside, filepath.Join(ae.agentWorkspace, "my-wf-1", "in")))
 	}
 
 	result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(wfv1.Artifacts{
@@ -908,7 +921,7 @@ func TestAgentPluginTaskDirectoryIsSymlink(t *testing.T) {
 		ctx := logging.TestContext(t.Context())
 		driver := &bucketDriver{dir: t.TempDir()}
 		ae := newArtifactAgent(t, driver, pluginFunc(writeOutputs))
-		require.NoError(t, os.Symlink(outside, filepath.Join(ae.workspace, "my-wf-1")))
+		require.NoError(t, os.Symlink(outside, filepath.Join(ae.agentWorkspace, "my-wf-1")))
 
 		result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, outputs))
 		require.NoError(t, err)
@@ -924,12 +937,12 @@ func TestAgentPluginTaskDirectoryIsSymlink(t *testing.T) {
 	t.Run("once the plugin is done", func(t *testing.T) {
 		ctx := logging.TestContext(t.Context())
 		driver := &bucketDriver{dir: t.TempDir()}
-		var ae *AgentExecutor
+		var ae testAgent
 		ae = newArtifactAgent(t, driver, pluginFunc(func(tmpl *wfv1.Template) (executorplugins.ExecuteTemplateReply, error) {
 			if _, err := writeOutputs(tmpl); err != nil {
 				return executorplugins.ExecuteTemplateReply{}, err
 			}
-			dir := filepath.Join(ae.workspace, "my-wf-1")
+			dir := filepath.Join(ae.agentWorkspace, "my-wf-1")
 			if err := os.Rename(dir, dir+"-moved"); err != nil {
 				return executorplugins.ExecuteTemplateReply{}, err
 			}

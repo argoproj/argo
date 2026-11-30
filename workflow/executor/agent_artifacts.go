@@ -25,6 +25,7 @@ import (
 	"github.com/argoproj/argo-workflows/v4/util/logging"
 	"github.com/argoproj/argo-workflows/v4/workflow/artifacts"
 	artifactcommon "github.com/argoproj/argo-workflows/v4/workflow/artifacts/common"
+	"github.com/argoproj/argo-workflows/v4/workflow/common"
 )
 
 // Plugin templates declare input and output artifacts as container templates
@@ -42,8 +43,8 @@ import (
 // directory of its own, out of the plugins' reach, copying them between it
 // and the workspace.
 
-// agentStagingDir is the agent's staging directory, in its /tmp volume.
-const agentStagingDir = "/tmp/argo/agent"
+// AgentStagingDir is the agent's staging directory, in its /tmp volume.
+const AgentStagingDir = "/tmp/argo/agent"
 
 // hasArtifacts reports whether a template declares input or output artifacts.
 func hasArtifacts(tmpl *wfv1.Template) bool {
@@ -55,30 +56,31 @@ func hasArtifacts(tmpl *wfv1.Template) bool {
 // plugins, then saves the output artifacts once a plugin replies with a
 // completed phase. It removes the task's files once the task is fulfilled, or
 // fails.
-func (ae *AgentExecutor) executePluginTemplateWithArtifacts(ctx context.Context, nodeID string, tmpl wfv1.Template, result *wfv1.NodeResult) (time.Duration, error) {
+func (we *WorkflowExecutor) executePluginTemplateWithArtifacts(ctx context.Context, tmpl wfv1.Template, result *wfv1.NodeResult) (time.Duration, error) {
+	nodeID := we.nodeID
 	// the node ID names the task's directories
 	if !isPathElement(nodeID) {
 		result.Phase = wfv1.NodeError
 		result.Message = fmt.Sprintf("invalid node ID %q", nodeID)
 		return 0, nil
 	}
-	pluginTmpl, err := ae.prepareTask(ctx, nodeID, &tmpl)
+	pluginTmpl, err := we.prepareTask(ctx, nodeID, &tmpl)
 	if err != nil {
-		ae.removeTask(ctx, nodeID)
+		we.removeTask(ctx, nodeID)
 		result.Phase = wfv1.NodeError
 		result.Message = fmt.Sprintf("failed to prepare artifacts: %s", err)
 		return 0, nil
 	}
-	requeue, err := ae.callPlugins(ctx, *pluginTmpl, result)
+	requeue, err := we.callPlugins(ctx, *pluginTmpl, result)
 	switch {
 	case err != nil:
 		// processTask fails the task
-		ae.removeTask(ctx, nodeID)
+		we.removeTask(ctx, nodeID)
 	case result.Phase.Fulfilled(nil):
 		if result.Phase.Completed() {
-			ae.saveOutputArtifacts(ctx, nodeID, &tmpl, result)
+			we.saveOutputArtifacts(ctx, nodeID, &tmpl, result)
 		}
-		ae.removeTask(ctx, nodeID)
+		we.removeTask(ctx, nodeID)
 	}
 	return requeue, err
 }
@@ -88,11 +90,11 @@ func (ae *AgentExecutor) executePluginTemplateWithArtifacts(ctx context.Context,
 // the directory. It marks a task it set up in the task's staging directory,
 // which, like the workspace, outlives the agent's container, so a restarted
 // agent does not set the task up again.
-func (ae *AgentExecutor) prepareTask(ctx context.Context, nodeID string, tmpl *wfv1.Template) (*wfv1.Template, error) {
-	marker := filepath.Join(ae.stagingDir, nodeID, "prepared")
+func (we *WorkflowExecutor) prepareTask(ctx context.Context, nodeID string, tmpl *wfv1.Template) (*wfv1.Template, error) {
+	marker := filepath.Join(we.agentStagingDir, nodeID, "prepared")
 	_, err := os.Stat(marker)
 	if errors.Is(err, fs.ErrNotExist) {
-		if err = ae.setUpTask(ctx, nodeID, tmpl); err != nil {
+		if err = we.setUpTask(ctx, nodeID, tmpl); err != nil {
 			return nil, err
 		}
 		err = os.WriteFile(marker, nil, 0o600)
@@ -100,7 +102,7 @@ func (ae *AgentExecutor) prepareTask(ctx context.Context, nodeID string, tmpl *w
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(ae.workspace, nodeID)
+	dir := filepath.Join(we.agentWorkspace, nodeID)
 	pluginTmpl := tmpl.DeepCopy()
 	for _, arts := range []wfv1.Artifacts{pluginTmpl.Inputs.Artifacts, pluginTmpl.Outputs.Artifacts} {
 		for i := range arts {
@@ -113,8 +115,8 @@ func (ae *AgentExecutor) prepareTask(ctx context.Context, nodeID string, tmpl *w
 // setUpTask makes a plugin task's directory, loads the input artifacts into it
 // and makes the directories the output artifacts go in. Everything in it is
 // open to the plugins, which need not run as the agent's user.
-func (ae *AgentExecutor) setUpTask(ctx context.Context, nodeID string, tmpl *wfv1.Template) error {
-	staging := filepath.Join(ae.stagingDir, nodeID)
+func (we *WorkflowExecutor) setUpTask(ctx context.Context, nodeID string, tmpl *wfv1.Template) error {
+	staging := filepath.Join(we.agentStagingDir, nodeID)
 	// an agent that restarted may have left the task part set up
 	if err := os.RemoveAll(staging); err != nil {
 		return err
@@ -122,7 +124,7 @@ func (ae *AgentExecutor) setUpTask(ctx context.Context, nodeID string, tmpl *wfv
 	if err := os.MkdirAll(staging, 0o700); err != nil {
 		return err
 	}
-	workspace, err := os.OpenRoot(ae.workspace)
+	workspace, err := os.OpenRoot(we.agentWorkspace)
 	if err != nil {
 		return err
 	}
@@ -139,7 +141,7 @@ func (ae *AgentExecutor) setUpTask(ctx context.Context, nodeID string, tmpl *wfv
 	}
 	defer dir.Close()
 	for i, art := range tmpl.Inputs.Artifacts {
-		if err = ae.loadInputArtifact(ctx, dir, filepath.Join(staging, "inputs", strconv.Itoa(i)), tmpl.ArchiveLocation, art); err != nil {
+		if err = we.loadInputArtifact(ctx, dir, filepath.Join(staging, "inputs", strconv.Itoa(i)), tmpl.ArchiveLocation, art); err != nil {
 			return err
 		}
 	}
@@ -153,7 +155,7 @@ func (ae *AgentExecutor) setUpTask(ctx context.Context, nodeID string, tmpl *wfv
 
 // loadInputArtifact loads an input artifact of a plugin task in staging, and
 // copies it to its path in the task's directory, dir.
-func (ae *AgentExecutor) loadInputArtifact(ctx context.Context, dir *os.Root, staging string, archiveLocation *wfv1.ArtifactLocation, art wfv1.Artifact) error {
+func (we *WorkflowExecutor) loadInputArtifact(ctx context.Context, dir *os.Root, staging string, archiveLocation *wfv1.ArtifactLocation, art wfv1.Artifact) error {
 	logger := logging.RequireLoggerFromContext(ctx).WithField("name", art.Name)
 	if !art.HasLocationOrKey() {
 		if art.Optional {
@@ -170,7 +172,7 @@ func (ae *AgentExecutor) loadInputArtifact(ctx context.Context, dir *os.Root, st
 	if err := driverArt.Relocate(archiveLocation); err != nil {
 		return fmt.Errorf("failed to load artifact '%s': %w", art.Name, err)
 	}
-	driver, err := ae.artifactDriver(ctx, driverArt)
+	driver, err := we.artifactDriver(ctx, driverArt)
 	if err != nil {
 		return err
 	}
@@ -233,12 +235,12 @@ func inputMode(art *wfv1.Artifact, top bool, mode fs.FileMode) fs.FileMode {
 // directory and reports them in the task's result, together with any the
 // plugin stored and reported itself. Only optional artifacts may be missing
 // from a task that succeeded; one that failed has whatever it left uploaded.
-func (ae *AgentExecutor) saveOutputArtifacts(ctx context.Context, nodeID string, tmpl *wfv1.Template, result *wfv1.NodeResult) {
+func (we *WorkflowExecutor) saveOutputArtifacts(ctx context.Context, nodeID string, tmpl *wfv1.Template, result *wfv1.NodeResult) {
 	if len(tmpl.Outputs.Artifacts) == 0 {
 		return
 	}
 	logger := logging.RequireLoggerFromContext(ctx)
-	staging := filepath.Join(ae.stagingDir, nodeID, "outputs")
+	staging := filepath.Join(we.agentStagingDir, nodeID, "outputs")
 	// an agent that restarted may have left some staged
 	if err := os.RemoveAll(staging); err != nil {
 		logger.WithError(err).Warn(ctx, "Failed to remove previously staged output artifacts")
@@ -261,7 +263,7 @@ func (ae *AgentExecutor) saveOutputArtifacts(ctx context.Context, nodeID string,
 			continue
 		}
 		mayBeMissing := art.Optional || result.Phase != wfv1.NodeSucceeded
-		ok, err := ae.saveOutputArtifact(ctx, nodeID, filepath.Join(staging, strconv.Itoa(i)), tmpl.ArchiveLocation, &art, mayBeMissing)
+		ok, err := we.saveOutputArtifact(ctx, nodeID, filepath.Join(staging, strconv.Itoa(i)), tmpl.ArchiveLocation, &art, mayBeMissing)
 		if err != nil {
 			logger.WithField("name", art.Name).WithError(err).Error(ctx, "Failed to save output artifact")
 			errs = append(errs, err.Error())
@@ -292,7 +294,7 @@ func (ae *AgentExecutor) saveOutputArtifacts(ctx context.Context, nodeID string,
 // asks, and uploads it, keying it under the archive location unless it has a
 // key of its own. It reports whether it uploaded the artifact, which it does
 // not when the artifact is missing and allowed to be.
-func (ae *AgentExecutor) saveOutputArtifact(ctx context.Context, nodeID, staging string, archiveLocation *wfv1.ArtifactLocation, art *wfv1.Artifact, mayBeMissing bool) (bool, error) {
+func (we *WorkflowExecutor) saveOutputArtifact(ctx context.Context, nodeID, staging string, archiveLocation *wfv1.ArtifactLocation, art *wfv1.Artifact, mayBeMissing bool) (bool, error) {
 	logger := logging.RequireLoggerFromContext(ctx).WithField("name", art.Name)
 	name := taskPath(art.Path)
 	// the copy keeps the artifact's base name, which its archive records
@@ -300,7 +302,7 @@ func (ae *AgentExecutor) saveOutputArtifact(ctx context.Context, nodeID, staging
 	if err := os.MkdirAll(filepath.Dir(copied), 0o700); err != nil {
 		return false, err
 	}
-	err := ae.copyOutputArtifact(nodeID, name, copied, art.GetArchive().None != nil)
+	err := we.copyOutputArtifact(nodeID, name, copied, art.GetArchive().None != nil)
 	switch {
 	case errors.Is(err, fs.ErrNotExist) && mayBeMissing:
 		logger.WithError(err).Warn(ctx, "Ignoring output artifact which does not exist in path")
@@ -327,7 +329,7 @@ func (ae *AgentExecutor) saveOutputArtifact(ctx context.Context, nodeID, staging
 	if err = driverArt.Relocate(archiveLocation); err != nil {
 		return false, err
 	}
-	driver, err := ae.artifactDriver(ctx, driverArt)
+	driver, err := we.artifactDriver(ctx, driverArt)
 	if err != nil {
 		return false, err
 	}
@@ -341,8 +343,8 @@ func (ae *AgentExecutor) saveOutputArtifact(ctx context.Context, nodeID, staging
 // copyOutputArtifact copies the file or directory at name in a plugin task's
 // directory to dst, out of the plugins' reach. A missing name is reported as
 // fs.ErrNotExist.
-func (ae *AgentExecutor) copyOutputArtifact(nodeID, name, dst string, noSymlinks bool) error {
-	dir, err := ae.openTask(nodeID)
+func (we *WorkflowExecutor) copyOutputArtifact(nodeID, name, dst string, noSymlinks bool) error {
+	dir, err := we.openTask(nodeID)
 	if err != nil {
 		return err
 	}
@@ -355,8 +357,8 @@ func (ae *AgentExecutor) copyOutputArtifact(nodeID, name, dst string, noSymlinks
 
 // openTask opens a plugin task's directory in the workspace, which a plugin
 // may have replaced with a symlink out of it.
-func (ae *AgentExecutor) openTask(nodeID string) (*os.Root, error) {
-	workspace, err := os.OpenRoot(ae.workspace)
+func (we *WorkflowExecutor) openTask(nodeID string) (*os.Root, error) {
+	workspace, err := os.OpenRoot(we.agentWorkspace)
 	if err != nil {
 		return nil, err
 	}
@@ -368,12 +370,12 @@ func (ae *AgentExecutor) openTask(nodeID string) (*os.Root, error) {
 // staging directory for it, marker included, then the task's directory.
 // Files a plugin running as another user made in the task's directory may
 // not be removable; those go when the agent pod does.
-func (ae *AgentExecutor) removeTask(ctx context.Context, nodeID string) {
+func (we *WorkflowExecutor) removeTask(ctx context.Context, nodeID string) {
 	logger := logging.RequireLoggerFromContext(ctx)
-	if err := os.RemoveAll(filepath.Join(ae.stagingDir, nodeID)); err != nil {
+	if err := os.RemoveAll(filepath.Join(we.agentStagingDir, nodeID)); err != nil {
 		logger.WithError(err).Warn(ctx, "Failed to remove the task's staging directory")
 	}
-	workspace, err := os.OpenRoot(ae.workspace)
+	workspace, err := os.OpenRoot(we.agentWorkspace)
 	if err == nil {
 		err = workspace.RemoveAll(nodeID)
 		_ = workspace.Close()
@@ -385,13 +387,13 @@ func (ae *AgentExecutor) removeTask(ctx context.Context, nodeID string) {
 
 // artifactDriver returns the driver that loads and saves art, which cannot be
 // an artifact plugin.
-func (ae *AgentExecutor) artifactDriver(ctx context.Context, art *wfv1.Artifact) (artifactcommon.ArtifactDriver, error) {
+func (we *WorkflowExecutor) artifactDriver(ctx context.Context, art *wfv1.Artifact) (artifactcommon.ArtifactDriver, error) {
 	if art.Plugin != nil {
 		// artifact plugins run as sidecars of the pods that use them, and the
 		// agent pod has none
 		return nil, argoerrs.Errorf(argoerrs.CodeBadRequest, "artifact '%s' is stored by artifact plugin %s, which plugin templates cannot use", art.Name, art.Plugin.Name)
 	}
-	driver, err := ae.newDriver(ctx, art, ae.resources)
+	driver, err := we.newDriver(ctx, art, agentResources{clientSet: we.ClientSet, namespace: we.Namespace, secretDir: common.SecretVolMountPath})
 	if errors.Is(err, artifacts.ErrUnsupportedDriver) {
 		return nil, argoerrs.Errorf(argoerrs.CodeBadRequest, "Unsupported artifact driver for %s", art.Name)
 	}

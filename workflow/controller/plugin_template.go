@@ -32,8 +32,8 @@ func (woc *wfOperationCtx) executePluginTemplate(ctx context.Context, nodeName s
 
 // addPluginArchiveLocation gives a plugin template with artifacts the archive
 // location the agent stores them in, as addArchiveLocation does for a pod's
-// template. There is no pod per plugin node, so {{pod.name}} in the location
-// is the name the node's pod would have.
+// template. There is no pod per plugin node, so {{pod.name}} and
+// {{node.taskName}} in the location are the name the node's pod would have.
 func (woc *wfOperationCtx) addPluginArchiveLocation(ctx context.Context, nodeName string, tmpl *wfv1.Template) error {
 	artifacts := slices.Concat(tmpl.Inputs.Artifacts, tmpl.Outputs.Artifacts)
 	if len(artifacts) == 0 {
@@ -49,7 +49,7 @@ func (woc *wfOperationCtx) addPluginArchiveLocation(ctx context.Context, nodeNam
 	for _, param := range tmpl.Inputs.Parameters {
 		params[varkeys.InputsParameterByName.Concretize(param.Name)] = param.Value.String()
 	}
-	params[varkeys.PodName.Template()] = woc.getPodName(nodeName, tmpl.Name)
+	setPodNameParams(params, woc.getPodName(nodeName, tmpl.Name))
 	locationBytes, err := json.Marshal(tmpl.ArchiveLocation)
 	if err != nil {
 		return errors.InternalWrapError(err)
