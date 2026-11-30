@@ -211,6 +211,10 @@ export interface Parameter {
      * Description is the parameter description
      */
     description?: string;
+    /**
+     * Pattern is an unanchored RE2 regular expression that the value of a workflow argument must match
+     */
+    pattern?: string;
 }
 
 /**

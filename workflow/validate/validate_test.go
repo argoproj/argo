@@ -4021,3 +4021,121 @@ func TestValidateGitRepoURL(t *testing.T) {
 		require.NoError(t, err)
 	})
 }
+
+var workflowTemplateWithPattern = `
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: test-pattern
+spec:
+  entrypoint: argosay
+  arguments:
+    parameters:
+      - name: version
+        pattern: '^v[0-9]+\.[0-9]+\.[0-9]+$'
+  templates:
+    - name: argosay
+      container:
+        image: 'argoproj/argosay:v2'
+        args: [echo, '{{workflow.parameters.version}}']
+`
+
+func workflowWithPattern(pattern, value string) *wfv1.Workflow {
+	return &wfv1.Workflow{
+		ObjectMeta: metav1.ObjectMeta{GenerateName: "test-pattern-"},
+		Spec: wfv1.WorkflowSpec{
+			Entrypoint: "argosay",
+			Arguments: wfv1.Arguments{Parameters: []wfv1.Parameter{
+				{Name: "version", Value: wfv1.AnyStringPtr(value), Pattern: pattern},
+				{Name: "other", Value: wfv1.AnyStringPtr("x")},
+			}},
+			Templates: []wfv1.Template{{
+				Name:      "argosay",
+				Container: &corev1.Container{Image: "argoproj/argosay:v2"},
+			}},
+		},
+	}
+}
+
+func TestWorkflowArgumentPattern(t *testing.T) {
+	ctx := logging.TestContext(t.Context())
+	tests := []struct {
+		name    string
+		pattern string
+		value   string
+		wantErr string
+	}{
+		{name: "matches", pattern: `^v[0-9]+$`, value: "v1"},
+		{name: "unanchored match", pattern: `abc`, value: "xx-abc-yy"},
+		{name: "does not match", pattern: `^v[0-9]+$`, value: "latest", wantErr: `spec.arguments.version.value 'latest' should match spec.arguments.version.pattern '^v[0-9]+$'`},
+		{name: "empty value does not match", pattern: `^.+$`, value: "", wantErr: `spec.arguments.version.value '' should match spec.arguments.version.pattern '^.+$'`},
+		{name: "RE2 only syntax", pattern: `(?i)^abc$`, value: "ABC"},
+		{name: "invalid pattern", pattern: `^(v[0-9]+$`, value: "v1", wantErr: "spec.arguments.version.pattern is not a valid regular expression: error parsing regexp: missing closing ): `^(v[0-9]+$`"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := Workflow(ctx, wftmplGetter, cwftmplGetter, workflowWithPattern(tt.pattern, tt.value), nil, Opts{})
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.EqualError(t, err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestWorkflowArgumentPatternWithEnum(t *testing.T) {
+	ctx := logging.TestContext(t.Context())
+	wf := workflowWithPattern(`^v`, "latest")
+	wf.Spec.Arguments.Parameters[0].Enum = []wfv1.AnyString{"latest", "v1"}
+	err := Workflow(ctx, wftmplGetter, cwftmplGetter, wf, nil, Opts{})
+	require.EqualError(t, err, `spec.arguments.version.value 'latest' should match spec.arguments.version.pattern '^v'`)
+
+	wf.Spec.Arguments.Parameters[0].Value = wfv1.AnyStringPtr("v2")
+	err = Workflow(ctx, wftmplGetter, cwftmplGetter, wf, nil, Opts{})
+	require.EqualError(t, err, "spec.arguments.version.value should be present in spec.arguments.version.enum list")
+}
+
+func TestWorkflowTemplateWithPattern(t *testing.T) {
+	ctx := logging.TestContext(t.Context())
+	// a template without a value is fine until it is submitted
+	require.NoError(t, validateWorkflowTemplate(ctx, workflowTemplateWithPattern, Opts{}))
+	require.NoError(t, validateWorkflowTemplate(ctx, workflowTemplateWithPattern, Opts{Lint: true}))
+
+	invalid := strings.Replace(workflowTemplateWithPattern, `'^v[0-9]+\.[0-9]+\.[0-9]+$'`, `'^(v'`, 1)
+	err := validateWorkflowTemplate(ctx, invalid, Opts{Lint: true})
+	require.ErrorContains(t, err, "spec.arguments.version.pattern is not a valid regular expression")
+}
+
+// Workflows submitted from a template only carry name and value for each parameter,
+// so the pattern must be taken from the referenced template.
+func TestWorkflowTemplateRefInheritsPattern(t *testing.T) {
+	ctx := logging.TestContext(t.Context())
+	require.NoError(t, createWorkflowTemplateFromSpec(ctx, workflowTemplateWithPattern))
+	defer func() { _ = deleteWorkflowTemplate(ctx, "test-pattern") }()
+
+	newWf := func(value string) *wfv1.Workflow {
+		return &wfv1.Workflow{
+			ObjectMeta: metav1.ObjectMeta{GenerateName: "test-pattern-"},
+			Spec: wfv1.WorkflowSpec{
+				WorkflowTemplateRef: &wfv1.WorkflowTemplateRef{Name: "test-pattern"},
+				Arguments:           wfv1.Arguments{Parameters: []wfv1.Parameter{{Name: "version", Value: wfv1.AnyStringPtr(value)}}},
+			},
+		}
+	}
+	require.NoError(t, Workflow(ctx, wftmplGetter, cwftmplGetter, newWf("v1.2.3"), nil, Opts{Submit: true}))
+	err := Workflow(ctx, wftmplGetter, cwftmplGetter, newWf("1.2.3"), nil, Opts{Submit: true})
+	require.EqualError(t, err, `spec.arguments.version.value '1.2.3' should match spec.arguments.version.pattern '^v[0-9]+\.[0-9]+\.[0-9]+$'`)
+}
+
+// A parameter without a value must not stop the validation of the parameters after it.
+func TestWorkflowTemplateEnumWithoutValueDoesNotSkipLaterParameters(t *testing.T) {
+	ctx := logging.TestContext(t.Context())
+	wftmpl := unmarshalWftmpl(workflowTemplateWithPattern)
+	wftmpl.Spec.Arguments.Parameters = []wfv1.Parameter{
+		{Name: "choice", Enum: []wfv1.AnyString{"a", "b"}},
+		{Name: "version", Value: wfv1.AnyStringPtr("latest"), Pattern: `^v`},
+	}
+	err := WorkflowTemplate(ctx, wftmplGetter, cwftmplGetter, wftmpl, nil, Opts{Lint: true})
+	require.EqualError(t, err, `spec.arguments.version.value 'latest' should match spec.arguments.version.pattern '^v'`)
+}

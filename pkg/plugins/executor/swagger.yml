@@ -2788,6 +2788,9 @@ definitions:
                     Name is the parameter name
                     +kubebuilder:validation:Pattern=`^[-a-zA-Z0-9_]+$`
                 type: string
+            pattern:
+                description: Pattern is an unanchored RE2 regular expression that the value of a workflow argument must match
+                type: string
             value:
                 $ref: '#/definitions/AnyString'
             valueFrom:

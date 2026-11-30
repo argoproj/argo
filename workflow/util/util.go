@@ -313,12 +313,19 @@ func overrideParameters(wf *wfv1.Workflow, parameters []string) error {
 	if len(parameters) > 0 {
 		newParams := make([]wfv1.Parameter, 0)
 		passedParams := make(map[string]bool)
+		patterns := make(map[string]string)
+		for _, param := range wf.Spec.Arguments.Parameters {
+			if param.Pattern != "" {
+				patterns[param.Name] = param.Pattern
+			}
+		}
 		for _, paramStr := range parameters {
 			parts := strings.SplitN(paramStr, "=", 2)
 			if len(parts) != 2 {
 				return fmt.Errorf("expected parameter of the form: NAME=VALUE. Received: %s", paramStr)
 			}
-			param := wfv1.Parameter{Name: parts[0], Value: wfv1.AnyStringPtr(parts[1])}
+			// keep the pattern of the overridden parameter so the new value is still validated against it
+			param := wfv1.Parameter{Name: parts[0], Value: wfv1.AnyStringPtr(parts[1]), Pattern: patterns[parts[0]]}
 			newParams = append(newParams, param)
 			passedParams[param.Name] = true
 		}

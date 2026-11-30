@@ -298,3 +298,20 @@ spec:
           - echo
           - '{{inputs.parameters.message}}'
 ```
+
+### Validating parameter values with `pattern`
+
+Set `pattern` on a parameter in `spec.arguments.parameters` to require that its value matches a regular expression.
+The UI shows an error and disables submission while the value does not match, and the server rejects it.
+
+```yaml
+spec:
+  arguments:
+    parameters:
+      - name: version
+        value: v1.0.0
+        pattern: '^v[0-9]+\.[0-9]+\.[0-9]+$'
+```
+
+The pattern uses [RE2 syntax](https://github.com/google/re2/wiki/Syntax) and is not anchored, so use `^` and `$` to match the whole value.
+See [`parameter-pattern-workflowtemplate.yaml`](https://github.com/argoproj/argo-workflows/blob/main/examples/parameter-pattern-workflowtemplate.yaml) for a full example.

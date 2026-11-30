@@ -2,7 +2,7 @@ import {Checkbox} from 'argo-ui/src/components/checkbox';
 import React, {useState} from 'react';
 
 import {ErrorNotice} from '../../shared/components/error-notice';
-import {getValueFromParameter, ParametersInput} from '../../shared/components/parameters-input';
+import {getValueFromParameter, hasInvalidParameters, ParametersInput} from '../../shared/components/parameters-input';
 import {Tooltip} from '../../shared/components/tooltip';
 import {Parameter, RetryOpts, Workflow} from '../../shared/models';
 import {services} from '../../shared/services';
@@ -89,7 +89,7 @@ export function RetryWorkflowNode(props: Props) {
 
                 {/* Retry button */}
                 <div key='retry'>
-                    <button onClick={submit} className='argo-button argo-button--base'>
+                    <button onClick={submit} className='argo-button argo-button--base' disabled={overrideParameters && hasInvalidParameters(workflowParameters)}>
                         <i className='fa fa-undo-alt' /> Retry
                     </button>
                 </div>

@@ -5048,6 +5048,13 @@ func schema_pkg_apis_workflow_v1alpha1_Parameter(ref common.ReferenceCallback) c
 							Format:      "",
 						},
 					},
+					"pattern": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Pattern is an unanchored RE2 regular expression that the value of a workflow argument must match",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
 				},
 				Required: []string{"name"},
 			},

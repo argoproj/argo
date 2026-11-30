@@ -1166,6 +1166,10 @@ spec:
                       description: Name is the parameter name
                       pattern: ^[-a-zA-Z0-9_]+$
                       type: string
+                    pattern:
+                      description: Pattern is an unanchored RE2 regular expression
+                        that the value of a workflow argument must match
+                      type: string
                     value:
                       description: |-
                         Value is the literal value to use for the parameter.
