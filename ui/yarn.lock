@@ -2162,12 +2162,12 @@
   resolved "https://registry.yarnpkg.com/@types/react-dom/-/react-dom-18.3.7.tgz#b89ddf2cd83b4feafcc4e2ea41afdfb95a0d194f"
   integrity sha512-MEe3UeoENYVFXzoXEWsvcpg6ZvlrFNlOQ7EOsvhI3CfAXwzPfO8Qwuxd40nepsYKqyyVQnTdEfv68q91yLcKrQ==
 
-"@types/react-form@^2.16.1":
-  version "2.16.15"
-  resolved "https://registry.yarnpkg.com/@types/react-form/-/react-form-2.16.15.tgz#2469ce9e026f0576b2e9b9f58e51cc82fd61169c"
-  integrity sha512-uyonTWluQD07Nzf+lBpzr7kkNyd2bFD/y75WReZ+0/Fe9V6smQjJ1tEUV8v6OpMuO5arojRCTtCc5tsDhbzMaw==
+"@types/react-form@^4.0.0":
+  version "4.0.6"
+  resolved "https://registry.yarnpkg.com/@types/react-form/-/react-form-4.0.6.tgz#2b31a177085d2fb893f85357bba41d7e5ddbe973"
+  integrity sha512-gbwxd3fx1O8kuZfgWiQoU4J/gJS4HBJjyH0q4b33TOWBBR06jzVfLFYIHOQq2G5V6k0y0Rv+TzlWuNW/7j3S3w==
   dependencies:
-    "@types/react" "^16"
+    "@types/react" "*"
 
 "@types/react-helmet@^6.1.11":
   version "6.1.11"
@@ -2193,7 +2193,7 @@
     "@types/history" "^4.7.11"
     "@types/react" "*"
 
-"@types/react@*", "@types/react@^16", "@types/react@^16.8.5":
+"@types/react@*", "@types/react@^16.8.5":
   version "16.14.71"
   resolved "https://registry.yarnpkg.com/@types/react/-/react-16.14.71.tgz#180c9a8fb5e3ecb9424b08e33e47740deebedac2"
   integrity sha512-tpYq35PvQDrmJGPZf27F3W15lRWU13STwgy8Px+j5BNNymOY3svuqK8wsYnLW3d66NfRMk79pO3WeoNuWAxJxg==
