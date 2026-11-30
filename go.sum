@@ -122,8 +122,8 @@ github.com/aws/aws-sdk-go-v2/credentials v1.21.5 h1:Jc81YgP1HASD9WEfYcZlv4v3hBFg
 github.com/aws/aws-sdk-go-v2/credentials v1.21.5/go.mod h1:pocCtlNZjN5obeULq1nBtiUwER1I/eUOCc3mOWVB4Qs=
 github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.11 h1:X02TWwl2Dl5+McRWMcLCss+xu/TQW6f+nhW01zK3F+I=
 github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.11/go.mod h1:RSXLfa6vJ3Ed7lRNqaB/bkO0LeyiedfSdQ/77z0j0+o=
-github.com/aws/aws-sdk-go-v2/feature/rds/auth v1.7.13 h1:giwUY2cYaHLrQY8XNxI4H4tjuOUh8+xeCRhD+3qhsQQ=
-github.com/aws/aws-sdk-go-v2/feature/rds/auth v1.7.13/go.mod h1:34tPebEf2MA7mxDYzZAMoQ75nDh6VhXR4RFl/uNyU+I=
+github.com/aws/aws-sdk-go-v2/feature/rds/auth v1.7.14 h1:j0pAKaA+0AGAYa6JBhnPp1F/QUIusdY0PduQAQCA558=
+github.com/aws/aws-sdk-go-v2/feature/rds/auth v1.7.14/go.mod h1:uQGtr6WLBoX8Wa7KoRyObzL2xEr3pt63qY7/5yAthOM=
 github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.14 h1:0a6o5QglM7yIYPBtuU2I0cts4GmoxKq9CI4QXhoYjwU=
 github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.14/go.mod h1:97hjZ6DMSiOIc1yO/nkExfwEtyS3TTTwLTc4djsPV6M=
 github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.14 h1:JxqxML276jtkfjQxKgAeSSCH5IaK2q8SxxNBLpjdd8g=

@@ -19,7 +19,7 @@ require (
 	github.com/argoproj/pkg v0.13.7-0.20250123033407-65f2d4777bfd
 	github.com/aws/aws-sdk-go-v2/config v1.33.23
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.5
-	github.com/aws/aws-sdk-go-v2/feature/rds/auth v1.7.13
+	github.com/aws/aws-sdk-go-v2/feature/rds/auth v1.7.14
 	github.com/aws/aws-sdk-go-v2/service/sts v1.53.2
 	github.com/blushft/go-diagrams v0.0.0-20250322201119-d91ac4ca5de4
 	github.com/colinmarc/hdfs/v2 v2.4.0
