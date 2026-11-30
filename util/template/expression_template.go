@@ -191,10 +191,11 @@ func memberSegments(node *ast.MemberNode) ([]string, bool) {
 		if !ok {
 			return nil, false
 		}
-		parts = append([]string{prop.Value}, parts...)
+		parts = append(parts, prop.Value)
 
 		if id, isIdent := curr.Node.(*ast.IdentifierNode); isIdent {
-			parts = append([]string{id.Value}, parts...)
+			parts = append(parts, id.Value)
+			slices.Reverse(parts)
 			return parts, true
 		}
 
