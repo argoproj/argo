@@ -1,12 +1,8 @@
 package controller
 
 // Shared helpers for the DAG/Steps Engine regression tests
-// (engine_regression_r4_test.go).
-//
-// These helpers must also compile against the controller from before the
-// refactor (4389bbf96), so the tests can be run there to compare: use only
-// functions and types present in both trees. Keep them general enough for
-// reuse by several tests.
+// (engine_regression_r4_test.go). Keep them general enough for reuse by
+// several tests.
 
 import (
 	"context"
@@ -31,6 +27,30 @@ import (
 	wfsync "github.com/argoproj/argo-workflows/v4/workflow/sync"
 	wfutil "github.com/argoproj/argo-workflows/v4/workflow/util"
 )
+
+// r4SpecManifest is the manifest of a Workflow called name in the default
+// namespace. spec is the YAML under "spec:", written as it would be in the
+// whole manifest: starting with a newline and indented by two spaces.
+func r4SpecManifest(name, spec string) string {
+	return `
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: ` + name + `
+  namespace: default
+spec:` + spec
+}
+
+// r4Manifest is r4SpecManifest for a Workflow whose entrypoint is its first
+// template, main. body is the rest of the manifest after "- name: main": the
+// fields of main (starting with a newline, indented by four spaces), then the
+// other templates.
+func r4Manifest(name, body string) string {
+	return r4SpecManifest(name, `
+  entrypoint: main
+  templates:
+  - name: main`+body)
+}
 
 // r4Operate re-reads the workflow's stored status from the fake clientset,
 // builds a fresh wfOperationCtx from it, and operates once. It never reuses

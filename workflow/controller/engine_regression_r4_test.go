@@ -7,9 +7,7 @@ package controller
 // says "decided" (as in "decided deviation" or "decided shape") instead pins
 // a deliberate change from the previous controller's behaviour, expected and
 // not a regression. Shared helpers live in
-// engine_regression_r4_helpers_test.go. Both files must also compile against
-// the controller from before the refactor (4389bbf96), so the tests can be
-// run there to compare: use only functions and types present in both.
+// engine_regression_r4_helpers_test.go.
 
 import (
 	"context"
@@ -87,16 +85,7 @@ func r4WithReady(pod *apiv1.Pod, _ *wfOperationCtx) {
 	}
 }
 
-const r4C79DAGDaemonRetry = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c79-dag-daemon-retry
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C79DAGDaemonRetry = r4Manifest("r4-c79-dag-daemon-retry", `
     dag:
       tasks:
       - name: server
@@ -118,7 +107,7 @@ spec:
     container:
       image: busybox
       command: [echo]
-`
+`)
 
 // TestRegressionR4_C79_DaemonRetryDependantParents:
 // K8sTaskReconciler.Reconcile links every desired task on every Reconcile
@@ -179,16 +168,7 @@ func TestRegressionR4_C79_DaemonRetryDependantParents(t *testing.T) {
 	assert.Empty(t, n1.Children, "server(1) should have no children")
 }
 
-const r4C32DAG = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c32-dag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C32DAG = r4Manifest("r4-c32-dag", `
     dag:
       tasks:
       - name: slow
@@ -202,7 +182,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
 // r4HasParent reports whether any node lists childName's node as a child.
 func r4HasParent(woc *wfOperationCtx, childName string) bool {
@@ -322,16 +302,7 @@ func r4MalformedNodes(woc *wfOperationCtx) []string {
 	return out
 }
 
-const r4C17CIParallelism1 = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c17-ci
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C17CIParallelism1 = r4Manifest("r4-c17-ci", `
     parallelism: 1
     dag:
       tasks:
@@ -351,7 +322,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
 // TestRegressionR4_C17_CIParallelism1NestedDAG: with template parallelism 1,
 // the dispatch pass stopped at the first task held back by parallelism
@@ -371,16 +342,7 @@ func TestRegressionR4_C17_CIParallelism1NestedDAG(t *testing.T) {
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase, "nodes left unfulfilled: %v", r4Unfulfilled(woc))
 }
 
-const r4C17ApprovalMutex = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c17-approval-mutex
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C17ApprovalMutex = r4Manifest("r4-c17-approval-mutex", `
     steps:
     - - name: a-holder
         template: locked
@@ -407,7 +369,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
 // TestRegressionR4_C17_ApprovalMutexWaiter: migrate waits for a mutex held by
 // a-holder and so holds the gated DAG's only parallelism slot while Pending.
@@ -443,16 +405,7 @@ func TestRegressionR4_C17_ApprovalMutexWaiter(t *testing.T) {
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase, "nodes left unfulfilled: %v", r4Unfulfilled(woc))
 }
 
-const r4C31FanOut = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c31-dag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C31FanOut = r4Manifest("r4-c31-dag", `
     dag:
       tasks:
       - name: fan
@@ -464,7 +417,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
 // TestRegressionR4_C31_FanOutItemPodRejected: one item's pod is rejected by
 // an admission webhook. The item's error was checked against the Running
@@ -502,16 +455,7 @@ func TestRegressionR4_C31_FanOutItemPodRejected(t *testing.T) {
 	require.NoError(t, err, "argo retry")
 }
 
-const r4C31Semaphore = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c31-sem
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C31Semaphore = r4Manifest("r4-c31-sem", `
     dag:
       tasks:
       - name: lock
@@ -532,7 +476,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
 // TestRegressionR4_C31_FanOutMissingSemaphoreConfigMap: the items of an
 // expanded task take a semaphore from a ConfigMap that does not exist. The
@@ -572,16 +516,7 @@ spec:
       command: [echo, hi]
 `
 
-const r4C56DAG = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c56-dag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C56DAG = r4Manifest("r4-c56-dag", `
     dag:
       tasks:
       - name: first
@@ -598,7 +533,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
 // r4WaitForWFT waits until the WorkflowTemplate informer has (or no longer
 // has) default/name.
@@ -667,16 +602,7 @@ func TestRegressionR4_C56_TemplateRefDeleted(t *testing.T) {
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 }
 
-const r4C61Omitted = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c61-omitted
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C61Omitted = r4Manifest("r4-c61-omitted", `
     dag:
       tasks:
       - name: A
@@ -694,18 +620,9 @@ spec:
       image: alpine:3.23
       command: [sh, -c]
       args: ["echo hi"]
-`
+`)
 
-const r4C61TaskGroup = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c61-taskgroup
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C61TaskGroup = r4Manifest("r4-c61-taskgroup", `
     dag:
       tasks:
       - name: A
@@ -716,7 +633,7 @@ spec:
       image: alpine:3.23
       command: [sh, -c]
       args: ["echo {{item}}"]
-`
+`)
 
 const r4C61RefWFT = `
 apiVersion: argoproj.io/v1alpha1
@@ -746,22 +663,13 @@ spec:
       args: ["echo hi"]
 `
 
-const r4C61Ref = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c61-ref
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C61Ref = r4Manifest("r4-c61-ref", `
     steps:
     - - name: X
         templateRef:
           name: r4-c61-wft
           template: inner
-`
+`)
 
 // TestRegressionR4_C61_OmittedAndTaskGroupTemplateName: the nodes the Engine
 // creates itself (Omitted, TaskGroup, "Skipped, empty params", terminal
@@ -817,16 +725,7 @@ func TestRegressionR4_C61_OmittedAndTaskGroupTemplateName(t *testing.T) {
 	})
 }
 
-const r4C22DAGNestedDependantOfDeadDaemon = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c22-dag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C22DAGNestedDependantOfDeadDaemon = r4Manifest("r4-c22-dag", `
     dag:
       tasks:
       - name: A
@@ -851,7 +750,7 @@ spec:
     container:
       image: busybox
       command: [echo, ok]
-`
+`)
 
 // TestRegressionR4_C22_NestedDependantOfDeadDaemon: B (a nested DAG) depends
 // on A (a daemon). Once A daemons, B starts and its inner task i1 runs.
@@ -979,16 +878,7 @@ func r4Cycle(wf *wfv1.Workflow) string {
 	return ""
 }
 
-const r4C4StepsFanOut = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c4-steps
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C4StepsFanOut = r4Manifest("r4-c4-steps", `
     parallelism: 1
     steps:
     - - name: a
@@ -1019,7 +909,7 @@ spec:
       image: busybox
       command: [echo]
       args: ["{{inputs.parameters.in}}"]
-`
+`)
 
 // TestRegressionR4_C4_StepsFanOutThrottledConsumer: Template parallelism 1 is
 // taken by step a when the fan-out is first dispatched, so its TaskGroup is
@@ -1046,16 +936,7 @@ func TestRegressionR4_C4_StepsFanOutThrottledConsumer(t *testing.T) {
 	}
 }
 
-const r4C18ParallelismLimitDAG = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c18-plimit
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C18ParallelismLimitDAG = r4Manifest("r4-c18-plimit", `
     parallelism: 2
     dag:
       tasks:
@@ -1066,7 +947,7 @@ spec:
     container:
       image: busybox
       command: [sh, -c, sleep 10]
-`
+`)
 
 // TestRegressionR4_C18_LongItemHoldsBackWindowDAG: item b runs long under
 // template parallelism 2 while every other item finishes as soon as it has a
@@ -1098,16 +979,7 @@ func TestRegressionR4_C18_LongItemHoldsBackWindowDAG(t *testing.T) {
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase, "nodes left unfulfilled: %v", r4Unfulfilled(woc))
 }
 
-const r4C1RetryOmittedRetryTask = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c1-retry-omitted
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C1RetryOmittedRetryTask = r4Manifest("r4-c1-retry-omitted", `
     dag:
       tasks:
       - name: a
@@ -1126,7 +998,7 @@ spec:
     container:
       image: alpine
       command: [echo, hi]
-`
+`)
 
 // TestRegressionR4_C1_RetryWorkflowWithOmittedRetryTask: the fan-out's only
 // item fails, which omits its dependant b, and `argo retry` deletes the item
@@ -1185,16 +1057,7 @@ func TestRegressionR4_C1_RetryWorkflowWithOmittedRetryTask(t *testing.T) {
 	}
 }
 
-const r4C11DAGItems = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c11-dag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C11DAGItems = r4Manifest("r4-c11-dag", `
     dag:
       tasks:
       - name: A
@@ -1219,7 +1082,7 @@ spec:
     container:
       image: alpine
       command: [sh, -c, "echo {{inputs.parameters.v}}"]
-`
+`)
 
 // r4IncompleteTaskResult is what the wait container writes as soon as its
 // pod starts: an incomplete WorkflowTaskResult for the pod's node.
@@ -1307,16 +1170,7 @@ func TestRegressionR4_C11_ItemPodDeleted(t *testing.T) {
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase, "nodes left unfulfilled: %v", r4Unfulfilled(woc))
 }
 
-const r4C26ItemsSuspendSteps = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c26-steps
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C26ItemsSuspendSteps = r4Manifest("r4-c26-steps", `
     steps:
     - - name: A
         template: wait
@@ -1324,7 +1178,7 @@ spec:
   - name: wait
     suspend:
       duration: "30"
-`
+`)
 
 // TestRegressionR4_C26_ItemsSuspendDurationSteps: backdating the items' start
 // instead of sleeping. A suspend item with a duration was never dispatched
@@ -1364,16 +1218,7 @@ func TestRegressionR4_C26_ItemsSuspendDurationSteps(t *testing.T) {
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase, "nodes left unfulfilled: %v", r4Unfulfilled(woc))
 }
 
-const r4C21ExpandedDaemonsDAG = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c21
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C21ExpandedDaemonsDAG = r4Manifest("r4-c21", `
     dag:
       tasks:
       - name: srv
@@ -1395,18 +1240,9 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
-const r4C21ExpandedDaemonsSteps = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c21
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C21ExpandedDaemonsSteps = r4Manifest("r4-c21", `
     steps:
     - - name: srv
         template: server
@@ -1426,7 +1262,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
 // TestRegressionR4_C21_C77_ExpandedDaemons runs one scenario per template
 // type. The items of an expanded task are daemons. Each item was reported Running
@@ -1470,16 +1306,7 @@ func TestRegressionR4_C21_C77_ExpandedDaemons(t *testing.T) {
 	}
 }
 
-const r4C5MissingOutputFromFailedStep = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c5-miss-out
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C5MissingOutputFromFailedStep = r4Manifest("r4-c5-miss-out", `
     steps:
     - - name: gen
         template: gen
@@ -1510,7 +1337,7 @@ spec:
       image: alpine
       command: [sh, -c]
       args: ["echo {{inputs.parameters.message}}"]
-`
+`)
 
 // TestRegressionR4_C5_ExpandedStepMissingOutputFromFailedStep: the items of
 // an expanded step reference an output that the failed (continueOn) step
@@ -1537,16 +1364,7 @@ func TestRegressionR4_C5_ExpandedStepMissingOutputFromFailedStep(t *testing.T) {
 	}
 }
 
-const r4C17FanOutNestedDAGs = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c17-fanout
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C17FanOutNestedDAGs = r4Manifest("r4-c17-fanout", `
     parallelism: 2
     dag:
       tasks:
@@ -1567,7 +1385,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
 // TestRegressionR4_C17_FanOutNestedDAGs: a guard that passes before and after
 // the TaskGroup dispatch change: under template parallelism 2, a task held
@@ -1585,16 +1403,7 @@ func TestRegressionR4_C17_FanOutNestedDAGs(t *testing.T) {
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase, "nodes left unfulfilled: %v", r4Unfulfilled(woc))
 }
 
-const r4Lead8FanOutTimeouts = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-l8-fan
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4Lead8FanOutTimeouts = r4Manifest("r4-l8-fan", `
     failFast: false
     dag:
       tasks:
@@ -1607,7 +1416,7 @@ spec:
     inputs: {parameters: [{name: item, value: "{{item}}"}]}
     pendingTimeout: 1s
     container: {image: busybox, command: [echo, "{{inputs.parameters.item}}"]}
-`
+`)
 
 // TestRegressionR4_Lead8_DAGFanOutTimeoutsHeadBetter: a guard for behaviour
 // the branch does better than base (base fails it: it times out one item per
@@ -1651,13 +1460,7 @@ func TestRegressionR4_Lead8_DAGFanOutTimeoutsHeadBetter(t *testing.T) {
 	assert.Equal(t, wfv1.NodeSucceeded, yy.Phase)
 }
 
-const r4P3RetryEmptiesFanOut = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-p3-retry-empty
-  namespace: default
-spec:
+var r4P3RetryEmptiesFanOut = r4SpecManifest("r4-p3-retry-empty", `
   entrypoint: main
   arguments:
     parameters:
@@ -1674,7 +1477,7 @@ spec:
     container:
       image: alpine
       command: [echo, hi]
-`
+`)
 
 // TestRegressionR4_P3_RetryParameterEmptiesFanOut pins a deliberate change
 // of behaviour, not base's (which could panic here). One item of the fan-out fails,
@@ -1754,16 +1557,7 @@ func r4PodStartOrder(t *testing.T, ctx context.Context, controller *WorkflowCont
 	return order, woc
 }
 
-const r4C73StepsFailFastValidateApply = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c73-steps-ff
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C73StepsFailFastValidateApply = r4Manifest("r4-c73-steps-ff", `
     parallelism: 1
     failFast: true
     steps:
@@ -1775,7 +1569,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
 // TestRegressionR4_C73_StepsFailFastValidateApply: HEAD's converge dispatched
 // ready tasks in sorted-key order, so under template parallelism 1 "apply"
@@ -1797,16 +1591,7 @@ func TestRegressionR4_C73_StepsFailFastValidateApply(t *testing.T) {
 	assert.Equal(t, []string{"validate"}, order)
 }
 
-const r4C73DAGTemplateParallelismOrder = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c73-dag-order
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C73DAGTemplateParallelismOrder = r4Manifest("r4-c73-dag-order", `
     parallelism: 1
     dag:
       tasks:
@@ -1821,7 +1606,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
 // TestRegressionR4_C73_DAGTemplateParallelismOrder: under DAG template
 // parallelism 1, base walked from the leaf (z's chain first, dependency
@@ -1843,16 +1628,7 @@ func TestRegressionR4_C73_DAGTemplateParallelismOrder(t *testing.T) {
 	assert.Equal(t, []string{"z", "a", "b"}, order)
 }
 
-const r4C73StepGroupChildrenOrder = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c73-sg-children
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C73StepGroupChildrenOrder = r4Manifest("r4-c73-sg-children", `
     steps:
     - - name: zeta
         template: work
@@ -1864,7 +1640,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
 // TestRegressionR4_C73_StepGroupChildrenOrder: Without parallelism every step
 // in the group is ready at once, but HEAD's converge still dispatched (and so
@@ -1890,16 +1666,7 @@ func TestRegressionR4_C73_StepGroupChildrenOrder(t *testing.T) {
 	assert.Equal(t, []string{"zeta", "mid", "alpha"}, names)
 }
 
-const r4C54ChainedOmittedReverseOrder = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c54-chain
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C54ChainedOmittedReverseOrder = r4Manifest("r4-c54-chain", `
     dag:
       tasks:
       - name: C
@@ -1914,7 +1681,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
 // TestRegressionR4_C54_ChainedOmittedReverseOrderLinked: C depends on B
 // depends on A, declared in that (dependant-first) order; A fails, omitting B
@@ -2024,16 +1791,7 @@ func r4OneCreatePerPod(t *testing.T, manifest string) {
 // pass of the level above (C20), and each re-entry dispatches the
 // still-Pending pod node again. Base visits each task once per reconcile.
 func TestRegressionR4_C90_NestedOneCreatePerPod(t *testing.T) {
-	r4OneCreatePerPod(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c90-nested
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	r4OneCreatePerPod(t, r4Manifest("r4-c90-nested", `
     steps:
     - - {name: l1, template: n1}
   - name: n1
@@ -2050,23 +1808,14 @@ spec:
     container:
       image: busybox
       command: [sh, -c, "true"]
-`)
+`))
 }
 
 // TestRegressionR4_C90_ItemsOneCreatePerPod: a withItems fan-out whose
 // TaskGroup is dispatched on every pass of the fixed-point loop, re-entering
 // its still-Pending items.
 func TestRegressionR4_C90_ItemsOneCreatePerPod(t *testing.T) {
-	r4OneCreatePerPod(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c90-items
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	r4OneCreatePerPod(t, r4Manifest("r4-c90-items", `
     dag:
       tasks:
       - name: fan
@@ -2076,7 +1825,7 @@ spec:
     container:
       image: busybox
       command: [sh, -c, "true"]
-`)
+`))
 }
 
 // r4NestedChain is a workflow whose entrypoint descends through depth nested
@@ -2128,16 +1877,7 @@ func TestRegressionR4_C20_NestedReconcileLinearInDepth(t *testing.T) {
 	}
 }
 
-const r4C6WhenStatusWithItems = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c6-items
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C6WhenStatusWithItems = r4Manifest("r4-c6-items", `
     steps:
     - - name: a
         template: echo
@@ -2149,7 +1889,7 @@ spec:
     container:
       image: alpine
       command: [echo]
-`
+`)
 
 // TestRegressionR4_C6_WhenStatusWithItems: an expanded step's
 // {{steps.a.status}} is its StepGroup's phase (scopeNodeForTask), so b's when
@@ -2175,16 +1915,7 @@ func TestRegressionR4_C6_WhenStatusWithItems(t *testing.T) {
 	assert.Len(t, pods.Items, 3, "a(1), a(2) and b must each have run a pod")
 }
 
-const r4C6WhenStatusStaggered = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c6-stag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C6WhenStatusStaggered = r4Manifest("r4-c6-stag", `
     steps:
     - - name: a
         template: echo
@@ -2198,7 +1929,7 @@ spec:
     container:
       image: alpine
       command: [echo]
-`
+`)
 
 // TestRegressionR4_C6_WhenStatusStaggered: a's items finish a reconcile
 // before their sibling c does; b must still run once the group has finished.
@@ -2353,15 +2084,9 @@ const r4GoTemplateScript = `
 // "failed to resolve {{range .items}}".
 func TestRegressionR4_C16_LeafEntrypointGoTemplate(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c16-gotmpl-entry
-  namespace: default
-spec:
+	wf := wfv1.MustUnmarshalWorkflow(r4SpecManifest("r4-c16-gotmpl-entry", `
   entrypoint: list-pods
-  templates:` + r4GoTemplateScript)
+  templates:`+r4GoTemplateScript))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -2380,20 +2105,11 @@ spec:
 // passes it through unresolved otherwise.
 func TestRegressionR4_C16_ScheduledTimeLeafEntrypoint(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c16-sched-entry
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-c16-sched-entry", `
     container:
       image: alpine
       command: [echo, "scheduled at {{workflow.scheduledTime}}"]
-`)
+`))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -2410,16 +2126,7 @@ spec:
 // node and task going Error.
 func TestRegressionR4_C16_DAGRunningHookGoTemplate(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c16-dag-hook
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-c16-dag-hook", `
     dag:
       tasks:
       - name: a
@@ -2431,7 +2138,7 @@ spec:
   - name: work
     container:
       image: busybox
-      command: [echo, hi]` + r4GoTemplateScript)
+      command: [echo, hi]`+r4GoTemplateScript))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -2454,16 +2161,7 @@ spec:
 // of the hook makes it Error with "failed to resolve".
 func TestRegressionR4_C16_DAGHookUnresolvedArgOnOmitted(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c16-lead4-dag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-c16-lead4-dag", `
     dag:
       tasks:
       - name: a
@@ -2496,7 +2194,7 @@ spec:
       image: busybox
       command: [echo]
       args: ["{{inputs.parameters.message}}"]
-`)
+`))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{Submit: true}))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -2521,13 +2219,7 @@ spec:
 // parameters, which win, and the pod runs "echo parent-value".
 func TestRegressionR4_C14_DAGExitHookInputShadow(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c14-dag
-  namespace: default
-spec:
+	wf := wfv1.MustUnmarshalWorkflow(r4SpecManifest("r4-c14-dag", `
   entrypoint: main
   arguments:
     parameters:
@@ -2560,7 +2252,7 @@ spec:
     container:
       image: busybox
       command: [echo, "{{inputs.parameters.message}}"]
-`)
+`))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -2578,16 +2270,7 @@ spec:
 // the outer one ("outer") that HEAD copies into the hook's local parameters.
 func TestRegressionR4_C14_ExitHookInnerStepsShadow(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c14-inner
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-c14-inner", `
     steps:
     - - name: gen
         template: gen
@@ -2626,7 +2309,7 @@ spec:
     container:
       image: busybox
       command: [echo, "{{inputs.parameters.msg}}"]
-`)
+`))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -2652,16 +2335,7 @@ spec:
 // retried hook template; every hook attempt must run "echo hook-value".
 func TestRegressionR4_C14_DAGExitHookRetryInputShadow(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c14-retry
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-c14-retry", `
     inputs:
       parameters:
       - name: message
@@ -2690,7 +2364,7 @@ spec:
     container:
       image: busybox
       command: [echo, "{{inputs.parameters.message}}"]
-`)
+`))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -2735,13 +2409,7 @@ spec:
       command: [echo, hi]
 `
 
-const r4C88Wf = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c88
-  namespace: default
-spec:
+var r4C88Wf = r4SpecManifest("r4-c88", `
   entrypoint: main
   hooks:
     exit:
@@ -2774,7 +2442,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
 // TestRegressionR4_C88_HookTemplateRefScope: a hook or onExit node that uses
 // templateRef records its caller's templateScope, as the task it hooks does
@@ -2837,20 +2505,14 @@ func r4ArmDeadlineOnPodCreate(controller *WorkflowController, cur **wfOperationC
 // its deadline. HEAD leaves the workflow Running for one extra operate.
 func TestRegressionR4_C69_DeadlineBeforeEntryFulfilledRoot(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c69-deadline
-  namespace: default
-spec:
+	wf := wfv1.MustUnmarshalWorkflow(r4SpecManifest("r4-c69-deadline", `
   entrypoint: work
   templates:
   - name: work
     container:
       image: alpine
       command: [echo, hi]
-`)
+`))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
 	woc := newWorkflowOperationCtx(ctx, wf, controller)
@@ -2877,13 +2539,7 @@ spec:
 // Running for one more operate.
 func TestRegressionR4_C69_WfLevelRunningHookFulfilledThenDeadline(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c69-hook-deadline
-  namespace: default
-spec:
+	wf := wfv1.MustUnmarshalWorkflow(r4SpecManifest("r4-c69-hook-deadline", `
   entrypoint: main
   hooks:
     running:
@@ -2905,7 +2561,7 @@ spec:
     container:
       image: alpine
       command: [echo, running]
-`)
+`))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -2971,13 +2627,7 @@ func r4RunRounds(t *testing.T, manifest string, rounds int) *wfOperationCtx {
 // podSpecPatch fails to apply must report the cause alone, not wrapped as if
 // the workflow itself were a task ("task <wf> errored:").
 func TestRegressionR4_C80_EntryPodSpecPatchMessage(t *testing.T) {
-	woc := r4RunRounds(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c80-entry-psp
-  namespace: default
-spec:
+	woc := r4RunRounds(t, r4SpecManifest("r4-c80-entry-psp", `
   entrypoint: work
   arguments:
     parameters:
@@ -2989,7 +2639,7 @@ spec:
     container:
       image: alpine
       command: [echo, hi]
-`, 2)
+`), 2)
 	dumpNodes(t, "final", woc.wf)
 	assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 	assert.Equal(t, "error in entry template execution: Error applying PodSpecPatch", woc.wf.Status.Message)
@@ -2998,13 +2648,7 @@ spec:
 // TestRegressionR4_C80_WfOnExitPodSpecPatchMessage: same for a workflow-level
 // onExit template.
 func TestRegressionR4_C80_WfOnExitPodSpecPatchMessage(t *testing.T) {
-	woc := r4RunRounds(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c80-onexit-psp
-  namespace: default
-spec:
+	woc := r4RunRounds(t, r4SpecManifest("r4-c80-onexit-psp", `
   entrypoint: ok
   onExit: bad
   templates:
@@ -3017,7 +2661,7 @@ spec:
     container:
       image: alpine
       command: [echo, hi]
-`, 3)
+`), 3)
 	dumpNodes(t, "final", woc.wf)
 	assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 	assert.Equal(t, "error in exit template execution : Error applying PodSpecPatch", woc.wf.Status.Message)
@@ -3027,16 +2671,7 @@ spec:
 // whose pod cannot be built must not gain the "task ... errored:" prefix on
 // the workflow message either.
 func TestRegressionR4_C80_StepsOnExitPodSpecPatchMessage(t *testing.T) {
-	woc := r4RunRounds(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c80-steps-onexit-psp
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	woc := r4RunRounds(t, r4Manifest("r4-c80-steps-onexit-psp", `
     steps:
     - - name: A
         template: ok
@@ -3050,7 +2685,7 @@ spec:
     container:
       image: alpine
       command: [echo, hi]
-`, 4)
+`), 4)
 	dumpNodes(t, "final", woc.wf)
 	assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 	assert.Equal(t, "Error applying PodSpecPatch", woc.wf.Status.Message)
@@ -3061,13 +2696,7 @@ spec:
 // errored:" prefix on the workflow message.
 func TestRegressionR4_C84_PodRetryExprErrorMessage(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c84-pod-retry
-  namespace: default
-spec:
+	wf := wfv1.MustUnmarshalWorkflow(r4SpecManifest("r4-c84-pod-retry", `
   entrypoint: work
   templates:
   - name: work
@@ -3077,7 +2706,7 @@ spec:
     container:
       image: alpine
       command: [echo]
-`)
+`))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -3138,13 +2767,7 @@ func r4RetryExprErrRun(ctx context.Context, t *testing.T, controller *WorkflowCo
 // workflow outcome matches base.
 func TestRegressionR4_C84_SpecRetryStepsAttemptError(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c84-spec-steps
-  namespace: default
-spec:
+	wf := wfv1.MustUnmarshalWorkflow(r4SpecManifest("r4-c84-spec-steps", `
   entrypoint: main
   retryStrategy:
     limit: 2
@@ -3158,7 +2781,7 @@ spec:
     container:
       image: alpine
       command: [echo]
-`)
+`))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -3177,13 +2800,7 @@ spec:
 // workflow outcome matches base.
 func TestRegressionR4_C84_SpecRetryDAGAttemptError(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c84-spec-dag
-  namespace: default
-spec:
+	wf := wfv1.MustUnmarshalWorkflow(r4SpecManifest("r4-c84-spec-dag", `
   entrypoint: main
   retryStrategy:
     limit: 2
@@ -3198,7 +2815,7 @@ spec:
     container:
       image: alpine
       command: [echo]
-`)
+`))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -3217,16 +2834,7 @@ spec:
 // workflow outcome matches base.
 func TestRegressionR4_C84_TmplRetryStepsAttemptError(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c84-tmpl-steps
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-c84-tmpl-steps", `
     retryStrategy:
       limit: 2
       expression: 'asInt(lastRetry.duration) >= 0'
@@ -3237,7 +2845,7 @@ spec:
     container:
       image: alpine
       command: [echo]
-`)
+`))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -3257,16 +2865,7 @@ spec:
 // decision: it already ended Error, matching base.
 func TestRegressionR4_C84_NestedRetryStepsAttemptError(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c84-nested-steps
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-c84-nested-steps", `
     steps:
     - - name: inner
         template: inner
@@ -3281,7 +2880,7 @@ spec:
     container:
       image: alpine
       command: [echo]
-`)
+`))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -3407,16 +3006,7 @@ func TestRegressionR4_C83_StepsInvalidWhenHint(t *testing.T) {
 func TestRegressionR4_C86_SeqNoCountNoEnd(t *testing.T) {
 	for _, rounds := range []int{1, 3} {
 		t.Run(fmt.Sprintf("rounds=%d", rounds), func(t *testing.T) {
-			woc := r4RunRounds(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c86-seq
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+			woc := r4RunRounds(t, r4Manifest("r4-c86-seq", `
     dag:
       tasks:
       - name: fan
@@ -3431,7 +3021,7 @@ spec:
       image: busybox
       command: [echo]
       args: ["{{inputs.parameters.msg}}"]
-`, rounds)
+`), rounds)
 			dumpNodes(t, "final", woc.wf)
 			fan, err := woc.wf.GetNodeByName("r4-c86-seq.fan")
 			require.NoError(t, err)
@@ -3514,16 +3104,7 @@ const r4C5ItemTagTemplates = `
 // arguments with steps/tasks strict, requeues the whole batch and never
 // creates an item.
 func TestRegressionR4_C5_StepsWithParamGitHubActionsExpr(t *testing.T) {
-	woc := r4RunGen(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c5-gha
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	woc := r4RunGen(t, r4Manifest("r4-c5-gha", `
     steps:
     - - name: gen
         template: gen
@@ -3534,7 +3115,7 @@ spec:
           - name: message
             value: "{{item}}"
         withParam: "{{steps.gen.outputs.result}}"
-`+r4C5ItemTagTemplates, wfv1.Outputs{Result: new(`["plain", "ref=${{ steps.checkout.outputs.ref }}"]`)}, 5)
+`+r4C5ItemTagTemplates), wfv1.Outputs{Result: new(`["plain", "ref=${{ steps.checkout.outputs.ref }}"]`)}, 5)
 	ctx := logging.TestContext(t.Context())
 	assert.Equal(t, []string{"sh -c echo plain", "sh -c echo ref=${{ steps.checkout.outputs.ref }}"}, r4CommandsMatching(ctx, t, woc, "consume"))
 	assert.NotEqual(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
@@ -3548,16 +3129,7 @@ spec:
 // (TestRegressionR4_C5_StepsWithParamGitHubActionsExpr). The consume pods are
 // left Pending, so neither consume nor the workflow may have Succeeded.
 func TestRegressionR4_C5_DAGItemTagNotSilentSuccess(t *testing.T) {
-	woc := r4RunGen(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c5-dag-item-tag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	woc := r4RunGen(t, r4Manifest("r4-c5-dag-item-tag", `
     dag:
       tasks:
       - name: gen
@@ -3570,7 +3142,7 @@ spec:
           - name: message
             value: "{{item}}"
         withParam: "{{tasks.gen.outputs.result}}"
-`+r4C5ItemTagTemplates, wfv1.Outputs{Result: new(`["plain", "ref=${{ tasks.x.outputs.result }}"]`)}, 5)
+`+r4C5ItemTagTemplates), wfv1.Outputs{Result: new(`["plain", "ref=${{ tasks.x.outputs.result }}"]`)}, 5)
 	assert.NotEqual(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 	consume, err := woc.wf.GetNodeByName("r4-c5-dag-item-tag.consume")
 	require.NoError(t, err)
@@ -3615,17 +3187,8 @@ func r4C7Drive(t *testing.T, manifest, genOut string, maxRounds int) *wfOperatio
 }
 
 func r4C7Workflow(name, body string) string {
-	return `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: ` + name + `
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-` + body + `
+	return r4Manifest(name, `
+`+body+`
   - name: gen
     outputs:
       parameters:
@@ -3648,7 +3211,7 @@ spec:
       image: busybox
       command: [echo]
       args: ["{{inputs.parameters.msg}}"]
-`
+`)
 }
 
 // TestRegressionR4_C7_WhenGuardedExpansion: a when that reads the same output
@@ -3825,13 +3388,7 @@ func r4C8Run(t *testing.T, manifest, result string) (*wfOperationCtx, []string) 
 // its JSON form, as on base; HEAD substitutes the raw string and fails to
 // unmarshal the expression.
 func TestRegressionR4_C8_StepsExprWhenDoubleQuotes(t *testing.T) {
-	woc, pods := r4C8Run(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c8-expr
-  namespace: default
-spec:
+	woc, pods := r4C8Run(t, r4SpecManifest("r4-c8-expr", `
   entrypoint: coinflip
   templates:
   - name: coinflip
@@ -3854,7 +3411,7 @@ spec:
     container:
       image: alpine:3.23
       command: [sh, -c, "echo hi"]
-`, "heads")
+`), "heads")
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 	assert.Contains(t, pods, "r4-c8-expr[1].heads")
 	tails := woc.wf.Status.Nodes.FindByDisplayName("tails")
@@ -3867,16 +3424,7 @@ spec:
 // JSON escape in the expression, compares unequal and silently skips the
 // task.
 func TestRegressionR4_C8_DAGSimpleTagBackslashResult(t *testing.T) {
-	woc, pods := r4C8Run(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c8-bs
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	woc, pods := r4C8Run(t, r4Manifest("r4-c8-bs", `
     dag:
       tasks:
       - name: gen
@@ -3895,7 +3443,7 @@ spec:
     container:
       image: alpine:3.23
       command: [sh, -c, "echo hi"]
-`, `C:\temp`)
+`), `C:\temp`)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 	assert.Contains(t, pods, "r4-c8-bs.work")
 }
@@ -3924,16 +3472,7 @@ func r4PodInputArtifact(ctx context.Context, t *testing.T, woc *wfOperationCtx, 
 // substituted, as on base, which substituted the whole task; HEAD substitutes
 // only the parameters.
 func TestRegressionR4_C13_RawAndHTTPArtDAG(t *testing.T) {
-	woc := r4RunGen(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c13-raw-dag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	woc := r4RunGen(t, r4Manifest("r4-c13-raw-dag", `
     dag:
       tasks:
       - name: gen
@@ -3964,7 +3503,7 @@ spec:
     container:
       image: alpine
       command: [cat, /tmp/data]
-`, wfv1.Outputs{Result: new("hello")}, 3)
+`), wfv1.Outputs{Result: new("hello")}, 3)
 	ctx := logging.TestContext(t.Context())
 	data := r4PodInputArtifact(ctx, t, woc, "r4-c13-raw-dag.use", "data")
 	require.NotNil(t, data)
@@ -3979,16 +3518,7 @@ spec:
 // TestRegressionR4_C13_S3KeyArtSteps: an S3 key built from a step's output
 // parameter.
 func TestRegressionR4_C13_S3KeyArtSteps(t *testing.T) {
-	woc := r4RunGen(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c13-s3-steps
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	woc := r4RunGen(t, r4Manifest("r4-c13-s3-steps", `
     steps:
     - - name: gen
         template: gen
@@ -4016,7 +3546,7 @@ spec:
     container:
       image: alpine
       command: [cat, /tmp/remote]
-`, wfv1.Outputs{Parameters: []wfv1.Parameter{{Name: "p", Value: wfv1.AnyStringPtr("my-key")}}}, 3)
+`), wfv1.Outputs{Parameters: []wfv1.Parameter{{Name: "p", Value: wfv1.AnyStringPtr("my-key")}}}, 3)
 	ctx := logging.TestContext(t.Context())
 	remote := r4PodInputArtifact(ctx, t, woc, "r4-c13-s3-steps[1].use", "remote")
 	require.NotNil(t, remote)
@@ -4043,16 +3573,7 @@ spec:
 // resolves the raw holder and fails "workflow template
 // {{steps.pick.outputs.parameters.wft}} not found".
 func TestRegressionR4_C44_DynTRefStepsParam(t *testing.T) {
-	woc := r4RunGen(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c44-steps-param
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	woc := r4RunGen(t, r4Manifest("r4-c44-steps-param", `
     steps:
     - - name: pick
         template: gen
@@ -4069,7 +3590,7 @@ spec:
       - name: wft
         valueFrom:
           path: /tmp/wft
-`, wfv1.Outputs{Parameters: []wfv1.Parameter{{Name: "wft", Value: wfv1.AnyStringPtr("r4-c44-wft")}}}, 1,
+`), wfv1.Outputs{Parameters: []wfv1.Parameter{{Name: "wft", Value: wfv1.AnyStringPtr("r4-c44-wft")}}}, 1,
 		wfv1.MustUnmarshalWorkflowTemplate(r4C44WFT))
 	ctx := logging.TestContext(t.Context())
 	assert.Equal(t, "echo from-wft", r4MainCommands(ctx, t, woc)["r4-c44-steps-param[1].run"])
@@ -4100,17 +3621,8 @@ const r4C45Templates = `
 // and returns the command line of every pod but gen's, by node name.
 func r4C45Commands(t *testing.T, name, body string) (*wfOperationCtx, map[string]string) {
 	t.Helper()
-	woc := r4RunGen(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: `+name+`
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-`+body+r4C45Templates, wfv1.Outputs{Result: new("hello")}, 1)
+	woc := r4RunGen(t, r4Manifest(name, `
+`+body+r4C45Templates), wfv1.Outputs{Result: new("hello")}, 1)
 	ctx := logging.TestContext(t.Context())
 	cmds := r4MainCommands(ctx, t, woc)
 	for n := range cmds {
@@ -4236,16 +3748,7 @@ const r4C82Templates = `
 // TestRegressionR4_C82_StepsWhenSkipMessage: a step skipped by its when
 // reports the substituted expression, as on base, not the raw template text.
 func TestRegressionR4_C82_StepsWhenSkipMessage(t *testing.T) {
-	wf := r4C82Run(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c82-steps
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := r4C82Run(t, r4Manifest("r4-c82-steps", `
     steps:
     - - name: flip-coin
         template: gen
@@ -4255,7 +3758,7 @@ spec:
       - name: tails
         template: echo
         when: "{{steps.flip-coin.outputs.result}} == tails"
-`+r4C82Templates)
+`+r4C82Templates))
 	assert.Equal(t, wfv1.WorkflowSucceeded, wf.Status.Phase)
 	h := wf.Status.Nodes.FindByDisplayName("heads")
 	require.NotNil(t, h)
@@ -4268,16 +3771,7 @@ spec:
 
 // TestRegressionR4_C82_DAGWhenSkipMessage: the DAG shape.
 func TestRegressionR4_C82_DAGWhenSkipMessage(t *testing.T) {
-	wf := r4C82Run(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c82-dag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := r4C82Run(t, r4Manifest("r4-c82-dag", `
     dag:
       tasks:
       - name: flip-coin
@@ -4290,7 +3784,7 @@ spec:
         depends: flip-coin
         template: echo
         when: "{{tasks.flip-coin.outputs.result}} == tails"
-`+r4C82Templates)
+`+r4C82Templates))
 	assert.Equal(t, wfv1.WorkflowSucceeded, wf.Status.Phase)
 	n := wf.Status.Nodes.FindByDisplayName("tails")
 	require.NotNil(t, n)
@@ -4331,13 +3825,7 @@ func r4C43RunUntilDone(ctx context.Context, t *testing.T, controller *WorkflowCo
 // workflow Fails.
 func TestRegressionR4_C43_StepsOutputsExprWorkflowOutputs(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c43-expr
-  namespace: default
-spec:
+	wf := wfv1.MustUnmarshalWorkflow(r4SpecManifest("r4-c43-expr", `
   entrypoint: entry
   templates:
   - name: entry
@@ -4377,7 +3865,7 @@ spec:
       image: alpine
       command: [sh, -c]
       args: ["echo {{inputs.parameters.x}}"]
-`)
+`))
 	cancel, controller := newController(ctx, wf)
 	t.Cleanup(cancel)
 	r4ValidateWithTemplates(ctx, t, controller, wf)
@@ -4402,13 +3890,7 @@ spec:
 // workflow-outputs scope seed as the expression form.
 func TestRegressionR4_C43_StepsOutputsArtFromWorkflowOutputs(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c43-art
-  namespace: default
-spec:
+	wf := wfv1.MustUnmarshalWorkflow(r4SpecManifest("r4-c43-art", `
   entrypoint: entry
   templates:
   - name: entry
@@ -4447,7 +3929,7 @@ spec:
       image: alpine
       command: [sh, -c]
       args: ["cat /tmp/a"]
-`)
+`))
 	cancel, controller := newController(ctx, wf)
 	t.Cleanup(cancel)
 	r4ValidateWithTemplates(ctx, t, controller, wf)
@@ -4465,16 +3947,7 @@ spec:
 	assert.Equal(t, "key-A", c.Inputs.Artifacts[0].S3.Key)
 }
 
-const r4C30EmptyGroup = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c30-empty
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C30EmptyGroup = r4Manifest("r4-c30-empty", `
     steps:
     - - name: first
         template: ok
@@ -4485,7 +3958,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
 // TestRegressionR4_C30_EmptyStepGroupKeepsOrder: an empty group (`- []`, the
 // shape of test/e2e/smoke/empty-template-steps.yaml) must not reset the
@@ -4580,16 +4053,7 @@ func r4UnfulfilledTyped(wf *wfv1.Workflow) []string {
 	return out
 }
 
-const r4C52FailFastGroups = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c52-ff
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C52FailFastGroups = r4Manifest("r4-c52-ff", `
     failFast: true
     steps:
     - - name: a
@@ -4602,7 +4066,7 @@ spec:
     container:
       image: alpine
       command: [sh, -c, "exit 0"]
-`
+`)
 
 // TestRegressionR4_C52_TwoGroupsRetryCompletes: a failFast Steps template
 // whose first step fails ends with every node fulfilled, and `argo retry`
@@ -4642,13 +4106,7 @@ func TestRegressionR4_C52_TwoGroupsRetryCompletes(t *testing.T) {
 // workflow message.
 func TestRegressionR4_C75_StepsDeadlineMessage(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c75-deadline
-  namespace: default
-spec:
+	wf := wfv1.MustUnmarshalWorkflow(r4SpecManifest("r4-c75-deadline", `
   entrypoint: main
   activeDeadlineSeconds: 30
   onExit: echo
@@ -4664,7 +4122,7 @@ spec:
         template: echo
   - name: echo
     container: {image: alpine, command: [echo]}
-`)
+`))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
 	woc := newWorkflowOperationCtx(ctx, wf, controller)
@@ -4708,16 +4166,7 @@ spec:
 // (and its UI duration) included group [0]'s run.
 func TestRegressionR4_C85_StepGroupStartedAt(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c85-sg
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-c85-sg", `
     steps:
     - - name: A
         template: work
@@ -4727,7 +4176,7 @@ spec:
     container:
       image: alpine
       command: [echo, hi]
-`)
+`))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
 	woc := r4Operate(t, ctx, controller, wf)
@@ -4756,16 +4205,7 @@ spec:
 // once back-dated.
 func TestRegressionR4_C85_ExpandedStartedAtNoSleep(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c85-items
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-c85-items", `
     steps:
     - - name: first
         template: echo
@@ -4795,7 +4235,7 @@ spec:
       image: alpine
       command: [echo]
       args: ["{{inputs.parameters.p}}", "{{inputs.parameters.q}}"]
-`)
+`))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -4859,13 +4299,7 @@ func TestRegressionR4_C85_EmptyGroupClosedBeforeNext(t *testing.T) {
 
 // r4C3SkippedHandler is a DAG with a failing task A and a when-false notify handler
 // that runs on A.Failed: the notify-on-failure pattern (C3).
-const r4C3SkippedHandler = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c3-notify
-  namespace: default
-spec:
+var r4C3SkippedHandler = r4SpecManifest("r4-c3-notify", `
   entrypoint: main
   arguments:
     parameters:
@@ -4885,7 +4319,7 @@ spec:
     container: {image: alpine, command: [sh, -c, "exit 0"]}
   - name: bad
     container: {image: alpine, command: [sh, -c, "exit 1"]}
-`
+`)
 
 // TestRegressionR4_C3_SkippedOnFailureHandler: a leaf that did not run takes
 // the phase of the branch above it, as main's assessDAGPhase did: the Skipped
@@ -4918,16 +4352,7 @@ func TestRegressionR4_C3_SkippedOnFailureHandler(t *testing.T) {
 // Succeeded and the workflow Succeeded.
 func TestRegressionR4_C3_DaemonLeafAfterContinueOn(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c3-daemon
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-c3-daemon", `
     dag:
       tasks:
       - name: A
@@ -4942,7 +4367,7 @@ spec:
     container: {image: alpine, command: [sleep, "1000"]}
   - name: bad
     container: {image: alpine, command: [sh, -c, "exit 1"]}
-`)
+`))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -4964,16 +4389,7 @@ spec:
 func TestRegressionR4_C10_LeafAfterDependencyPodLost(t *testing.T) {
 	t.Setenv("RECENTLY_STARTED_POD_DURATION", "0")
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c10-chain
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-c10-chain", `
     dag:
       tasks:
       - name: gen
@@ -4983,7 +4399,7 @@ spec:
         depends: gen
   - name: ok
     container: {image: alpine, command: [sh, -c, "exit 0"]}
-`)
+`))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -5027,16 +4443,7 @@ spec:
 // read B as Pending and hung Running.
 func TestRegressionR4_C71_ContinueOnMissingOutputWithFailedSibling(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c71
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-c71", `
     dag:
       tasks:
       - name: A
@@ -5066,7 +4473,7 @@ spec:
     container: {image: alpine, command: [echo, "{{inputs.parameters.p}}"]}
   - name: bad
     container: {image: alpine, command: [sh, -c, "exit 1"]}
-`)
+`))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -5093,18 +4500,9 @@ func r4C72Run(t *testing.T, failFast string) (*wfOperationCtx, *wfv1.NodeStatus)
 	if failFast != "" {
 		ff = "\n      failFast: " + failFast
 	}
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c72
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-c72", `
     dag:
-      target: "C A"` + ff + `
+      target: "C A"`+ff+`
       tasks:
       - name: A
         template: ok
@@ -5112,7 +4510,7 @@ spec:
         template: ok
   - name: ok
     container: {image: alpine, command: [sh, -c, "exit 0"]}
-`)
+`))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	t.Cleanup(cancel)
@@ -5225,16 +4623,7 @@ func r4NodePhase(woc *wfOperationCtx, name string) wfv1.NodePhase {
 // Error and the workflow ended Failed although the re-run Succeeded.
 func TestRegressionR4_C9_SingleStepForceDeletedRerunSucceeds(t *testing.T) {
 	t.Setenv("RECENTLY_STARTED_POD_DURATION", "0")
-	ctx, r := r4Start(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c9-single
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, r := r4Start(t, r4Manifest("r4-c9-single", `
     steps:
     - - name: a
         template: work
@@ -5242,7 +4631,7 @@ spec:
         template: work
   - name: work
     container: {image: alpine, command: [sh, -c, "exit 0"]}
-`)
+`))
 	const a, b, sg0 = "r4-c9-single[0].a", "r4-c9-single[1].b", "r4-c9-single[0]"
 	r4SetPodsPhase(t, ctx, r.woc, apiv1.PodRunning, r4PodForNode(a), r4IncompleteTaskResult(ctx, t))
 	r.op(ctx)
@@ -5272,16 +4661,7 @@ spec:
 // and the workflow Succeeded although a Failed.
 func TestRegressionR4_C9_ForceDeletedPodContinueOnErrorRerunFails(t *testing.T) {
 	t.Setenv("RECENTLY_STARTED_POD_DURATION", "0")
-	ctx, r := r4Start(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c9-coe
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, r := r4Start(t, r4Manifest("r4-c9-coe", `
     steps:
     - - name: a
         template: work
@@ -5291,7 +4671,7 @@ spec:
         template: work
   - name: work
     container: {image: alpine, command: [sh, -c, "exit 0"]}
-`)
+`))
 	const a, sg0 = "r4-c9-coe[0].a", "r4-c9-coe[0]"
 	r4SetPodsPhase(t, ctx, r.woc, apiv1.PodRunning, r4PodForNode(a), r4IncompleteTaskResult(ctx, t))
 	r.op(ctx)
@@ -5311,16 +4691,7 @@ spec:
 	assert.Equal(t, wfv1.WorkflowFailed, r.woc.wf.Status.Phase)
 }
 
-const r4C23DaemonSteps = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c23
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C23DaemonSteps = r4Manifest("r4-c23", `
     steps:
     - - name: server
         template: daemon
@@ -5338,7 +4709,7 @@ spec:
       parameters:
       - name: ip
     container: {image: alpine, command: [sh, -c, "echo {{inputs.parameters.ip}}"]}
-`
+`)
 
 // r4C23Drive brings server up as a ready daemon at 10.0.0.7 and ends client
 // with clientPhase, until the workflow completes. It checks what C23 broke:
@@ -5392,16 +4763,7 @@ func TestRegressionR4_C23_DaemonStepsClientFailedArgoRetry(t *testing.T) {
 // a finished group again: report ran and the workflow failed only afterwards,
 // or not at all.
 func TestRegressionR4_C50_StepsDaemonDiesTrajectory(t *testing.T) {
-	ctx, r := r4Start(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c50
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, r := r4Start(t, r4Manifest("r4-c50", `
     steps:
     - - name: db
         template: daemon
@@ -5414,7 +4776,7 @@ spec:
     container: {image: alpine, command: [sleep, infinity]}
   - name: work
     container: {image: alpine, command: [echo]}
-`)
+`))
 	const db, test, report = "r4-c50[0].db", "r4-c50[1].test", "r4-c50[2].report"
 	reportStarted := false
 	stage := func(phase apiv1.PodPhase, name string, rounds int, with ...with) {
@@ -5441,16 +4803,7 @@ spec:
 // up, B starts, A's pods crash while B runs, then B succeeds.
 func r4C89Crash(t *testing.T, name, a string) *wfOperationCtx {
 	t.Helper()
-	ctx, r := r4Start(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: `+name+`
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, r := r4Start(t, r4Manifest(name, `
     steps:
     - - name: A
         template: daemon`+a+`
@@ -5461,7 +4814,7 @@ spec:
   - name: daemon
     daemon: true
     container: {image: alpine, command: [sleep, "1000"]}
-`)
+`))
 	aPods, b := r4PodForNodePrefix(name+"[0].A"), name+"[1].B"
 	r.op(ctx)
 	r4SetPodsPhase(t, ctx, r.woc, apiv1.PodRunning, aPods, r4WithReady)
@@ -5502,16 +4855,7 @@ func TestRegressionR4_C89_StepsPlainDaemonCrashControl(t *testing.T) {
 // the handler runs, and does not finish before it. HEAD recorded the group
 // Succeeded as soon as A's pod did.
 func TestRegressionR4_C74_StepGroupWaitsForOnExit(t *testing.T) {
-	ctx, r := r4Start(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c74
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, r := r4Start(t, r4Manifest("r4-c74", `
     steps:
     - - name: A
         template: work
@@ -5522,7 +4866,7 @@ spec:
     container: {image: alpine, command: [echo, hi]}
   - name: exit-handler
     container: {image: alpine, command: [echo, bye]}
-`)
+`))
 	const a, exit, sg0, b = "r4-c74[0].A", "r4-c74[0].A.onExit", "r4-c74[0]", "r4-c74[1].B"
 	r4SetPodsPhase(t, ctx, r.woc, apiv1.PodSucceeded, r4PodForNode(a))
 	r.op(ctx)
@@ -5567,13 +4911,7 @@ func r4RunDecided(t *testing.T, manifest string, rounds int, decide func(*wfv1.N
 	return r.woc, r4PodNodeNames(ctx, t, r.woc)
 }
 
-const r4C74SpecRetryHooked = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c74-sr
-  namespace: default
-spec:
+var r4C74SpecRetryHooked = r4SpecManifest("r4-c74-sr", `
   entrypoint: main
   retryStrategy:
     limit: 1
@@ -5591,7 +4929,7 @@ spec:
     container: {image: alpine, command: [echo]}
   - name: hook
     container: {image: alpine, command: [echo]}
-`
+`)
 
 // TestRegressionR4_C74_HooksExitAllSucceed: under spec.retryStrategy a's exit
 // hook runs once. HEAD recorded [0] before the hook finished and linked [1]
@@ -5633,16 +4971,7 @@ func TestRegressionR4_C74_SpecRetryStepsHookedFail(t *testing.T) {
 // StepGroup leaf), so it is left Running forever inside a Failed workflow.
 func TestRegressionR4_C53_StepsFailFastItems(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c53-items
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-c53-items", `
     parallelism: 2
     failFast: true
     steps:
@@ -5651,7 +4980,7 @@ spec:
         withItems: [p1, p2, p3, p4, p5]
   - name: work
     container: {image: alpine, command: [echo]}
-`)
+`))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
 
@@ -5682,16 +5011,7 @@ spec:
 }
 
 // r4C81LoopWf is a single expanded step (withItems: [a, b]).
-const r4C81LoopWf = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c81-loop
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C81LoopWf = r4Manifest("r4-c81-loop", `
     steps:
     - - name: print
         template: echo
@@ -5705,7 +5025,7 @@ spec:
       parameters:
       - name: msg
     container: {image: alpine, command: [echo, "{{inputs.parameters.msg}}"]}
-`
+`)
 
 // TestRegressionR4_C81_ExpandedStepFailureMessageNamesFailedItem: when a
 // withItems step fails, the StepGroup, Steps and workflow message must name
@@ -5753,16 +5073,7 @@ func TestRegressionR4_C81_ExpandedStepFailureMessageNamesFailedItem(t *testing.T
 // Retry node, as base did, not the TaskGroup.
 func TestRegressionR4_C81_ExpandedRetriedStepFailureMessage(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c81-loop-retry
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-c81-loop-retry", `
     steps:
     - - name: print
         template: echo
@@ -5778,7 +5089,7 @@ spec:
       parameters:
       - name: msg
     container: {image: alpine, command: [echo, "{{inputs.parameters.msg}}"]}
-`)
+`))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
 
@@ -5816,16 +5127,7 @@ spec:
 // need not pass at base, only fail on the branch before the fix.
 func TestRegressionR4_C81_DAGExpandedTaskFailureMessageNamesFailedItem(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c81-dag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-c81-dag", `
     dag:
       tasks:
       - name: print
@@ -5840,7 +5142,7 @@ spec:
       parameters:
       - name: msg
     container: {image: alpine, command: [echo, "{{inputs.parameters.msg}}"]}
-`)
+`))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
 
@@ -5872,16 +5174,7 @@ spec:
 
 // r4C12Fanout is a workflow with a withItems step A in group [0] and a
 // plain step B in group [1], started by a pre-Engine controller.
-const r4C12Fanout = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c12-fanout
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C12Fanout = r4Manifest("r4-c12-fanout", `
     steps:
     - - name: A
         template: c
@@ -5890,7 +5183,7 @@ spec:
         template: c
   - name: c
     container: {image: busybox, command: [echo]}
-`
+`)
 
 // r4C12CreatePod creates the pod an older controller made for the legacy
 // item node nodeName (template tmplName), in phase, as it would be found by
@@ -6019,16 +5312,7 @@ func TestRegressionR4_C12_LegacyAggregateMidFanout(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx)
 	defer cancel()
-	wf := r4LegacyStepsStatus(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c12-agg
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := r4LegacyStepsStatus(r4Manifest("r4-c12-agg", `
     steps:
     - - name: A
         template: gen
@@ -6050,7 +5334,7 @@ spec:
       parameters:
       - name: res
     container: {image: busybox, command: [echo, "{{inputs.parameters.res}}"]}
-`, 0, "A", "gen", []r4LegacyStepItem{{Name: "0:x", Phase: wfv1.NodeSucceeded}, {Name: "1:z", Phase: wfv1.NodeRunning}})
+`), 0, "A", "gen", []r4LegacyStepItem{{Name: "0:x", Phase: wfv1.NodeSucceeded}, {Name: "1:z", Phase: wfv1.NodeRunning}})
 	a0 := wf.NodeID(wf.Name + "[0].A(0:x)")
 	done := wf.Status.Nodes[a0]
 	done.Outputs = &wfv1.Outputs{Parameters: []wfv1.Parameter{{Name: "out", Value: wfv1.AnyStringPtr("v-x")}}}
@@ -6079,13 +5363,7 @@ spec:
 // StepGroup, created Omitted under the failed step, gave it a child, so it
 // was never treated as the actually-failed node and retry reset nothing.
 
-const r4C35WhenErr = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c35-whenerr
-  namespace: default
-spec:
+var r4C35WhenErr = r4SpecManifest("r4-c35-whenerr", `
   entrypoint: main
   arguments:
     parameters:
@@ -6100,15 +5378,9 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
-const r4C35WithParamErr = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c35-paramerr
-  namespace: default
-spec:
+var r4C35WithParamErr = r4SpecManifest("r4-c35-paramerr", `
   entrypoint: main
   arguments:
     parameters:
@@ -6123,18 +5395,9 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
-const r4C35Suspend = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c35-approval
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C35Suspend = r4Manifest("r4-c35-approval", `
     steps:
     - - {name: a, template: run}
     - - {name: approve, template: wait}
@@ -6145,7 +5408,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
 func r4C35Run(t *testing.T, yaml string, param string, wantPods int) {
 	t.Helper()
@@ -6316,16 +5579,7 @@ func TestRegressionR4_D3_CtrSetAllDoneDeletedThenRetry(t *testing.T) {
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 }
 
-const r4C28DAG = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c28-dag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C28DAG = r4Manifest("r4-c28-dag", `
     dag:
       tasks:
       - name: A
@@ -6334,7 +5588,7 @@ spec:
     container:
       image: alpine
       command: [sh, -c, "exit 1"]
-`
+`)
 
 // TestRegressionR4_C28_PodDeletedWhileFailedUnsynced: a's pod fails before
 // its WorkflowTaskResult is complete, so A is Failed but unsynced (not
@@ -6375,16 +5629,7 @@ func TestRegressionR4_C28_PodDeletedWhileFailedUnsynced(t *testing.T) {
 	assert.True(t, woc.wf.Status.Phase.Completed(), "workflow must complete, got %s", woc.wf.Status.Phase)
 }
 
-const r4C58CsAutoRestart = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c58-cs-restart
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C58CsAutoRestart = r4Manifest("r4-c58-cs-restart", `
     steps:
     - - name: cs
         template: cs
@@ -6398,7 +5643,7 @@ spec:
         image: argoproj/argosay:v2
         command: [echo]
         dependencies: [a]
-`
+`)
 
 // TestRegressionR4_C58_CsAutoRestartOriginal: with failedPodRestart enabled,
 // a containerSet pod evicted before its containers start is recreated (the
@@ -6509,16 +5754,7 @@ const r4C55HookMissingCM = `
 // The exit hook's argument comes from a missing ConfigMap, so the hook
 // node errors on creation, with no pod.
 func TestRegressionR4_C55_RetryAfterExitHookNodeErrorDag(t *testing.T) {
-	r4C55HookLinked(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: g2dag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	r4C55HookLinked(t, r4Manifest("g2dag", `
     dag:
       tasks:
       - name: a
@@ -6533,20 +5769,11 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`+r4C55HookMissingCM, "g2dag.b", "g2dag.b.onExit", true)
+`+r4C55HookMissingCM), "g2dag.b", "g2dag.b.onExit", true)
 }
 
 func TestRegressionR4_C55_RetryAfterExitHookArgError(t *testing.T) {
-	r4C55HookLinked(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: g3steps
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	r4C55HookLinked(t, r4Manifest("g3steps", `
     steps:
     - - name: a
         template: run
@@ -6559,21 +5786,12 @@ spec:
     container:
       image: busybox
       command: [echo]
-`+r4C55HookMissingCM, "g3steps[0].a", "g3steps[0].a.onExit", false)
+`+r4C55HookMissingCM), "g3steps[0].a", "g3steps[0].a.onExit", false)
 }
 
 // Decided behaviour (always-link rule): fails at base.
 func TestRegressionR4_C55_LifecycleHookArgErrorLinked(t *testing.T) {
-	r4C55HookLinked(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: g4dag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	r4C55HookLinked(t, r4Manifest("g4dag", `
     dag:
       tasks:
       - name: a
@@ -6586,18 +5804,12 @@ spec:
     container:
       image: busybox
       command: [echo]
-`+r4C55HookMissingCM, "g4dag.a", "g4dag.a.hooks.running", true)
+`+r4C55HookMissingCM), "g4dag.a", "g4dag.a.hooks.running", true)
 }
 
 // Decided behaviour (always-link rule): fails at base.
 func TestRegressionR4_C55_WorkflowHookArgErrorLinked(t *testing.T) {
-	r4C55HookLinked(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: g5wf
-  namespace: default
-spec:
+	r4C55HookLinked(t, r4SpecManifest("g5wf", `
   entrypoint: run
   hooks:
     running:
@@ -6608,7 +5820,7 @@ spec:
     container:
       image: busybox
       command: [echo]
-`+r4C55HookMissingCM, "g5wf", "g5wf.hooks.running", true)
+`+r4C55HookMissingCM), "g5wf", "g5wf.hooks.running", true)
 }
 
 // C29: `argo terminate` while a task's Steps exit hook runs. Base did not
@@ -6620,16 +5832,7 @@ spec:
 // forever; it now re-enters an existing exit-hook node under Terminate too,
 // so its Steps node is assessed and finishes.
 
-const r4C29DAGWithStepsHook = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: dag-steps-hook
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C29DAGWithStepsHook = r4Manifest("dag-steps-hook", `
     dag:
       tasks:
       - name: build
@@ -6648,7 +5851,7 @@ spec:
         template: work
   - name: work
     container: {image: alpine, command: [echo]}
-`
+`)
 
 // r4C29KillActivePods fails every pod that has not finished, as the pod
 // controller's container termination would.
@@ -6851,15 +6054,9 @@ func TestRegressionR4_C65_HookTemplateMetrics(t *testing.T) {
 			if c.name == "wf-onexit" {
 				onExit = "\n  onExit: hook"
 			}
-			wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c65-` + c.name + `
-  namespace: default
-spec:
-  entrypoint: main` + onExit + `
-  templates:` + c.body + work + r4C65HookTemplate(c.metric))
+			wf := wfv1.MustUnmarshalWorkflow(r4SpecManifest("r4-c65-"+c.name, `
+  entrypoint: main`+onExit+`
+  templates:`+c.body+work+r4C65HookTemplate(c.metric)))
 			require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 			cancel, controller := newController(ctx, wf)
 			defer cancel()
@@ -6963,13 +6160,7 @@ func r4ReportTaskSet(ctx context.Context, t *testing.T, woc *wfOperationCtx, res
 // Two step exit hooks, each an HTTP call holding the same mutex: the first
 // must release it when it completes, so the second can take it.
 func TestRegressionR4_C65_HTTPExitHookMutexReleased(t *testing.T) {
-	woc := r4C65RunHTTP(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: http-mutex-hooks
-  namespace: default
-spec:
+	woc := r4C65RunHTTP(t, r4SpecManifest("http-mutex-hooks", `
   entrypoint: main
   templates:
     - name: main
@@ -6994,7 +6185,7 @@ spec:
           - name: r4-c65-notify
       http:
         url: http://example.com/notify
-`, 10)
+`), 10)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase, "unfulfilled: %v", r4Unfulfilled(woc))
 	hooks := 0
 	for _, n := range woc.wf.Status.Nodes {
@@ -7010,16 +6201,7 @@ spec:
 // must still be released so the next step can run.
 func TestRegressionR4_C65_ExitHookSuspendMutexReleasedSteps(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: susp-mutex-steps
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("susp-mutex-steps", `
     steps:
     - - name: A
         template: work
@@ -7034,7 +6216,7 @@ spec:
     container: {image: alpine, command: [echo]}
   - name: work
     container: {image: alpine, command: [echo]}
-`)
+`))
 	for i := range wf.Spec.Templates {
 		if name := wf.Spec.Templates[i].Name; name == "approve" || name == "locked" {
 			wf.Spec.Templates[i].Synchronization = r4NamespacedMutex("r4-c65-m1")
@@ -7084,13 +6266,7 @@ spec:
 // 1); it must release it when it finishes, or the next task waits forever.
 func TestRegressionR4_C65_TDSyncHookDAG(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: tdsync-hook-dag
-  namespace: default
-spec:
+	wf := wfv1.MustUnmarshalWorkflow(r4SpecManifest("tdsync-hook-dag", `
   entrypoint: main
   onExit: cleanup
   templateDefaults:
@@ -7120,7 +6296,7 @@ spec:
     container: {image: alpine, command: [echo]}
   - name: cleanup
     container: {image: alpine, command: [echo]}
-`)
+`))
 	cancel, controller := newController(ctx)
 	defer cancel()
 	var err error
@@ -7147,16 +6323,7 @@ spec:
 // does; otherwise the hook stays Pending and the workflow Running.
 func TestRegressionR4_C51_StopCtrTaskHTTPExitHook(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: stop-hook
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("stop-hook", `
     dag:
       tasks:
       - name: A
@@ -7174,7 +6341,7 @@ spec:
   - name: http
     http:
       url: http://example.com
-`)
+`))
 	cancel, controller := newController(ctx, wf, defaultServiceAccount)
 	defer cancel()
 	// setPods gives every workflow pod phase and keeps the agent pod Running.
@@ -7270,16 +6437,7 @@ func r4FailStepA(n *wfv1.NodeStatus) apiv1.PodPhase {
 // C15: an expanded step's exit hook is its item's, with {{item}}
 // substituted, as executeStepGroup drove it.
 func TestRegressionR4_C15_ExpandedStepExitHookItemArg(t *testing.T) {
-	_, woc := r4HookRun(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: items-exit
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	_, woc := r4HookRun(t, r4Manifest("items-exit", `
     steps:
     - - name: a
         template: echo
@@ -7296,7 +6454,7 @@ spec:
   - name: hook
     inputs: {parameters: [{name: v}]}
     container: {image: alpine, command: [echo, "{{inputs.parameters.v}}"]}
-`, allSucceed, 8)
+`), allSucceed, 8)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 	assert.Equal(t, "i1", r4HookInput(woc, "items-exit[0].a(0:i1).onExit"))
 	assert.Equal(t, "i2", r4HookInput(woc, "items-exit[0].a(1:i2).onExit"))
@@ -7305,16 +6463,7 @@ spec:
 // C15: an exit-hook expression that selects an item runs the hook for
 // that item only.
 func TestRegressionR4_C15_ExpandedStepExitHookItemExpression(t *testing.T) {
-	_, woc := r4HookRun(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: items-expr
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	_, woc := r4HookRun(t, r4Manifest("items-expr", `
     steps:
     - - name: a
         template: echo
@@ -7325,7 +6474,7 @@ spec:
             template: echo
   - name: echo
     container: {image: alpine, command: [echo]}
-`, allSucceed, 8)
+`), allSucceed, 8)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 	assert.Equal(t, []string{"items-expr[0].a(0:i1).onExit"}, r4HookNodes(woc))
 }
@@ -7333,16 +6482,7 @@ spec:
 // C48: an expanded step's lifecycle hook runs once per item, on each
 // item node, as executeStepGroup ran it.
 func TestRegressionR4_C48_StepsExpandedRunningHookPerItem(t *testing.T) {
-	ctx, woc := r4HookRun(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: v1x5a
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, woc := r4HookRun(t, r4Manifest("v1x5a", `
     steps:
     - - name: a
         template: echo
@@ -7355,7 +6495,7 @@ spec:
     container: {image: alpine, command: [echo]}
   - name: hook
     container: {image: alpine, command: [echo, hook]}
-`, allSucceed, 12)
+`), allSucceed, 12)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 	hooks := []string{"v1x5a[0].a(0:i1).hooks.running", "v1x5a[0].a(1:i2).hooks.running", "v1x5a[0].a(2:i3).hooks.running"}
 	assert.Equal(t, hooks, r4HookNodes(woc))
@@ -7387,16 +6527,7 @@ const r4C46Templates = `
 // C46: a step's lifecycle hook sees the status of an earlier step in
 // its own group, as executeStepGroup's group scope gave it.
 func TestRegressionR4_C46_LifecycleExprSibling(t *testing.T) {
-	ctx, woc := r4HookRun(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: lhs
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, woc := r4HookRun(t, r4Manifest("lhs", `
     steps:
     - - name: A
         template: ok
@@ -7406,7 +6537,7 @@ spec:
           afterA:
             expression: steps.A.status == "Succeeded"
             template: notify
-`+r4C46Templates, allSucceed, 8)
+`+r4C46Templates), allSucceed, 8)
 	assert.Contains(t, r4PodNodeNames(ctx, t, woc), "lhs[0].B.hooks.afterA")
 	assert.Equal(t, wfv1.NodeSucceeded, r4NodePhase(woc, "lhs[0].B"))
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
@@ -7415,16 +6546,7 @@ spec:
 // C46: a step's exit hook argument can name an earlier step in its
 // own group.
 func TestRegressionR4_C46_ExitArgSibling(t *testing.T) {
-	_, woc := r4HookRun(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: eas
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	_, woc := r4HookRun(t, r4Manifest("eas", `
     steps:
     - - name: A
         template: ok
@@ -7437,7 +6559,7 @@ spec:
               parameters:
               - name: msg
                 value: "{{steps.A.status}}"
-`+r4C46Templates, allSucceed, 8)
+`+r4C46Templates), allSucceed, 8)
 	assert.Equal(t, "Succeeded", r4HookInput(woc, "eas[0].B.onExit"))
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 }
@@ -7567,16 +6689,7 @@ spec:
 // the reconcile that created the item hooks.
 func TestRegressionR4_Lead11_GroupWaitsForItemExitHooks(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: lead11
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("lead11", `
     dag:
       tasks:
       - name: a
@@ -7592,7 +6705,7 @@ spec:
     container: {image: alpine, command: [echo]}
   - name: notify
     container: {image: alpine, command: [echo, hook]}
-`)
+`))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -7618,16 +6731,7 @@ spec:
 // group, its dependant and the workflow wait for it.
 func TestRegressionR4_Lead11_UpgradedGroupHookReentered(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: upgroup
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("upgroup", `
     dag:
       tasks:
       - name: a
@@ -7644,7 +6748,7 @@ spec:
     container: {image: alpine, command: [echo]}
   - name: wait
     suspend: {duration: "1s"}
-`)
+`))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -7688,16 +6792,7 @@ spec:
 // the literal {{item}}): an expanded DAG task's exit hook is each item's own,
 // with {{item}} substituted, as for Steps.
 func TestRegressionR4_P18_ExpandedDAGTaskExitHookItemArg(t *testing.T) {
-	_, woc := r4HookRun(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: dag-items-exit
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	_, woc := r4HookRun(t, r4Manifest("dag-items-exit", `
     dag:
       tasks:
       - name: a
@@ -7715,7 +6810,7 @@ spec:
   - name: hook
     inputs: {parameters: [{name: v}]}
     container: {image: alpine, command: [echo, "{{inputs.parameters.v}}"]}
-`, allSucceed, 8)
+`), allSucceed, 8)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 	assert.Equal(t, "i1", r4HookInput(woc, "dag-items-exit.a(0:i1).onExit"))
 	assert.Equal(t, "i2", r4HookInput(woc, "dag-items-exit.a(1:i2).onExit"))
@@ -7747,16 +6842,7 @@ func r4C33Run(t *testing.T, manifest string, rounds int) (context.Context, *r4Ru
 	return ctx, r
 }
 
-const r4C33Steps = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: c33-steps
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C33Steps = r4Manifest("c33-steps", `
     steps:
     - - name: a
         template: run
@@ -7769,7 +6855,7 @@ spec:
     container: {image: busybox, command: [echo, hi]}
   - name: cleanup
     container: {image: busybox, command: [echo, cleanup]}
-`
+`)
 
 // C33: a step's exit hook pod is denied after the step Succeeded. As at
 // base, the Steps template and the workflow end Error, and the next
@@ -7791,16 +6877,7 @@ func TestRegressionR4_C33_StepsHookExprErrorNextGroup(t *testing.T) {
 	assert.Equal(t, []string{"c33-steps[0].a"}, pods)
 }
 
-const r4C33DAG = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: c33-dag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C33DAG = r4Manifest("c33-dag", `
     dag:
       tasks:
       - name: a
@@ -7813,7 +6890,7 @@ spec:
     container: {image: busybox, command: [echo, hi]}
   - name: cleanup
     container: {image: busybox, command: [echo, cleanup]}
-`
+`)
 
 // C33, decided deviation (base DAG ignored the errored hook, ran b and
 // Succeeded; fails at base by design): a DAG task's exit hook pod is denied
@@ -7881,16 +6958,7 @@ func TestRegressionR4_C33_DAGHookErrorWithContinueOn(t *testing.T) {
 // whose task's exit hook errors ends Error, gets no outputs and is not
 // written to its memoization cache.
 func TestRegressionR4_C33_HookErroredBoundaryNotMemoized(t *testing.T) {
-	woc, _ := r4RunDecided(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: c33-memo
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	woc, _ := r4RunDecided(t, r4Manifest("c33-memo", `
     dag:
       tasks:
       - {name: inner, template: inner}
@@ -7913,7 +6981,7 @@ spec:
             template: run
   - name: run
     container: {image: busybox, command: [echo, hi]}
-`, 6, allSucceed)
+`), 6, allSucceed)
 	assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase, woc.wf.Status.Message)
 	inner, err := woc.wf.GetNodeByName("c33-memo.inner")
 	require.NoError(t, err)
@@ -7960,22 +7028,13 @@ func r4C41Run(t *testing.T, kind, hookKind string) *wfv1.Workflow {
 	} else {
 		body += "          exit:\n            template: hook\n"
 	}
-	ctx, r := r4Start(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: c41-`+kind+`-`+hookKind+`
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, r := r4Start(t, r4Manifest("c41-"+kind+`-`+hookKind, `
 `+body+`  - name: c
     container: {image: busybox, command: [echo]}
   - name: hook
     pendingTimeout: 1s
     container: {image: busybox, command: [echo]}
-`)
+`))
 	makePodsPhase(ctx, r.woc, mainPhase)
 	r.op(ctx)
 	r4SetPodsPhase(t, ctx, r.woc, apiv1.PodPending, r4PodForNodePrefix(r.woc.wf.Name+"[0].a"+hookSuffix))
@@ -8070,16 +7129,7 @@ func TestRegressionR4_C33_DAGHookErrorRetried(t *testing.T) {
 // denied while a runs. The hook error ends the DAG Error, and b, made ready
 // in that same reconcile by a's Error under continueOn, gets no node.
 func TestRegressionR4_C33_DAGLifecycleHookErrorStopsDispatchInSamePass(t *testing.T) {
-	ctx, r := r4Start(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: c33-lc
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, r := r4Start(t, r4Manifest("c33-lc", `
     dag:
       tasks:
       - name: a
@@ -8092,7 +7142,7 @@ spec:
       - {name: b, template: run, dependencies: [a]}
   - name: run
     container: {image: busybox, command: [echo, hi]}
-`)
+`))
 	r4RejectPodCreate(r.controller, func(pod *apiv1.Pod) bool {
 		return strings.Contains(pod.Annotations[common.AnnotationKeyNodeName], ".hooks.running")
 	}, apierr.NewForbidden(schema.GroupResource{Resource: "pods"}, "hook", fmt.Errorf("admission webhook denied the request")))
@@ -8108,13 +7158,7 @@ spec:
 	assert.Equal(t, []string{"c33-lc.a"}, r4PodNodeNames(ctx, t, r.woc))
 }
 
-const r4C92WorkflowHookExprErr = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: c92-wfhook
-  namespace: default
-spec:
+var r4C92WorkflowHookExprErr = r4SpecManifest("c92-wfhook", `
   entrypoint: main
   arguments:
     parameters:
@@ -8129,7 +7173,7 @@ spec:
     container: {image: busybox, command: [echo, hi]}
   - name: notify
     container: {image: busybox, command: [echo, notify]}
-`
+`)
 
 // TestRegressionR4_C92_WorkflowHookExprErrorOnHookNode is a
 // decided deviation: it encodes the chosen fix, not main's behaviour, so it
@@ -8176,13 +7220,7 @@ func r4C2Workflow(kind, defaults, retry string) string {
 	if kind == "steps" {
 		body = "steps:\n    - - name: A"
 	}
-	return fmt.Sprintf(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: c2-%s
-  namespace: default
-spec:
+	return fmt.Sprintf(r4SpecManifest("c2-%s", `
   entrypoint: main
 %s  templates:
   - name: main
@@ -8199,7 +7237,7 @@ spec:
 %s    container:
       image: alpine
       command: [sh, -c, exit 1]
-`, kind, defaults, body, retry)
+`), kind, defaults, body, retry)
 }
 
 // r4C2BackingOff fails A's first attempt as a kubelet would (a terminated
@@ -8269,16 +7307,7 @@ func r4C27Workflow(kind string) string {
 	if kind == "steps" {
 		body = "steps:\n    - - {name: a, template: echo}"
 	}
-	return fmt.Sprintf(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: c27-%s
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	return fmt.Sprintf(r4Manifest("c27-%s", `
     %s
   - name: echo
     retryStrategy: {limit: 1}
@@ -8289,7 +7318,7 @@ spec:
     container:
       image: alpine
       command: [echo, hi]
-`, kind, body)
+`), kind, body)
 }
 
 // r4C27Succeeds lets the recreated pod succeed and checks the workflow ends
@@ -8340,16 +7369,7 @@ func TestRegressionR4_C27_StepsMemoRetryQuotaExceeded(t *testing.T) {
 // attempt; it must count as Succeeded, not as a failed retry.
 func TestRegressionR4_C34_MemoizedRetryLeafDAG(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: c34-dag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("c34-dag", `
     dag:
       tasks:
       - {name: A, template: run}
@@ -8359,7 +7379,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`)
+`))
 	cancel, controller, newWf := memoizedResubmit(ctx, t, wf, func(node *wfv1.NodeStatus) apiv1.PodPhase {
 		if strings.Contains(node.Name, ".A(") {
 			return apiv1.PodFailed
@@ -8379,16 +7399,7 @@ spec:
 // group, which never ran.
 func TestRegressionR4_C34_MemoizedRetryStepsNextGroup(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: c34-steps
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("c34-steps", `
     steps:
     - - {name: A, template: run}
       - {name: C, template: run}
@@ -8398,7 +7409,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`)
+`))
 	cancel, controller, newWf := memoizedResubmit(ctx, t, wf, func(node *wfv1.NodeStatus) apiv1.PodPhase {
 		if strings.Contains(node.Name, "].A(") {
 			return apiv1.PodFailed
@@ -8414,16 +7425,7 @@ spec:
 
 // r4C78DaemonDAG is a daemon server with a retryStrategy and a client that
 // depends on it and sorts before it.
-const r4C78DaemonDAG = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: c78
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C78DaemonDAG = r4Manifest("c78", `
     dag:
       tasks:
       - {name: server, template: daemon}
@@ -8438,7 +7440,7 @@ spec:
     container:
       image: alpine
       command: [sh, -c, exit 0]
-`
+`)
 
 // r4C78Start runs the daemon until it is Running and daemoned and the client
 // has started.
@@ -8490,16 +7492,7 @@ func TestRegressionR4_C78_DaemonStopRetryNodePhase(t *testing.T) {
 	assert.Equal(t, wfv1.NodeSucceeded, server.Phase, server.Message)
 }
 
-const r4C24SuspendMutexSteps = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c24-steps
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C24SuspendMutexSteps = r4Manifest("r4-c24-steps", `
     steps:
     - - name: approve
         template: gate
@@ -8517,18 +7510,9 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
-const r4C24SuspendMutexDAG = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c24-dag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4C24SuspendMutexDAG = r4Manifest("r4-c24-dag", `
     dag:
       tasks:
       - name: approve
@@ -8548,7 +7532,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 
 // r4C24ResumedSuspend resumes an approval gate holding a mutex that the next
 // task needs: the gate, finished outside the controller, must release it.
@@ -8579,16 +7563,7 @@ func TestRegressionR4_C24_ResumedSuspendMutexDAG(t *testing.T) {
 // C24: an HTTP task, completed by task-set reconciliation after the Engine
 // has run, releases its mutex so its dependant can take it.
 func TestRegressionR4_C24_HTTPTaskReleasesMutex(t *testing.T) {
-	ctx, r := r4StartLocked(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c24-http
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, r := r4StartLocked(t, r4Manifest("r4-c24-http", `
     dag:
       tasks:
       - name: call
@@ -8609,7 +7584,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`, defaultServiceAccount)
+`), defaultServiceAccount)
 	call := r.woc.wf.Status.Nodes.FindByDisplayName("call")
 	require.NotNil(t, call)
 	r4ReportTaskSet(ctx, t, r.woc, map[string]wfv1.NodeResult{call.ID: {Phase: wfv1.NodeSucceeded}})
@@ -8648,23 +7623,14 @@ const r4C25FailFastInner = `
 // C25: a nested DAG holding a mutex that its own failFast check marks Failed
 // releases it, so a sibling waiting on the mutex runs.
 func TestRegressionR4_C25_FailFastSimpleMutexReleased(t *testing.T) {
-	ctx, r := r4StartLocked(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c25-ffa
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, r := r4StartLocked(t, r4Manifest("r4-c25-ffa", `
     dag:
       tasks:
       - name: inner
         template: locked-inner
       - name: waiter
         template: uses-m
-`+r4C25FailFastInner)
+`+r4C25FailFastInner))
 	r.r4SetPods(ctx, map[string]apiv1.PodPhase{"bad": apiv1.PodFailed})
 	for range 10 {
 		r.r4SetPods(ctx, nil)
@@ -8680,16 +7646,7 @@ spec:
 // C25: the failFast nested DAG's dependant (depends: inner.Failed) takes the
 // mutex it released.
 func TestRegressionR4_C25_FailFastDependantAcquiresMutex(t *testing.T) {
-	ctx, r := r4StartLocked(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c25-ffd
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, r := r4StartLocked(t, r4Manifest("r4-c25-ffd", `
     dag:
       tasks:
       - name: inner
@@ -8697,7 +7654,7 @@ spec:
       - name: cleanup
         template: uses-m
         depends: inner.Failed
-`+r4C25FailFastInner)
+`+r4C25FailFastInner))
 	r.r4SetPods(ctx, map[string]apiv1.PodPhase{"bad": apiv1.PodFailed})
 	for range 6 {
 		r.r4SetPods(ctx, nil)
@@ -8709,16 +7666,7 @@ spec:
 // C25: a pod holding a mutex whose pendingTimeout expires while it is Pending
 // releases the mutex, so its sibling runs and the workflow ends.
 func TestRegressionR4_C25_PendingTimeoutHolderReleasesDAG(t *testing.T) {
-	ctx, r := r4StartLocked(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c25-pth
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, r := r4StartLocked(t, r4Manifest("r4-c25-pth", `
     dag:
       tasks:
       - name: a
@@ -8740,7 +7688,7 @@ spec:
     container:
       image: busybox
       command: [sh, -c, "exit 0"]
-`)
+`))
 	// a's pod stays Pending (unschedulable) until its pendingTimeout passes.
 	r.op(ctx)
 	r.r4AgeNode(ctx, "a", time.Hour)
@@ -8762,13 +7710,7 @@ spec:
 // C25: a template that takes a mutex and then fails its memoization setup (an
 // invalid maxAge) releases the mutex.
 func TestRegressionR4_C25_MemoizeErrorHolderReleases(t *testing.T) {
-	ctx, r := r4StartLocked(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c25-mma
-  namespace: default
-spec:
+	ctx, r := r4StartLocked(t, r4SpecManifest("r4-c25-mma", `
   entrypoint: main
   arguments:
     parameters:
@@ -8807,7 +7749,7 @@ spec:
     container:
       image: busybox
       command: [sh, -c, "exit 0"]
-`)
+`))
 	for range 3 {
 		r.r4SetPods(ctx, nil)
 	}
@@ -8818,13 +7760,7 @@ spec:
 // r4C64TDSync is a workflow whose only lock comes from
 // spec.templateDefaults.synchronization (my-config/workflow, limit 2).
 func r4C64TDSync(name, body string) string {
-	return `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: ` + name + `
-  namespace: default
-spec:
+	return r4SpecManifest(name, `
   entrypoint: main
   templateDefaults:
     synchronization:
@@ -8833,7 +7769,7 @@ spec:
             name: my-config
             key: workflow
   templates:
-` + body
+`+body)
 }
 
 // C64: items holding a semaphore from templateDefaults release it, so the
@@ -8896,16 +7832,7 @@ func TestRegressionR4_C64_TDSyncSuspendPlainDAG(t *testing.T) {
 // C62: the completion metric of a task whose argument comes from another
 // task's output is labelled with the resolved argument.
 func TestRegressionR4_C62_DAGOutputArgMetricLabel(t *testing.T) {
-	woc := r4MetricsRun(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c62-dag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	woc := r4MetricsRun(t, r4Manifest("r4-c62-dag", `
     dag:
       tasks:
       - name: gen
@@ -8942,7 +7869,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`, 0, nil, func(n *wfv1.NodeStatus) *wfv1.Outputs {
+`), 0, nil, func(n *wfv1.NodeStatus) *wfv1.Outputs {
 		if n.TemplateName != "gen" {
 			return nil
 		}
@@ -8957,16 +7884,7 @@ spec:
 
 // C62: the completion metric of an expanded step is labelled with its item.
 func TestRegressionR4_C62_StepsItemMetricInputLabel(t *testing.T) {
-	woc := r4MetricsRun(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c62-steps-items
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	woc := r4MetricsRun(t, r4Manifest("r4-c62-steps-items", `
     steps:
     - - name: A
         template: echo
@@ -8991,7 +7909,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`, 0, nil, nil)
+`), 0, nil, nil)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 	for _, c := range woc.wf.Status.Conditions {
 		assert.NotEqual(t, wfv1.ConditionTypeMetricsError, c.Type, c.Message)
@@ -9002,16 +7920,7 @@ spec:
 
 // C63: a retried item that completes inside its own dispatch counts once.
 func TestRegressionR4_C63_DAGItemsRetryCounter(t *testing.T) {
-	woc := r4MetricsRun(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c63-retry
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	woc := r4MetricsRun(t, r4Manifest("r4-c63-retry", `
     dag:
       tasks:
       - name: A
@@ -9032,7 +7941,7 @@ spec:
     container:
       image: alpine
       command: [echo, hi]
-`, 2, nil, nil)
+`), 2, nil, nil)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 	assert.InDelta(t, 2.0, r4C65Counter(t, "r4_c63_items_retry", "status", "Succeeded"), 0.001)
 }
@@ -9040,16 +7949,7 @@ spec:
 // C63: a nested Steps item that completes inside its own dispatch counts
 // once.
 func TestRegressionR4_C63_DAGItemsNestedStepsCounter(t *testing.T) {
-	woc := r4MetricsRun(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c63-nested
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	woc := r4MetricsRun(t, r4Manifest("r4-c63-nested", `
     dag:
       tasks:
       - name: A
@@ -9069,7 +7969,7 @@ spec:
     container:
       image: alpine
       command: [echo, hi]
-`, 2, nil, nil)
+`), 2, nil, nil)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 	assert.InDelta(t, 2.0, r4C65Counter(t, "r4_c63_items_nested"), 0.001)
 }
@@ -9102,16 +8002,7 @@ func TestRegressionR4_C63_MemoCacheHitCounter(t *testing.T) {
           path: /tmp/p
 `
 	}
-	woc := r4MetricsRun(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c63-memo
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	woc := r4MetricsRun(t, r4Manifest("r4-c63-memo", `
     dag:
       tasks:
       - name: A
@@ -9119,7 +8010,7 @@ spec:
       - name: B
         template: item-memo
         withItems: [x, y]
-`+memoTmpl("static-memo", "r4_c63_memo_static")+memoTmpl("item-memo", "r4_c63_memo_item"), 2, r4MemoCache(t, "r4-c63-memo-cache", "v"), nil)
+`+memoTmpl("static-memo", "r4_c63_memo_static")+memoTmpl("item-memo", "r4_c63_memo_item")), 2, r4MemoCache(t, "r4-c63-memo-cache", "v"), nil)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 	assert.InDelta(t, 1.0, r4C65Counter(t, "r4_c63_memo_static"), 0.001, "static hit")
 	assert.InDelta(t, 2.0, r4C65Counter(t, "r4_c63_memo_item"), 0.001, "one per item hit")
@@ -9129,13 +8020,7 @@ spec:
 // over an earlier step's: the Steps boundary does not re-export its steps'
 // outputs when it completes.
 func TestRegressionR4_C42_NestedStepsOverwrite(t *testing.T) {
-	woc := r4MetricsRun(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c42-nested
-  namespace: default
-spec:
+	woc := r4MetricsRun(t, r4SpecManifest("r4-c42-nested", `
   entrypoint: entry
   onExit: exit
   templates:
@@ -9159,7 +8044,7 @@ spec:
     steps:
     - - name: inner
         template: produce
-`+r4GlobalTemplates, 0, nil, func(n *wfv1.NodeStatus) *wfv1.Outputs {
+`+r4GlobalTemplates), 0, nil, func(n *wfv1.NodeStatus) *wfv1.Outputs {
 		switch n.DisplayName {
 		case "a":
 			return r4GlobalOut("A")
@@ -9177,13 +8062,7 @@ spec:
 // C42: the value an expanded step's item exported last wins over an earlier
 // step's.
 func TestRegressionR4_C42_ExpandedStepOverwrite(t *testing.T) {
-	woc := r4MetricsRun(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c42-expanded
-  namespace: default
-spec:
+	woc := r4MetricsRun(t, r4SpecManifest("r4-c42-expanded", `
   entrypoint: entry
   onExit: exit
   templates:
@@ -9194,7 +8073,7 @@ spec:
     - - name: b
         template: produce
         withItems: [1]
-`+r4GlobalTemplates, 0, nil, func(n *wfv1.NodeStatus) *wfv1.Outputs {
+`+r4GlobalTemplates), 0, nil, func(n *wfv1.NodeStatus) *wfv1.Outputs {
 		if n.DisplayName == "a" {
 			return r4GlobalOut("A")
 		}
@@ -9212,13 +8091,7 @@ spec:
 // when it is fulfilled, so the next step reads it (a decided deviation:
 // main's Steps exported only pod outputs, so this fails at base).
 func TestRegressionR4_P9_MemoHitStepExportsGlobal(t *testing.T) {
-	woc := r4MetricsRun(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-p9-memo
-  namespace: default
-spec:
+	woc := r4MetricsRun(t, r4SpecManifest("r4-p9-memo", `
   entrypoint: entry
   templates:
   - name: entry
@@ -9246,7 +8119,7 @@ spec:
         globalName: g
         valueFrom:
           path: /tmp/p
-`+r4GlobalTemplates, 0, r4MemoCache(t, "r4-p9-memo-cache", "M"), nil)
+`+r4GlobalTemplates), 0, r4MemoCache(t, "r4-p9-memo-cache", "M"), nil)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 	assert.Equal(t, "M", r4InputParam(woc.wf, "c"), "step c")
 	assert.Equal(t, "M", r4GlobalParam(woc.wf), "wf.status.outputs g")
@@ -9257,13 +8130,7 @@ spec:
 // deviation: main's Steps exported only pod outputs, so this fails at base).
 func TestRegressionR4_P9_HTTPStepExportsGlobal(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-p9-http
-  namespace: default
-spec:
+	wf := wfv1.MustUnmarshalWorkflow(r4SpecManifest("r4-p9-http", `
   entrypoint: entry
   templates:
   - name: entry
@@ -9285,7 +8152,7 @@ spec:
         globalName: g
         valueFrom:
           expression: "response.body"
-` + r4GlobalTemplates)
+`+r4GlobalTemplates))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf, defaultServiceAccount)
 	defer cancel()
@@ -9320,13 +8187,7 @@ spec:
 // every task's outputs in declaration order when the DAG completed, so b's
 // older value won at base).
 func TestRegressionR4_P9_DAGGlobalCompletionOrder(t *testing.T) {
-	ctx, r := r4Start(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-p9-order
-  namespace: default
-spec:
+	ctx, r := r4Start(t, r4SpecManifest("r4-p9-order", `
   entrypoint: entry
   templates:
   - name: entry
@@ -9343,7 +8204,7 @@ spec:
           parameters:
           - name: x
             value: "{{workflow.outputs.parameters.g}}"
-`+r4GlobalTemplates)
+`+r4GlobalTemplates))
 	// b finishes first, a after it.
 	finish := func(display, value string) {
 		n := r.woc.wf.Status.Nodes.FindByDisplayName(display)
@@ -9365,18 +8226,12 @@ spec:
 // r4C64DefaultsMetric is a workflow whose only metric comes from
 // spec.templateDefaults, labelled by node name and status.
 func r4C64DefaultsMetric(name, metric, body string) string {
-	return `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: ` + name + `
-  namespace: default
-spec:
+	return r4SpecManifest(name, `
   entrypoint: main
   templateDefaults:
     metrics:
       prometheus:
-      - name: ` + metric + `
+      - name: `+metric+`
         help: "templateDefaults counter"
         labels:
         - key: node
@@ -9386,12 +8241,12 @@ spec:
         counter:
           value: "1"
   templates:
-` + body + `
+`+body+`
   - name: echo
     container:
       image: busybox
       command: [echo, hi]
-`
+`)
 }
 
 // r4C64AssertItemsCounted checks that each pod node of woc was counted once.
@@ -9440,16 +8295,7 @@ func TestRegressionR4_C64_StepsItemsTemplateDefaultsMetric(t *testing.T) {
 // step did not produce ends Error "missing location information", as the hook
 // requires its input, instead of running without it.
 func TestRegressionR4_C87_StepsExitHookOptionalArgMissing(t *testing.T) {
-	ctx, r := r4Start(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c87-steps
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, r := r4Start(t, r4Manifest("r4-c87-steps", `
     steps:
     - - name: a
         template: gen
@@ -9478,7 +8324,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`)
+`))
 	makePodsPhase(ctx, r.woc, apiv1.PodSucceeded, withOutputs(ctx, wfv1.Outputs{Parameters: []wfv1.Parameter{}}))
 	for range 3 {
 		r.op(ctx)
@@ -9499,13 +8345,7 @@ spec:
 // {{workflow.outputs.artifacts.g}} tag ends Error "missing location
 // information" instead of creating a pod with a location-less artifact.
 func TestRegressionR4_C87_WfExitHookGlobalArtifact(t *testing.T) {
-	ctx, r := r4Start(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c87-wf-exit
-  namespace: default
-spec:
+	ctx, r := r4Start(t, r4SpecManifest("r4-c87-wf-exit", `
   entrypoint: main
   hooks:
     exit:
@@ -9532,7 +8372,7 @@ spec:
     container:
       image: busybox
       command: [echo, hi]
-`)
+`))
 	makePodsPhase(ctx, r.woc, apiv1.PodSucceeded, withOutputs(ctx, wfv1.Outputs{Artifacts: []wfv1.Artifact{{Name: "out", GlobalName: "g", ArtifactLocation: wfv1.ArtifactLocation{S3: &wfv1.S3Artifact{Key: "gen/out.tgz"}}}}}))
 	for range 3 {
 		r.op(ctx)
@@ -9599,16 +8439,10 @@ func TestRegressionR4_P9_ResumedSuspendDefaultExportsGlobal(t *testing.T) {
 `,
 	} {
 		t.Run(name, func(t *testing.T) {
-			ctx, r := r4Start(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-p9-resume-default
-  namespace: default
-spec:
+			ctx, r := r4Start(t, r4SpecManifest("r4-p9-resume-default", `
   entrypoint: entry
   templates:
-`+entry+approve+r4GlobalTemplates)
+`+entry+approve+r4GlobalTemplates))
 			require.Equal(t, wfv1.NodeRunning, r.r4Phase("approve"))
 			r.r4Resume(ctx)
 			r.woc = r4DriveToEnd(t, ctx, r.controller, r.woc, 6)
@@ -9627,13 +8461,7 @@ spec:
 // after merging task results, so the node already looked fulfilled): the
 // metric assertion is a fix of main, so this fails at base.
 func TestRegressionR4_P9_LateSyncedFailedPodExportsGlobal(t *testing.T) {
-	ctx, r := r4Start(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-p9-late-sync
-  namespace: default
-spec:
+	ctx, r := r4Start(t, r4SpecManifest("r4-p9-late-sync", `
   entrypoint: entry
   templates:
   - name: entry
@@ -9667,7 +8495,7 @@ spec:
         globalName: g
         valueFrom:
           path: /tmp/p
-`+r4GlobalTemplates)
+`+r4GlobalTemplates))
 	const a = "r4-p9-late-sync.a"
 	r4SetPodsPhase(t, ctx, r.woc, apiv1.PodRunning, r4PodForNode(a), r4IncompleteTaskResult(ctx, t))
 	r.op(ctx)
@@ -9729,14 +8557,8 @@ func TestRegressionR4_C66_RealtimeMetricRetriedTemplate(t *testing.T) {
 				entry = "mainsteps"
 			}
 			metric := "r4_c66_rt_retry_" + kind
-			wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c66-rt-retry-` + kind + `
-  namespace: default
-spec:
-  entrypoint: ` + entry + `
+			wf := wfv1.MustUnmarshalWorkflow(r4SpecManifest("r4-c66-rt-retry-"+kind, `
+  entrypoint: `+entry+`
   templates:
   - name: maindag
     dag:
@@ -9752,7 +8574,7 @@ spec:
       limit: "2"
     metrics:
       prometheus:
-      - name: ` + metric + `
+      - name: `+metric+`
         help: g
         labels:
         - key: status
@@ -9763,7 +8585,7 @@ spec:
     container:
       image: alpine
       command: [echo, hi]
-`)
+`))
 			ctx := logging.TestContext(t.Context())
 			cancel, controller := newController(ctx, wf)
 			defer cancel()
@@ -9815,33 +8637,24 @@ func TestRegressionR4_C66_RetriedNestedCounterCountsOnce(t *testing.T) {
       - name: w
         template: work`
 				}
-				wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c66-once-` + parent + `-` + inner + `
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main` + parentBody + `
+				wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-c66-once-"+parent+`-`+inner, parentBody+`
   - name: inner
     retryStrategy:
       limit: "1"
     metrics:
       prometheus:
-      - name: ` + metric + `
+      - name: `+metric+`
         help: "inner completions by status"
         labels:
         - key: status
           value: "{{status}}"
         counter:
-          value: "1"` + innerBody + `
+          value: "1"`+innerBody+`
   - name: work
     container:
       image: alpine
       command: [sh, -c, "exit 1"]
-`)
+`))
 				require.NoError(t, validate.Workflow(logging.TestContext(t.Context()), nil, nil, wf, nil, validate.Opts{}))
 
 				ctx := logging.TestContext(t.Context())
@@ -9954,22 +8767,16 @@ func TestRegressionR4_RetriedPodMetricsPerAttempt(t *testing.T) {
       backoff:
         duration: "1h"`
 				}
-				wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-retry-pod-attempts
-  namespace: default
-spec:
-  entrypoint: ` + entry + `
+				wf := wfv1.MustUnmarshalWorkflow(r4SpecManifest("r4-retry-pod-attempts", `
+  entrypoint: `+entry+`
   templates:
-  - name: main` + mainBody + `
+  - name: main`+mainBody+`
   - name: run-test
     retryStrategy:
-      limit: "2"` + backoff + `
+      limit: "2"`+backoff+`
     metrics:
       prometheus:
-      - name: ` + metric + `
+      - name: `+metric+`
         help: Count of runs by exit code
         labels:
         - key: exit_code
@@ -9982,7 +8789,7 @@ spec:
       image: argoproj/argosay:v2
       command: [sh, -c]
       args: ["exit 1"]
-`)
+`))
 				// continueOn lets a Steps/DAG workflow succeed past the
 				// failed retry; a root retry is the workflow.
 				wantPhase := wfv1.WorkflowSucceeded
@@ -10033,13 +8840,7 @@ spec:
 // The suspended operation reconciles the pod but walks no template.
 func TestRegressionR4_RetriedAttemptFailsWhileSuspended(t *testing.T) {
 	metric := "r4_retry_attempt_suspended"
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-retry-attempt-suspended
-  namespace: default
-spec:
+	wf := wfv1.MustUnmarshalWorkflow(r4SpecManifest("r4-retry-attempt-suspended", `
   entrypoint: run-test
   templates:
   - name: run-test
@@ -10047,7 +8848,7 @@ spec:
       limit: "2"
     metrics:
       prometheus:
-      - name: ` + metric + `
+      - name: `+metric+`
         help: Count of runs by exit code
         labels:
         - key: exit_code
@@ -10060,7 +8861,7 @@ spec:
       image: argoproj/argosay:v2
       command: [sh, -c]
       args: ["exit 1"]
-`)
+`))
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -10089,13 +8890,7 @@ spec:
 // moves past it, as on main.
 func TestRegressionR4_RetriedAttemptBehindParallelism(t *testing.T) {
 	metric := "r4_retry_attempt_parallelism"
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-retry-attempt-parallelism
-  namespace: default
-spec:
+	wf := wfv1.MustUnmarshalWorkflow(r4SpecManifest("r4-retry-attempt-parallelism", `
   entrypoint: main
   parallelism: 2
   templates:
@@ -10122,7 +8917,7 @@ spec:
       limit: "1"
     metrics:
       prometheus:
-      - name: ` + metric + `
+      - name: `+metric+`
         help: Count of runs by status
         labels:
         - key: status
@@ -10133,7 +8928,7 @@ spec:
       image: argoproj/argosay:v2
       command: [sh, -c]
       args: ["exit 1"]
-`)
+`))
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -10189,16 +8984,7 @@ func TestRegressionR4_RetriedNestedAttemptCounts(t *testing.T) {
       - name: w
         template: work`
 				}
-				wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-retry-nested-attempts
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+				wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-retry-nested-attempts", `
     steps:
     - - name: s
         template: inner
@@ -10209,18 +8995,18 @@ spec:
       limit: "2"
     metrics:
       prometheus:
-      - name: ` + metric + `
+      - name: `+metric+`
         help: inner completions by status
         labels:
         - key: status
           value: "{{status}}"
         counter:
-          value: "1"` + innerBody + `
+          value: "1"`+innerBody+`
   - name: work
     container:
       image: alpine
       command: [sh, -c, "exit 1"]
-`)
+`))
 				ctx := logging.TestContext(t.Context())
 				cancel, controller := newController(ctx, wf)
 				defer cancel()
@@ -10284,20 +9070,14 @@ const r4C39Inner = `
 // retryStrategy with retryPolicy OnError retries it: b runs once per attempt.
 // HEAD ended it Failed, which OnError does not retry.
 func TestRegressionR4_C39_RetryOnError(t *testing.T) {
-	woc := r4RunResults(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c39-onerror
-  namespace: default
-spec:
+	woc := r4RunResults(t, r4SpecManifest("r4-c39-onerror", `
   entrypoint: top
   templates:
   - name: top
     steps:
     - - name: call
         template: inner
-`+r4C39Inner, nil, 12, 3, nil)
+`+r4C39Inner), nil, 12, 3, nil)
 	require.True(t, woc.wf.Status.Phase.Completed())
 	ctx := logging.TestContext(t.Context())
 	assert.Len(t, r4CommandsMatching(ctx, t, woc, "].b"), 3, "b runs once per attempt: %v", r4PodNodeNames(ctx, t, woc))
@@ -10309,16 +9089,7 @@ spec:
 // which cannot be aggregated: the template itself errors, and it and the
 // workflow end Error, not Failed.
 func TestRegressionR4_C39_ItemsScriptResultOutput(t *testing.T) {
-	woc := r4RunResults(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c39-itemsout
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	woc := r4RunResults(t, r4Manifest("r4-c39-itemsout", `
     steps:
     - - name: gen
         template: say
@@ -10340,7 +9111,7 @@ spec:
       image: alpine
       command: [sh]
       source: echo hello {{inputs.parameters.msg}}
-`, map[string]string{"say": "hello x"}, 10, 3, nil)
+`), map[string]string{"say": "hello x"}, 10, 3, nil)
 	assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 	assert.Equal(t, wfv1.NodeError, r4NodePhase(woc, "r4-c39-itemsout"))
 }
@@ -10352,16 +9123,7 @@ spec:
 // the StepGroup Failed. The StepGroup's phase is now keyed on the step's own
 // phase.
 func TestRegressionR4_C59_PodRejectedMessage(t *testing.T) {
-	woc := r4RunResults(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c59-rej
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	woc := r4RunResults(t, r4Manifest("r4-c59-rej", `
     steps:
     - - name: a
         template: work
@@ -10376,7 +9138,7 @@ spec:
     container:
       image: alpine
       command: [echo, hi]
-`, nil, 8, 2, func(controller *WorkflowController) {
+`), nil, 8, 2, func(controller *WorkflowController) {
 		r4RejectPodCreate(controller, func(pod *apiv1.Pod) bool {
 			return slices.Contains(pod.Spec.Containers[len(pod.Spec.Containers)-1].Args, "reject-me")
 		}, apierr.NewBadRequest(`admission webhook "policy.example.com" denied the request: image not allowed`))
@@ -10395,16 +9157,7 @@ spec:
 // a JSON list errors, and the workflow message says why rather than only
 // naming the step's node.
 func TestRegressionR4_C59_WithParamNotJSONMessage(t *testing.T) {
-	woc := r4RunResults(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c59-wp
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	woc := r4RunResults(t, r4Manifest("r4-c59-wp", `
     steps:
     - - name: gen
         template: gen
@@ -10425,7 +9178,7 @@ spec:
       image: alpine
       command: [echo]
       args: ["{{inputs.parameters.msg}}"]
-`, map[string]string{"gen": "not json"}, 8, 2, nil)
+`), map[string]string{"gen": "not json"}, 8, 2, nil)
 	assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 	assert.Contains(t, woc.wf.Status.Message, "withParam value could not be parsed as a JSON list")
 	assert.Equal(t, wfv1.NodeError, r4NodePhase(woc, "r4-c59-wp[1]"), "the StepGroup")
@@ -10459,16 +9212,7 @@ const r4C40Say = `
 // workflow; use never runs. HEAD recorded the error on use, and the Steps
 // node and the workflow ended Failed.
 func TestRegressionR4_C40_AggregationErrorWorkflowError(t *testing.T) {
-	woc := r4RunResults(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c40-agg
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	woc := r4RunResults(t, r4Manifest("r4-c40-agg", `
     steps:
     - - name: gen
         template: say
@@ -10483,7 +9227,7 @@ spec:
           parameters:
           - name: in
             value: "{{steps.gen.outputs.result}}"
-`+r4C40Say, map[string]string{"say": "hello x"}, 6, 0, nil)
+`+r4C40Say), map[string]string{"say": "hello x"}, 6, 0, nil)
 	assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 	assert.Equal(t, wfv1.NodeError, r4NodePhase(woc, "r4-c40-agg"))
 	assert.Empty(t, r4NodePhase(woc, "r4-c40-agg[1].use"), "use never starts")
@@ -10493,16 +9237,7 @@ spec:
 // template's, not use's, so use's continueOn.error does not apply: neither
 // use nor after runs, and the workflow ends Error.
 func TestRegressionR4_C40_AggErrContinueOnError(t *testing.T) {
-	woc := r4RunResults(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c40-cont
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	woc := r4RunResults(t, r4Manifest("r4-c40-cont", `
     steps:
     - - name: fan
         template: say
@@ -10517,7 +9252,7 @@ spec:
           error: true
     - - name: after
         template: echo
-`+r4C40Say, map[string]string{"say": "hello world"}, 8, 0, nil)
+`+r4C40Say), map[string]string{"say": "hello world"}, 8, 0, nil)
 	ctx := logging.TestContext(t.Context())
 	assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 	assert.Empty(t, r4CommandsMatching(ctx, t, woc, ".use"))
@@ -10530,16 +9265,7 @@ spec:
 // the Succeeded it was recorded with, while db, the Steps node and the
 // workflow go Failed, naming db.
 func TestRegressionR4_P16_DaemonDiesAfterGroupSucceeded(t *testing.T) {
-	ctx, r := r4Start(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-p16
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, r := r4Start(t, r4Manifest("r4-p16", `
     steps:
     - - name: db
         template: daemon
@@ -10550,7 +9276,7 @@ spec:
     container: {image: alpine, command: [sleep, infinity]}
   - name: work
     container: {image: alpine, command: [echo]}
-`)
+`))
 	const db, test = "r4-p16[0].db", "r4-p16[1].test"
 	stage := func(phase apiv1.PodPhase, name string, with ...with) {
 		r4SetPodsPhase(t, ctx, r.woc, phase, r4PodForNode(name), with...)
@@ -10596,23 +9322,14 @@ func r4WorkflowFailures(t *testing.T, woc *wfOperationCtx) []string {
 // on the branch before this fix.
 func TestRegressionR4_D1_WorkflowFailuresExcludeTaskGroups(t *testing.T) {
 	t.Run("Steps", func(t *testing.T) {
-		ctx, r := r4Start(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-d1-steps
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+		ctx, r := r4Start(t, r4Manifest("r4-d1-steps", `
     steps:
     - - name: print
         template: echo
         withItems: ["a", "b"]
   - name: echo
     container: {image: alpine, command: [echo]}
-`)
+`))
 		r4SetPodsPhase(t, ctx, r.woc, apiv1.PodFailed, r4PodForNode("r4-d1-steps[0].print(0:a)"))
 		r4SetPodsPhase(t, ctx, r.woc, apiv1.PodSucceeded, r4PodForNode("r4-d1-steps[0].print(1:b)"))
 		r.op(ctx)
@@ -10627,16 +9344,7 @@ spec:
 	})
 
 	t.Run("DAG", func(t *testing.T) {
-		ctx, r := r4Start(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-d1-dag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+		ctx, r := r4Start(t, r4Manifest("r4-d1-dag", `
     dag:
       tasks:
       - name: print
@@ -10644,7 +9352,7 @@ spec:
         withItems: ["a", "b"]
   - name: echo
     container: {image: alpine, command: [echo]}
-`)
+`))
 		r4SetPodsPhase(t, ctx, r.woc, apiv1.PodFailed, r4PodForNode("r4-d1-dag.print(0:a)"))
 		r4SetPodsPhase(t, ctx, r.woc, apiv1.PodSucceeded, r4PodForNode("r4-d1-dag.print(1:b)"))
 		r.op(ctx)
@@ -10668,16 +9376,7 @@ spec:
 // (non-terminal) phase forever waiting for that result, so the items never
 // finished, print was never created, and the workflow hung with no message.
 func TestRegressionR4_C57_CsNoMainExpandedSteps(t *testing.T) {
-	ctx, r := r4Start(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c57-cs-nomain
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, r := r4Start(t, r4Manifest("r4-c57-cs-nomain", `
     steps:
     - - name: cs
         template: cs
@@ -10705,7 +9404,7 @@ spec:
     container:
       image: argoproj/argosay:v2
       command: [echo, hi]
-`)
+`))
 	pods, err := listPods(ctx, r.woc)
 	require.NoError(t, err)
 	require.Len(t, pods.Items, 2, "the two containerSet item pods should be created")
@@ -10750,16 +9449,7 @@ func TestRegressionR4_StepGroupErrorMessageFallsBackToPhase(t *testing.T) {
 	cancel, controller := newController(ctx)
 	t.Cleanup(cancel)
 
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-sg-msg
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-sg-msg", `
     steps:
     - - name: denied
         template: echo
@@ -10767,7 +9457,7 @@ spec:
     container:
       image: alpine
       command: [echo, hi]
-`)
+`))
 	now := metav1.NewTime(time.Now().Add(-time.Minute))
 	root, sg := wf.Name, wf.Name+"[0]"
 	step := sg + ".denied"
@@ -10793,16 +9483,7 @@ spec:
 	assert.Equal(t, fmt.Sprintf("step group deemed errored due to child %s error: %s", step, wfv1.NodeError), sgNode.Message)
 }
 
-const r4RestartStepsParallelism = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-restart-steps
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4RestartStepsParallelism = r4Manifest("r4-restart-steps", `
     parallelism: 2
     steps:
     - - name: a
@@ -10818,18 +9499,9 @@ spec:
     container:
       image: alpine
       command: [echo, hi]
-`
+`)
 
-const r4RestartNestedDAGHooks = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-restart-dag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4RestartNestedDAGHooks = r4Manifest("r4-restart-dag", `
     dag:
       tasks:
       - name: outer
@@ -10866,18 +9538,9 @@ spec:
     container:
       image: alpine
       command: [echo, hook]
-`
+`)
 
-const r4RestartRetriedMemoized = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-restart-memo
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4RestartRetriedMemoized = r4Manifest("r4-restart-memo", `
     steps:
     - - name: m
         template: memo
@@ -10895,7 +9558,7 @@ spec:
     container:
       image: alpine
       command: [echo, hi]
-`
+`)
 
 // r4RestartDrive runs manifest to its end: a pod goes Running on the
 // reconcile after its node is created and finishes on the next one, Failed
@@ -11009,16 +9672,7 @@ func TestRegressionR4_RestartBetweenReconciles(t *testing.T) {
 // r4ScaleHookedFanOut is a DAG fan-out of n items, each with an exit hook,
 // and a consumer of the whole fan-out.
 func r4ScaleHookedFanOut(n int) string {
-	return fmt.Sprintf(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-scale-hooked
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	return fmt.Sprintf(r4Manifest("r4-scale-hooked", `
     dag:
       tasks:
       - name: fan
@@ -11039,7 +9693,7 @@ spec:
     container:
       image: alpine
       command: [echo, hook]
-`, n)
+`), n)
 }
 
 // r4ScaleHookedMaxGrowth bounds how much more work (allocations, see
@@ -11302,16 +9956,7 @@ func TestRegressionR4_C95_DAGInDAG(t *testing.T) {
 // succeeds. It reports whether s4 ever had a node other than Omitted.
 func r4C96Run(t *testing.T) (*wfOperationCtx, bool) {
 	t.Helper()
-	ctx, r := r4Start(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c96
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, r := r4Start(t, r4Manifest("r4-c96", `
     steps:
     - - name: inner
         template: inner
@@ -11331,7 +9976,7 @@ spec:
   - name: daemon
     daemon: true
     container: {image: alpine, command: [sleep, infinity]}
-`)
+`))
 	items := r4PodForNodePrefix("r4-c96[0].inner[0].s2(")
 	s4Started := false
 	stage := func(phase apiv1.PodPhase, match func(*apiv1.Pod) bool, with ...with) {
@@ -11389,16 +10034,7 @@ func TestRegressionR4_C96_LaterGroupOmitted(t *testing.T) {
 // Succeeded. The retried workflow is then run with every pod succeeding.
 func r4C97Run(t *testing.T, body string) *wfOperationCtx {
 	t.Helper()
-	ctx, r := r4Start(t, fmt.Sprintf(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c97
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, r := r4Start(t, fmt.Sprintf(r4Manifest("r4-c97", `
     %s
   - name: work
     container: {image: alpine, command: [echo]}
@@ -11408,7 +10044,7 @@ spec:
   - name: hook
     retryStrategy: {limit: 1}
     container: {image: alpine, command: [echo, hook]}
-`, body))
+`), body))
 	isS2 := func(pod *apiv1.Pod) bool {
 		return strings.HasSuffix(pod.Annotations[common.AnnotationKeyNodeName], ".s2")
 	}
@@ -11459,23 +10095,14 @@ func TestRegressionR4_C97_StepsItemExitHookAfterRetry(t *testing.T) {
 // created.
 func r4C98Run(t *testing.T, body string) (*wfOperationCtx, []string) {
 	t.Helper()
-	ctx, r := r4Start(t, fmt.Sprintf(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c98
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, r := r4Start(t, fmt.Sprintf(r4Manifest("r4-c98", `
     %s
   - name: work
     retryStrategy: {limit: 1}
     container: {image: alpine, command: [echo, hi]}
   - name: hook
     container: {image: alpine, command: [echo, hook]}
-`, body))
+`), body))
 	for i := 0; i < 8 && !r.woc.wf.Status.Phase.Completed(); i++ {
 		r4MoveNewPodsPending(ctx, t, r.woc)
 		hookRuns := i < 2
@@ -11542,16 +10169,7 @@ func TestRegressionR4_C93_LegacyItemsDoneWhileDownMetrics(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx)
 	defer cancel()
-	wf := r4LegacyStepsStatus(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c93
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := r4LegacyStepsStatus(r4Manifest("r4-c93", `
     steps:
     - - name: A
         template: c
@@ -11572,7 +10190,7 @@ spec:
     container: {image: busybox, command: [echo]}
   - name: d
     container: {image: busybox, command: [echo]}
-`, 0, "A", "c", []r4LegacyStepItem{{Name: "0:x", Phase: wfv1.NodeRunning}, {Name: "1:z", Phase: wfv1.NodeRunning}})
+`), 0, "A", "c", []r4LegacyStepItem{{Name: "0:x", Phase: wfv1.NodeRunning}, {Name: "1:z", Phase: wfv1.NodeRunning}})
 	wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
 	for _, item := range []string{"A(0:x)", "A(1:z)"} {
@@ -11615,16 +10233,7 @@ const r4C94Template = `
 // branch's walk does not re-enter a finished node, so a node that finished
 // before the next reconcile kept its default name.
 func TestRegressionR4_C94_StepsDisplayNameOnCreation(t *testing.T) {
-	names := r4C94DisplayNames(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c94-steps
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	names := r4C94DisplayNames(t, r4Manifest("r4-c94-steps", `
     steps:
     - - name: a
         template: c
@@ -11633,7 +10242,7 @@ spec:
         template: c
         arguments: {parameters: [{name: p, value: "{{item}}"}]}
         withItems: [xx, yy]
-`+r4C94Template)
+`+r4C94Template))
 	assert.Equal(t, "dn-one", names["r4-c94-steps[0].a"])
 	assert.Equal(t, "dn-xx", names["r4-c94-steps[1].b(0:xx)"])
 	assert.Equal(t, "dn-yy", names["r4-c94-steps[1].b(1:yy)"])
@@ -11645,16 +10254,7 @@ spec:
 // not re-entered at base, and is not asserted here; it is named on creation
 // now too, as HEAD named it.
 func TestRegressionR4_C94_DAGItemDisplayNameOnCreation(t *testing.T) {
-	names := r4C94DisplayNames(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c94-dag
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	names := r4C94DisplayNames(t, r4Manifest("r4-c94-dag", `
     dag:
       tasks:
       - name: a
@@ -11665,7 +10265,7 @@ spec:
         depends: a
         arguments: {parameters: [{name: p, value: "{{item}}"}]}
         withItems: [xx, yy]
-`+r4C94Template)
+`+r4C94Template))
 	assert.Equal(t, "dn-xx", names["r4-c94-dag.b(0:xx)"])
 	assert.Equal(t, "dn-yy", names["r4-c94-dag.b(1:yy)"])
 }
@@ -11683,16 +10283,7 @@ spec:
 // Running (at base attempt 0 had no such leaf). The "done once its last
 // attempt is" rule in handleRetries fixed it; this pins it.
 func TestRegressionR4_C99_StepsNoAttemptAfterRetriesExhausted(t *testing.T) {
-	ctx, r := r4Start(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-c99
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	ctx, r := r4Start(t, r4Manifest("r4-c99", `
     retryStrategy: {limit: 1}
     steps:
     - - name: s0
@@ -11714,7 +10305,7 @@ spec:
         valueFrom: {path: /tmp/out}
   - name: work
     container: {image: alpine, command: [echo]}
-`)
+`))
 	drive := func() {
 		for i := 0; i < 8 && !r.woc.wf.Status.Phase.Completed(); i++ {
 			r4SetPodsPhase(t, ctx, r.woc, apiv1.PodRunning, func(*apiv1.Pod) bool { return true }, r4WithReady)
@@ -11794,20 +10385,11 @@ func r4HookErrSiblingRun(t *testing.T, kind, hooked string, hookedFirst bool) (*
 	if kind == "dag" {
 		body = fmt.Sprintf("    dag:\n      tasks:\n      - %s\n      - %s", tasks[0], tasks[1])
 	}
-	return r4RunDecided(t, fmt.Sprintf(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-hookerr-%s
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	return r4RunDecided(t, fmt.Sprintf(r4Manifest("r4-hookerr-%s", `
 %s
   - name: c
     container: {image: busybox, command: [echo]}
-`, kind, body), 6, allSucceed)
+`), kind, body), 6, allSucceed)
 }
 
 // A running hook's expression errors on the reconcile that dispatches its
@@ -11888,16 +10470,7 @@ func r4AssertHookErrSiblingRan(t *testing.T, woc *wfOperationCtx, pods []string,
 // has no node, runs, so the workflow Succeeds.
 func TestRegressionR4_HookErrorSibling_StepsRetried(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-hookerr-retry
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(r4Manifest("r4-hookerr-retry", `
     steps:
     - - name: a
         template: c
@@ -11909,7 +10482,7 @@ spec:
         template: c
   - name: c
     container: {image: busybox, command: [echo]}
-`)
+`))
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
 	denied := 0
@@ -11952,21 +10525,12 @@ func r4HookErrFanOut(kind string) string {
 	if kind == "dag" {
 		body = "    dag:\n      tasks:\n      " + strings.ReplaceAll(tasks, "\n", "\n      ")
 	}
-	return fmt.Sprintf(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-hookerr-fan-%s
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	return fmt.Sprintf(r4Manifest("r4-hookerr-fan-%s", `
     parallelism: 2
 %s
   - name: c
     container: {image: busybox, command: [echo]}
-`, kind, body)
+`), kind, body)
 }
 
 // r4HookErrFanOutRun drives r4HookErrFanOut: a and fan's first item start
@@ -12120,13 +10684,7 @@ func TestRegressionR4_HookErrorFanOut_NoItemStarted(t *testing.T) {
 // with two items running, is reset (and, with parameters overridden,
 // expanded again), and the retried workflow Succeeds.
 func TestRegressionR4_HookErrorFanOut_RetryParameterKeepsCompleteFanOut(t *testing.T) {
-	ctx, r := r4Start(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-hookerr-param
-  namespace: default
-spec:
+	ctx, r := r4Start(t, r4SpecManifest("r4-hookerr-param", `
   entrypoint: main
   arguments:
     parameters:
@@ -12147,7 +10705,7 @@ spec:
       - {name: fan, template: c, depends: b, withItems: ["0", "1", "2", "3"]}
   - name: c
     container: {image: busybox, command: [echo]}
-`)
+`))
 	r4DenyExitHookOnce(r.controller)
 	for range 3 {
 		setPodPhases(ctx, r.woc, func(n *wfv1.NodeStatus) apiv1.PodPhase {
@@ -12221,13 +10779,7 @@ func r4HookLockManifest(name string, steps, retried bool, hooks string) string {
     retryStrategy:
       limit: 1`
 	}
-	return strings.ReplaceAll(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: `+name+`
-  namespace: default
-spec:
+	return strings.ReplaceAll(r4SpecManifest(name, `
   entrypoint: main
   templates:`+main+`
   - name: locked
@@ -12256,7 +10808,7 @@ spec:
     container:
       image: busybox
       command: [echo, hook]
-`, "{{ref}}", ref)
+`), "{{ref}}", ref)
 }
 
 // r4HookLockHolders lists the holders of the workflow's mutexes.
@@ -12509,16 +11061,7 @@ spec:
 // this only checks that the name appears somewhere. What every version
 // (base, HEAD unfixed, HEAD fixed) shares is checked at base-compatible
 // strength: the workflow and its entrypoint node.
-const r4UnknownRuntimeTargetManifest = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-dag-unknown-runtime-target
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+var r4UnknownRuntimeTargetManifest = r4Manifest("r4-dag-unknown-runtime-target", `
     dag:
       tasks:
       - name: pick
@@ -12541,7 +11084,7 @@ spec:
       - name: wft
         valueFrom:
           path: /tmp/wft
-`
+`)
 
 func TestRegressionR4_DAGUnknownRuntimeTarget(t *testing.T) {
 	woc := r4RunGen(t, r4UnknownRuntimeTargetManifest,
@@ -12579,16 +11122,7 @@ func TestRegressionR4_DAGUnknownRuntimeTarget(t *testing.T) {
 func r4ItemHookScopeRun(t *testing.T, body string) map[string]string {
 	t.Helper()
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(fmt.Sprintf(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-item-hook-scope
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
+	wf := wfv1.MustUnmarshalWorkflow(fmt.Sprintf(r4Manifest("r4-item-hook-scope", `
     %s
   - name: work
     inputs:
@@ -12604,7 +11138,7 @@ spec:
       parameters:
       - name: x
     container: {image: alpine, command: [echo, "{{inputs.parameters.x}}"]}
-`, body))
+`), body))
 	require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 	cancel, controller := newController(ctx, wf)
 	t.Cleanup(cancel)
@@ -12761,16 +11295,7 @@ func r4B3IndexWorkflow(name string, steps bool) string {
             value: "{{item}}-{{index}}"
         withItems: [a, b]`
 	}
-	return `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: ` + name + `
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main` + body + `
+	return r4Manifest(name, body+`
   - name: echo
     inputs:
       parameters:
@@ -12778,7 +11303,7 @@ spec:
     container:
       image: alpine
       command: [echo, "{{inputs.parameters.message}}"]
-`
+`)
 }
 
 // TestRegressionR4_B3_ItemIndexNotSubstituted: {{index}} is not a workflow
@@ -12817,14 +11342,8 @@ func TestRegressionR4_B3_ItemIndexNotSubstituted(t *testing.T) {
 // runs as the entrypoint (entry "work") or as task A of a DAG (entry
 // "maindag").
 func r4S11RetryWorkflow(name, entry, limit, metric string) *wfv1.Workflow {
-	return wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: ` + name + `
-  namespace: default
-spec:
-  entrypoint: ` + entry + `
+	return wfv1.MustUnmarshalWorkflow(r4SpecManifest(name, `
+  entrypoint: `+entry+`
   templates:
   - name: maindag
     dag:
@@ -12833,11 +11352,11 @@ spec:
         template: work
   - name: work
     retryStrategy:
-      limit: "` + limit + `"
+      limit: "`+limit+`"
       retryPolicy: Always
     metrics:
       prometheus:
-      - name: ` + metric + `
+      - name: `+metric+`
         help: g
         labels:
         - key: status
@@ -12848,7 +11367,7 @@ spec:
     container:
       image: alpine
       command: [echo, hi]
-`)
+`))
 }
 
 // r4S11Denied is the pod-create rejection r4S11 tests use to make every
@@ -13032,14 +11551,8 @@ func TestRegressionR4_S11_RetryMetricNotFrozenByPassedAttempt(t *testing.T) {
 			ctx := logging.TestContext(t.Context())
 			name := "r4-s11-frozen-" + entry
 			metric := "r4_s11_frozen_" + entry
-			wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: ` + name + `
-  namespace: default
-spec:
-  entrypoint: ` + entry + `
+			wf := wfv1.MustUnmarshalWorkflow(r4SpecManifest(name, `
+  entrypoint: `+entry+`
   templates:
   - name: maindag
     dag:
@@ -13052,14 +11565,14 @@ spec:
       retryPolicy: Always
     metrics:
       prometheus:
-      - name: ` + metric + `
+      - name: `+metric+`
         help: count by status
         labels:
         - key: status
           value: "{{status}}"
         counter:
           value: "1"
-      - name: ` + metric + `_succeeded
+      - name: `+metric+`_succeeded
         help: count of successes
         when: "{{status}} == Succeeded"
         counter:
@@ -13072,7 +11585,7 @@ spec:
     container:
       image: alpine
       command: [echo, hi]
-`)
+`))
 			require.NoError(t, validate.Workflow(ctx, nil, nil, wf.DeepCopy(), nil, validate.Opts{}))
 			cancel, controller := newController(ctx, wf)
 			defer cancel()
@@ -13150,13 +11663,7 @@ func TestRegressionR4_S11_MemoHitRetryExportsGlobal(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cache := "r4-s11-memo-retry-" + tc.name
-			woc := r4MetricsRun(t, `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: r4-s11-memo-retry-`+tc.name+`
-  namespace: default
-spec:
+			woc := r4MetricsRun(t, r4SpecManifest("r4-s11-memo-retry-"+tc.name, `
   entrypoint: entry
   templates:
   - name: entry`+tc.entry+`
@@ -13177,7 +11684,7 @@ spec:
         globalName: g
         valueFrom:
           path: /tmp/p
-`+r4GlobalTemplates, 0, r4MemoCache(t, cache, "M"), nil)
+`+r4GlobalTemplates), 0, r4MemoCache(t, cache, "M"), nil)
 			assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 			a := woc.wf.Status.Nodes.FindByDisplayName("a")
 			require.NotNil(t, a)
