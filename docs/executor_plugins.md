@@ -354,7 +354,7 @@ See [`executor-plugin-artifacts.yaml`](https://github.com/argoproj/argo-workflow
 When the Executor Plugin replies with a `Succeeded`, `Failed` or `Error` phase, the Agent uploads the output artifacts to the [artifact repository](configure-artifact-repository.md), as the `wait` container does for a container template.
 Archive strategies, keys, optional artifacts and [artifact garbage collection](walk-through/artifacts.md#artifact-garbage-collection) work as they do for container templates.
 A required output artifact that is missing turns a `Succeeded` node into an `Error` one.
-`{{pod.name}}` and `{{node.taskName}}` in the artifact repository's key format are the name the node's Pod would have had.
+`{{pod.name}}` and `{{node.taskName}}` in the artifact repository's key format are both the name the node's Pod would have had.
 
 An Executor Plugin can also store an output artifact itself, and reply with its location:
 
