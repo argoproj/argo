@@ -707,21 +707,6 @@ func (woc *wfOperationCtx) allArtifactsDeleted() bool {
 	return true
 }
 
-// storedNodeTemplate returns the template a node ran, as the workflow stores
-// it, or nil if the workflow does not. Unlike GetNodeTemplate, it tells apart
-// templates of the same name in different WorkflowTemplates, and never
-// fetches a template or marks the node failed.
-func (woc *wfOperationCtx) storedNodeTemplate(node *wfv1.NodeStatus) *wfv1.Template {
-	scope, name := node.GetTemplateScope()
-	if tmpl := woc.wf.GetStoredTemplate(scope, name, node); tmpl != nil {
-		return tmpl
-	}
-	if node.TemplateRef != nil || scope != wfv1.ResourceScopeLocal {
-		return nil
-	}
-	return woc.wf.GetTemplateByName(node.TemplateName)
-}
-
 // artifactsToGC returns the output artifacts of a node that are artifact GC's
 // to delete: all of a pod's, and those a plugin's template declares. A plugin
 // may also report artifacts it only refers to, which are not the workflow's
@@ -731,7 +716,9 @@ func (woc *wfOperationCtx) artifactsToGC(node *wfv1.NodeStatus) wfv1.Artifacts {
 	case wfv1.NodeTypePod:
 		return node.GetOutputs().GetArtifacts()
 	case wfv1.NodeTypePlugin:
-		tmpl := woc.storedNodeTemplate(node)
+		// the template the node ran, as the workflow stores it: one of the same
+		// name in another WorkflowTemplate declares other artifacts
+		tmpl := woc.wf.GetTemplateFromSnapshot(woc.wf.GetNodeTemplateKey(node))
 		if tmpl == nil {
 			return nil
 		}
