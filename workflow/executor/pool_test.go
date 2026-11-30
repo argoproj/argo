@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -225,6 +226,43 @@ func TestWipeEmptyDirs_KeepsTheWorkingDir(t *testing.T) {
 			assert.NoDirExists(t, filepath.Join(workingDir, "dir"))
 			assert.NoDirExists(t, filepath.Join(vol, "other"))
 		})
+	}
+}
+
+// A file or a symlink a task left where main's workingDir, or a directory
+// leading to it, should be is removed, so main can make the directory again.
+func TestWipeEmptyDirs_RemovesWhatReplacedTheWorkingDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	for _, at := range []string{"job", "work"} {
+		for _, kind := range []string{"file", "symlink"} {
+			t.Run(at+"/"+kind, func(t *testing.T) {
+				root := t.TempDir()
+				vol := filepath.Join(root, "vol")
+				workingDir := filepath.Join(vol, "work", "job")
+				tmpl := wfv1.Template{Container: &apiv1.Container{WorkingDir: workingDir, VolumeMounts: []apiv1.VolumeMount{{Name: "empty", MountPath: vol}}}}
+				ctx, we := newPoolExecutor(t, root, "task-1", TaskConfig{NodeID: "node-1", Template: tmpl, EmptyDirs: []string{vol}}, &recordingSink{})
+				path := workingDir
+				if at == "work" {
+					path = filepath.Dir(workingDir)
+				}
+				require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+				if kind == "file" {
+					writeFile(t, path)
+				} else {
+					target := t.TempDir()
+					writeFile(t, filepath.Join(target, "outside"))
+					require.NoError(t, os.Symlink(target, path))
+				}
+
+				require.NoError(t, wipeEmptyDirs.Run(ctx, we))
+
+				_, err := os.Lstat(path)
+				require.ErrorIs(t, err, fs.ErrNotExist)
+				require.NoError(t, os.MkdirAll(workingDir, 0o755), "main can make its working directory again")
+			})
+		}
 	}
 }
 

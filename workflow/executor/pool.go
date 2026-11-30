@@ -402,7 +402,9 @@ func (we *WorkflowExecutor) wipeEmptyDirs() error {
 
 // emptyDirExcept removes everything in dir except mounts, the directories
 // in keep, and the directories leading to either, whose contents it empties
-// in turn.
+// in turn. Anything else at those paths, such as a file or a symlink a task
+// left in place of a kept directory, is removed, so main can make the
+// directory again.
 func emptyDirExcept(dir string, mounts, keep []string) error {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -423,6 +425,8 @@ func emptyDirExcept(dir string, mounts, keep []string) error {
 		case slices.Contains(keep, path) || slices.ContainsFunc(mounts, leadsTo) || slices.ContainsFunc(keep, leadsTo):
 			if e.IsDir() {
 				errs = append(errs, emptyDirExcept(path, mounts, keep))
+			} else {
+				errs = append(errs, os.RemoveAll(path))
 			}
 		default:
 			errs = append(errs, os.RemoveAll(path))
