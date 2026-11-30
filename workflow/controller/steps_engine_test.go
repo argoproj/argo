@@ -51,8 +51,7 @@ func stepsEngineWithFakeReconciler(ctx context.Context, t *testing.T) (*Engine, 
 	cancel, controller := newController(ctx, wf)
 	t.Cleanup(cancel)
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	mainNode, err := woc.wf.GetNodeByName(wf.Name)
 	require.NoError(t, err)
@@ -140,8 +139,7 @@ func TestStepsEngine_WithItemsRetryBackoffKeepsRunning(t *testing.T) {
 	wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows("").Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
 	require.Len(t, pods.Items, 1)
@@ -154,8 +152,7 @@ func TestStepsEngine_WithItemsRetryBackoffKeepsRunning(t *testing.T) {
 	attempt.FinishedAt = metav1.Time{Time: time.Now()}
 	woc.wf.Status.Nodes[attempt.ID] = *attempt
 
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	retryNode := woc.wf.Status.Nodes.FindByDisplayName("A(0:x)")
 	require.NotNil(t, retryNode)
@@ -199,10 +196,7 @@ spec:
 func TestStepsEngine_WhenClauses(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
 	wf := wfv1.MustUnmarshalWorkflow(stepsWhenClauses)
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	skipped := woc.wf.Status.Nodes.FindByDisplayName("skip-me")
 	require.NotNil(t, skipped)
@@ -250,13 +244,9 @@ spec:
 func TestStepsEngine_ContinueOnFailedRollsUp(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
 	wf := wfv1.MustUnmarshalWorkflow(stepsContinueOnFailed)
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	stepA := woc.wf.Status.Nodes.FindByDisplayName("step-a")
 	require.NotNil(t, stepA)

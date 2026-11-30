@@ -303,11 +303,7 @@ spec:
     container:
       image: argoproj/argosay:v2
 `)
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
@@ -365,11 +361,7 @@ spec:
 `)
 	hook := logging.NewTestHook()
 	ctx := logging.WithLogger(t.Context(), logging.NewTestLogger(logging.Debug, logging.Text, hook))
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	operateWorkflow(ctx, t, wf)
 
 	var found *logging.TestEntry
 	for _, e := range hook.AllEntries() {
@@ -413,10 +405,7 @@ spec:
     container:
       image: busybox
 `)
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	tmpl := woc.execWf.GetTemplateByName("main")
 	tmplCtx, err := woc.createTemplateContext(ctx, wfv1.ResourceScopeLocal, "")

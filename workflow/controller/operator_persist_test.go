@@ -65,8 +65,7 @@ func TestPersistWithoutLargeWfSupport(t *testing.T) {
 	require.NoError(t, err)
 
 	controller.offloadNodeStatusRepo, controller.hydrator = getMockDBCtx(fmt.Errorf("not found"), false)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.False(t, wf.Status.IsOffloadNodeStatus())
@@ -87,8 +86,7 @@ func TestPersistErrorWithoutLargeWfSupport(t *testing.T) {
 	require.NoError(t, err)
 
 	controller.offloadNodeStatusRepo, controller.hydrator = getMockDBCtx(errors.New("23324", "test"), false)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	operate(ctx, wf, controller)
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, wfv1.WorkflowError, wf.Status.Phase)
@@ -108,8 +106,7 @@ func TestPersistWithLargeWfSupport(t *testing.T) {
 	require.NoError(t, err)
 
 	controller.offloadNodeStatusRepo, controller.hydrator = getMockDBCtx(nil, true)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
@@ -137,8 +134,7 @@ func TestPersistErrorWithLargeWfSupport(t *testing.T) {
 	require.NoError(t, err)
 
 	controller.offloadNodeStatusRepo, controller.hydrator = getMockDBCtx(errors.New("23324", "test"), true)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)

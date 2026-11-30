@@ -24,15 +24,13 @@ func TestWFDefaultsWithWorkflow(t *testing.T) {
 	defer cancel()
 
 	controller.Config.WorkflowDefaults = wfDefault
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	assert.Equal(woc.wf.Spec, wfResult.Spec)
 	assert.Contains(woc.wf.Labels, "testLabel")
 	assert.Contains(woc.wf.Annotations, "testAnnotation")
 
 	wf1.Spec.Entrypoint = ""
-	woc = newWorkflowOperationCtx(ctx, wf1, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, wf1, controller)
 	assert.Equal(woc.wf.Spec, wfResult.Spec)
 	assert.Contains(woc.wf.Labels, "testLabel")
 	assert.Contains(woc.wf.Annotations, "testAnnotation")

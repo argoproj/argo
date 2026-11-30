@@ -51,8 +51,7 @@ func TestSyncErrorWorkflowLevel(t *testing.T) {
 		wf := wfv1.MustUnmarshalWorkflow(wfWithWorkflowLevelSemaphore)
 		wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
 		require.NoError(t, err)
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wf, controller)
 		return woc
 	}
 
@@ -81,8 +80,7 @@ func TestSyncTransientErrorNodeLevel(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow(wfWithSemaphore)
 	wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	assert.NotEqual(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 	require.NotEmpty(t, woc.wf.Status.Nodes)

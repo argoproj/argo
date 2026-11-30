@@ -126,9 +126,7 @@ func TestSingleDependency(t *testing.T) {
 		require.NoError(t, err)
 		wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 		require.NoError(t, err)
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-		woc.operate(ctx)
+		woc := operate(ctx, wf, controller)
 		// Mark the status of the pod according to the test
 		if _, ok := statusMap[status]; ok {
 			makePodsPhase(ctx, woc, statusMap[status])
@@ -136,8 +134,7 @@ func TestSingleDependency(t *testing.T) {
 			makePodsPhase(ctx, woc, v1.PodPending)
 		}
 
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, woc.wf, controller)
 		found := false
 		for _, node := range woc.wf.Status.Nodes {
 			if strings.Contains(node.Name, "TestSingle") {
@@ -155,19 +152,9 @@ func TestSingleDependency(t *testing.T) {
 // Tests ability to reference workflow parameters from within top level spec fields (e.g. spec.volumes)
 func TestArtifactResolutionWhenSkippedDAG(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
+	controller, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/dag/artifact-resolution-when-skipped-dag.yaml"))
 
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/artifact-resolution-when-skipped-dag.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
-
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 }
 
@@ -647,16 +634,7 @@ func TestRetryStrategyNodes(t *testing.T) {
 
 func TestOnExitDAGPhase(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/on-exit-node-dag-phase.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/dag/on-exit-node-dag-phase.yaml"))
 
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 
@@ -793,8 +771,7 @@ func TestEvaluateDependsLogicWhenDaemonFailed(t *testing.T) {
 	woc.wf.Status.Nodes[aNode.ID] = *aNode
 
 	// Second operate: should schedule B because A is daemoned (treated as fulfilled)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	bNode := woc.wf.Status.Nodes.FindByDisplayName("B")
 	require.NotNil(t, bNode, "B should be scheduled when A is daemoned and running")
@@ -806,8 +783,7 @@ func TestEvaluateDependsLogicWhenDaemonFailed(t *testing.T) {
 	woc.wf.Status.Nodes[aNode.ID] = *aNode
 	bNode.Phase = wfv1.NodeRunning
 	woc.wf.Status.Nodes[bNode.ID] = *bNode
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	bNode = woc.wf.Status.Nodes.FindByDisplayName("B")
 	require.NotNil(t, bNode)
 	assert.Equal(t, wfv1.NodeRunning, bNode.Phase, "a running dependant is not affected by its daemon dependency failing")
@@ -875,8 +851,7 @@ func TestDaemonRetryOnFailure(t *testing.T) {
 	woc.wf.Status.Nodes[podNode.ID] = *podNode
 
 	// Second operate: A is daemoned + running → B should be scheduled
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	bNode := woc.wf.Status.Nodes.FindByDisplayName("B")
 	assert.NotNil(t, bNode, "B should be scheduled when A is daemoned and running")
@@ -890,8 +865,7 @@ func TestDaemonRetryOnFailure(t *testing.T) {
 	woc.wf.Status.Nodes[podNode.ID] = *podNode
 
 	// Third operate: should detect daemon failure and create a retry A(1)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// The retry node should no longer be daemoned
 	retryNode = woc.wf.Status.Nodes.FindByDisplayName("A")
@@ -906,67 +880,29 @@ func TestDaemonRetryOnFailure(t *testing.T) {
 // Tests whether assessPhase marks a DAG as successful when it contains failed tasks with continueOn failed
 func TestDagAssessPhaseContinueOnExpandedTaskVariables(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-assess-phase-continue-on-expanded-task-variables.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	controller, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-assess-phase-continue-on-expanded-task-variables.yaml"))
+	woc = operate(ctx, woc.wf, controller)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 }
 
 // Tests whether assessPhase marks a DAG as successful when it contains failed tasks with continueOn failed
 func TestDagAssessPhaseContinueOnExpandedTask(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-assess-phase-continue-on-expanded-task.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	controller, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-assess-phase-continue-on-expanded-task.yaml"))
+	woc = operate(ctx, woc.wf, controller)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 }
 
 func TestDAGWithParamAndGlobalParam(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-with-param-and-global-param.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-with-param-and-global-param.yaml"))
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 }
 
 // This tests that a DAG with retry strategy in its tasks fails successfully when terminated
 func TestTerminatingDAGWithRetryStrategyNodes(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/terminating-dag-with-retry-strategy-nodes.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/dag/terminating-dag-with-retry-strategy-nodes.yaml"))
 	assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 }
 
@@ -974,16 +910,7 @@ func TestTerminatingDAGWithRetryStrategyNodes(t *testing.T) {
 
 func TestOnExitNonLeaf(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/on-exit-non-leaf.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	controller, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/dag/on-exit-non-leaf.yaml"))
 	retryNode, err := woc.wf.GetNodeByName("exit-handler-bug-example.step-2.onExit")
 	require.NoError(t, err)
 	assert.NotNil(t, retryNode)
@@ -995,8 +922,7 @@ func TestOnExitNonLeaf(t *testing.T) {
 
 	retryNode.Phase = wfv1.NodeSucceeded
 	woc.wf.Status.Nodes[retryNode.ID] = *retryNode
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	retryNode, err = woc.wf.GetNodeByName("exit-handler-bug-example.step-3")
 	require.NoError(t, err)
 	assert.NotNil(t, retryNode)
@@ -1006,16 +932,7 @@ func TestOnExitNonLeaf(t *testing.T) {
 
 func TestDagTargetTaskOnExit(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-target-task-on-exit.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-target-task-on-exit.yaml"))
 	onExitNode, err := woc.wf.GetNodeByName("dag-primay-branch-6bnnl.A.onExit")
 	require.NoError(t, err)
 	assert.NotNil(t, onExitNode)
@@ -1025,27 +942,14 @@ func TestDagTargetTaskOnExit(t *testing.T) {
 
 func TestFailsWithParamDAG(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/fails-with-param-dag.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/dag/fails-with-param-dag.yaml"))
 	assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 }
 
 func TestDAGReferTaskAggregatedOutputs(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-outputs-refer-task-aggregated-ouputs.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	dagNode := woc.wf.Status.Nodes.FindByDisplayName("parameter-aggregation-dag-h8b82")
 	require.NotNil(t, dagNode)
@@ -1058,11 +962,7 @@ func TestDAGReferTaskAggregatedOutputs(t *testing.T) {
 func TestDagHttpChildrenAssigned(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-http-children-assigned.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	dagNode := woc.wf.Status.Nodes.FindByDisplayName("good2")
 	assert.NotNil(t, dagNode)
@@ -1093,15 +993,13 @@ func TestRetryTypeDagTaskRunExitNodeAfterCompleted(t *testing.T) {
 
 	// exitNode succeeded
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	onExitNode = woc.wf.Status.Nodes.FindByDisplayName("printA.onExit")
 	assert.Equal(t, wfv1.NodeSucceeded, onExitNode.Phase)
 	assert.True(t, onExitNode.NodeFlag.Hooked)
 
 	// run next DAGTask
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	nextDAGTaskNode := woc.wf.Status.Nodes.FindByDisplayName("dependencyTesting")
 	require.NotNil(t, nextDAGTaskNode)
 	assert.Equal(t, wfv1.NodeRunning, nextDAGTaskNode.Phase)
@@ -1166,16 +1064,7 @@ func TestDagWftmplHookWithRetry(t *testing.T) {
 // non-TaskGroup ancestors, so tasks.<taskgroup>.id was unavailable and caused a requeue.
 func TestDAGTaskGroupIDReference(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-task-group-id-ref.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-task-group-id-ref.yaml"))
 
 	// Verify the use-id task was created (not stuck in requeue due to missing variable)
 	useIDNode := woc.wf.Status.Nodes.FindByDisplayName("use-id")
@@ -1196,16 +1085,7 @@ func TestDAGTaskGroupIDReference(t *testing.T) {
 // With the fix, the when clause is resolved first, evaluates to false, and B is skipped early.
 func TestDAGWhenSkipNoRequeue(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-when-skip-no-requeue.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-when-skip-no-requeue.yaml"))
 
 	// Workflow should succeed: A was skipped, B's when evaluated false so B was also skipped
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
@@ -1224,11 +1104,7 @@ func TestDAGWhenSkipNoRequeue(t *testing.T) {
 func TestDAGSkippedOutputRef(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-skipped-output-ref.yaml")
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	// stage-c must resolve to a terminal error, not get stuck in a requeue loop
 	nodeC := woc.wf.Status.Nodes.FindByDisplayName("stage-c")
@@ -1298,8 +1174,7 @@ func TestDAGOmittedOutputRefTerminalError(t *testing.T) {
 	// Re-operate until the workflow is fulfilled (stage-b omitted -> stage-c arg error). Extra cycles
 	// exercise the path where stage-c's node already exists when the terminal error is raised again.
 	for i := 0; i < 3 && !woc.wf.Status.Fulfilled(); i++ {
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, woc.wf, controller)
 	}
 
 	nodeB := woc.wf.Status.Nodes.FindByDisplayName("stage-b")
@@ -1321,16 +1196,7 @@ func TestDAGOmittedOutputRefTerminalError(t *testing.T) {
 // template before individual task "when" conditions are checked.
 func TestDAGWhenExprSkipEval(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-when-expr-skip-eval.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-when-expr-skip-eval.yaml"))
 
 	// Workflow should succeed: B's when clause evaluates to false so B should be skipped
 	// without evaluating B's argument expressions.
@@ -1343,16 +1209,7 @@ func TestDAGWhenExprSkipEval(t *testing.T) {
 
 func TestTerminateDAGWithMaxDurationLimitExpiredAndMoreAttempts(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/terminate-dag-with-max-duration-limit-expired-and-more-attempts.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	controller, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/dag/terminate-dag-with-max-duration-limit-expired-and-more-attempts.yaml"))
 
 	retryNode, err := woc.wf.GetNodeByName("dag-diamond-dj7q5.A")
 	require.NoError(t, err)
@@ -1360,8 +1217,7 @@ func TestTerminateDAGWithMaxDurationLimitExpiredAndMoreAttempts(t *testing.T) {
 	assert.Equal(t, wfv1.NodeFailed, retryNode.Phase)
 	assert.Contains(t, retryNode.Message, "Max duration limit exceeded")
 
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// This is the crucial part of the test
 	assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
@@ -1449,8 +1305,7 @@ func TestRound2I_DaemonedFailedDepExplicitQualifier(t *testing.T) {
 	aNode.Message = "daemon pod exited with code 1"
 	woc.wf.Status.Nodes[aNode.ID] = *aNode
 
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// B should be scheduled because A.Failed is now true.
 	// Bug: IsDaemoned() fires for A (because Daemoned=true) before checking Phase=Failed,
@@ -1527,8 +1382,7 @@ func TestRound2I_RunningRetryNodeFailsInSamePass(t *testing.T) {
 	// Cycle 2: A(0) fails (limit=0, no retries): the walk should (a) call
 	// executeTask(A) to mark A as Failed, (b) schedule B
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// A should be marked Failed after processNodeRetries runs via executeTask
 	retryNode = woc.wf.Status.Nodes.FindByDisplayName("A")
@@ -1602,8 +1456,7 @@ func TestOperatorIntegration_DaemonDepSchedulesDownstreamDefaultDepends(t *testi
 	woc.wf.Status.Nodes[aNode.ID] = *aNode
 
 	// Cycle 2: A is daemoned+running -> B should be scheduled
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	bNode := woc.wf.Status.Nodes.FindByDisplayName("B")
 	assert.NotNil(t, bNode, "B should be scheduled when A is daemoned and running with default depends")
@@ -1644,16 +1497,7 @@ spec:
 // Waiting would deadlock (B waits for A.Succeeded → DAG waits for B → never completes).
 func TestOperatorIntegration_DaemonDepExplicitSucceededOmitsB(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow(testOperatorIntDaemonDepExplicitSucceeded)
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	controller, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow(testOperatorIntDaemonDepExplicitSucceeded))
 
 	makePodsPhase(ctx, woc, v1.PodRunning)
 	aNode := woc.wf.Status.Nodes.FindByDisplayName("A")
@@ -1662,8 +1506,7 @@ func TestOperatorIntegration_DaemonDepExplicitSucceededOmitsB(t *testing.T) {
 	aNode.Daemoned = &daemon
 	woc.wf.Status.Nodes[aNode.ID] = *aNode
 
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// B should be omitted — A.Succeeded is unsatisfiable for a running daemon
 	bNode := woc.wf.Status.Nodes.FindByDisplayName("B")
@@ -1734,8 +1577,7 @@ func TestOperatorIntegration_DeadDaemonRetry(t *testing.T) {
 	woc.wf.Status.Nodes[podNode.ID] = *podNode
 
 	// Cycle 2: A(0) is daemoned+running -> B should be scheduled
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	bNode := woc.wf.Status.Nodes.FindByDisplayName("B")
 	require.NotNil(t, bNode, "B should be scheduled when A is daemoned and running")
@@ -1749,8 +1591,7 @@ func TestOperatorIntegration_DeadDaemonRetry(t *testing.T) {
 	woc.wf.Status.Nodes[podNode.ID] = *podNode
 
 	// Cycle 3: should detect failure and create retry attempt A(1)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	retryAttempt := woc.wf.Status.Nodes.FindByDisplayName("A(1)")
 	assert.NotNil(t, retryAttempt,
@@ -1805,8 +1646,7 @@ func TestOperatorIntegration_RetryExhaustedDownstreamOmitted(t *testing.T) {
 
 	// A(0) fails
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// A(0) failed, A(1) should be created (retry limit=1 means 1 retry)
 	a1Node := woc.wf.Status.Nodes.FindByDisplayName("A(1)")
@@ -1814,8 +1654,7 @@ func TestOperatorIntegration_RetryExhaustedDownstreamOmitted(t *testing.T) {
 
 	// A(1) fails too -> retry exhausted
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// A (retry node) should be Failed
 	retryNode := woc.wf.Status.Nodes.FindByDisplayName("A")
@@ -1887,8 +1726,7 @@ func TestOperatorIntegration_RetryErrorEnhancedDepends(t *testing.T) {
 	woc.wf.Status.Nodes[a0Node.ID] = *a0Node
 
 	// Cycle 2: A(0) errored, retry exhausted (limit=0) -> A should be Error
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	retryNode := woc.wf.Status.Nodes.FindByDisplayName("A")
 	require.NotNil(t, retryNode)
@@ -1960,8 +1798,7 @@ func TestOperatorIntegration_TaskGroupAllSucceedDownstreamProceeds(t *testing.T)
 
 	// Both children succeed
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// TaskGroup A should be Succeeded
 	tgNode = woc.wf.Status.Nodes.FindByDisplayName("A")
@@ -2023,8 +1860,7 @@ func TestOperatorIntegration_TaskGroupChildFailsDAGFails(t *testing.T) {
 	// Mark all pods as failed (at least one will fail)
 	makePodsPhase(ctx, woc, v1.PodFailed)
 
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// TaskGroup A should be Failed
 	tgNode := woc.wf.Status.Nodes.FindByDisplayName("A")
@@ -2090,8 +1926,7 @@ func TestOperatorIntegration_FailFastFalseChecksAllLeaves(t *testing.T) {
 
 	// Both A and B fail
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// A and B should be Failed
 	aNode = woc.wf.Status.Nodes.FindByDisplayName("A")
@@ -2160,8 +1995,7 @@ func TestOperatorIntegration_ContinueOnAbsorbsFailure(t *testing.T) {
 
 	// A fails
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// A should be Failed
 	aNode := woc.wf.Status.Nodes.FindByDisplayName("A")
@@ -2228,20 +2062,17 @@ func TestOperatorIntegration_DaemonWorkflowCompletes(t *testing.T) {
 	woc.wf.Status.Nodes[aNode.ID] = *aNode
 
 	// Cycle 2: A is daemoned+running -> B should be scheduled
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	bNode := woc.wf.Status.Nodes.FindByDisplayName("B")
 	require.NotNil(t, bNode, "B should be scheduled when A is daemoned and running")
 
 	// B succeeds (makePodsPhase sets ALL pods to succeeded, including daemon)
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// Additional cycle for convergence
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// Workflow should complete (Succeeded)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase,
@@ -2295,8 +2126,7 @@ func TestOperatorIntegration_RetrySucceededParentOutputs(t *testing.T) {
 
 	// A(0) fails
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// A(1) should be created
 	a1Node := woc.wf.Status.Nodes.FindByDisplayName("A(1)")
@@ -2304,8 +2134,7 @@ func TestOperatorIntegration_RetrySucceededParentOutputs(t *testing.T) {
 
 	// A(1) succeeds
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// Retry node A should be Succeeded
 	retryNode := woc.wf.Status.Nodes.FindByDisplayName("A")
@@ -2371,8 +2200,7 @@ func TestOperatorIntegration_CascadingOmissionDiamond(t *testing.T) {
 
 	// A fails
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// A should be Failed
 	aNode := woc.wf.Status.Nodes.FindByDisplayName("A")
@@ -2380,8 +2208,7 @@ func TestOperatorIntegration_CascadingOmissionDiamond(t *testing.T) {
 	assert.Equal(t, wfv1.NodeFailed, aNode.Phase)
 
 	// Run another cycle to let omission cascade
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// B should be Omitted
 	bNode := woc.wf.Status.Nodes.FindByDisplayName("B")
@@ -2459,17 +2286,14 @@ func TestOperatorIntegration_WithItemsRetryComposition(t *testing.T) {
 
 	// First attempt of all items: both fail
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// Now retry attempts should be created. Let them succeed.
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// May need extra cycles for convergence
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// TaskGroup A should be Succeeded
 	tgNode = woc.wf.Status.Nodes.FindByDisplayName("A")
@@ -2536,8 +2360,7 @@ func TestOperatorIntegration_MultipleRetriesParallel(t *testing.T) {
 
 	// A(0) and B(0) both fail
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// A(1) and B(1) should be created
 	a1Node := woc.wf.Status.Nodes.FindByDisplayName("A(1)")
@@ -2547,8 +2370,7 @@ func TestOperatorIntegration_MultipleRetriesParallel(t *testing.T) {
 
 	// A(1) and B(1) both succeed
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// Retry nodes should be Succeeded
 	aNode = woc.wf.Status.Nodes.FindByDisplayName("A")
@@ -2609,8 +2431,7 @@ func TestOperatorIntegration_RetryOnErrorPolicyDoesNotRetryFailed(t *testing.T) 
 
 	// A(0) fails with Failed phase (not Error)
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// A(1) should NOT be created because OnError policy does not retry Failed
 	a1Node := woc.wf.Status.Nodes.FindByDisplayName("A(1)")
@@ -2674,8 +2495,7 @@ func TestOperatorIntegration_StepsSequentialExecution(t *testing.T) {
 
 	// step-a succeeds
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// step-b should now be scheduled
 	stepBNode = woc.wf.Status.Nodes.FindByDisplayName("step-b")
@@ -2683,8 +2503,7 @@ func TestOperatorIntegration_StepsSequentialExecution(t *testing.T) {
 
 	// step-b succeeds
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// Workflow should succeed
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
@@ -2752,8 +2571,7 @@ func TestOperatorBugfix_DeadDaemonChildTriggersRetry(t *testing.T) {
 	woc.wf.Status.Nodes[podNode.ID] = *podNode
 
 	// Cycle 2: A(0) is daemoned+running -> B should be scheduled
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	bNode := woc.wf.Status.Nodes.FindByDisplayName("B")
 	require.NotNil(t, bNode, "B should be scheduled when A is daemoned and running")
@@ -2770,8 +2588,7 @@ func TestOperatorBugfix_DeadDaemonChildTriggersRetry(t *testing.T) {
 	woc.wf.Status.Nodes[podNode.ID] = *podNode
 
 	// Cycle 3: should detect failure and create retry attempt A(1) despite stale Daemoned
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	retryAttempt := woc.wf.Status.Nodes.FindByDisplayName("A(1)")
 	assert.NotNil(t, retryAttempt,
@@ -2829,8 +2646,7 @@ func TestOperatorBugfix_TaskGroupStaleSucceededWithFailedChild(t *testing.T) {
 
 	// Mark all pods as failed (simulates at least one child failing)
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// TaskGroup A should be Failed
 	tgNode = woc.wf.Status.Nodes.FindByDisplayName("A")
@@ -2895,18 +2711,15 @@ func TestOperatorBugfix_TaskGroupRetryExhaustedFails(t *testing.T) {
 
 	// A(0:x)(0) fails
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// A(0:x)(1) should be created (retry)
 	// The retry node naming can vary; let's just proceed to fail again
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// Extra cycle for convergence
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// TaskGroup A should be Failed
 	tgNode = woc.wf.Status.Nodes.FindByDisplayName("A")
@@ -2997,8 +2810,7 @@ func TestOperatorBugfix_FailFastFalseErrorPreserved(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// A should be Error, B should be Failed
 	aNode = woc.wf.Status.Nodes.FindByDisplayName("A")
@@ -3071,8 +2883,7 @@ func TestOperatorBugfix_CascadingOmissionChain(t *testing.T) {
 
 	// A fails
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// A should be Failed
 	aNode := woc.wf.Status.Nodes.FindByDisplayName("A")
@@ -3080,10 +2891,8 @@ func TestOperatorBugfix_CascadingOmissionChain(t *testing.T) {
 	assert.Equal(t, wfv1.NodeFailed, aNode.Phase)
 
 	// Run additional cycles to let omission cascade through B->C->D
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
+	woc = operate(ctx, woc.wf, controller)
 
 	// B should be Omitted
 	bNode := woc.wf.Status.Nodes.FindByDisplayName("B")
@@ -3174,8 +2983,7 @@ func TestOperatorBugfix_MultipleDaemonsParallelDependentProceeds(t *testing.T) {
 	woc.wf.Status.Nodes[bNode.ID] = *bNode
 
 	// Cycle 2: both daemons ready -> C should be created
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	cNode := woc.wf.Status.Nodes.FindByDisplayName("C")
 	assert.NotNil(t, cNode,
@@ -3248,8 +3056,7 @@ func TestOperatorBugfix_RetryOnErrorPolicyErrorRetried(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// A(0) should be Error
 	a0Node = woc.wf.Status.Nodes.FindByDisplayName("A(0)")
@@ -3313,8 +3120,7 @@ func TestOperatorBugfix_DiamondDAGAllSucceed(t *testing.T) {
 
 	// A succeeds -> B, C should be created
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	bNode := woc.wf.Status.Nodes.FindByDisplayName("B")
 	require.NotNil(t, bNode, "B should be scheduled after A succeeds")
@@ -3323,16 +3129,14 @@ func TestOperatorBugfix_DiamondDAGAllSucceed(t *testing.T) {
 
 	// B, C succeed -> D should be created
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	dNode := woc.wf.Status.Nodes.FindByDisplayName("D")
 	require.NotNil(t, dNode, "D should be scheduled after B and C succeed")
 
 	// D succeeds -> DAG succeeds
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 }
@@ -3387,8 +3191,7 @@ func TestOperatorBugfix_EnhancedDependsAFailedBRuns(t *testing.T) {
 
 	// A fails
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// A should be Failed
 	aNode = woc.wf.Status.Nodes.FindByDisplayName("A")
@@ -3406,8 +3209,7 @@ func TestOperatorBugfix_EnhancedDependsAFailedBRuns(t *testing.T) {
 
 	// B succeeds
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// DAG should succeed (A.Failed condition was satisfied, B completed successfully)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase,
@@ -3465,13 +3267,11 @@ func TestOperatorEdge_RetryDepFailedBlocksDependent(t *testing.T) {
 
 	// A(0) fails -> retry A(1)
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// A(1) fails -> retries exhausted
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// Retry node A should be Failed
 	aNode := woc.wf.Status.Nodes.FindByDisplayName("A")
@@ -3545,8 +3345,7 @@ func TestOperatorEdge_RetryDaemonDepFulfillsDefaultDepends(t *testing.T) {
 	woc.wf.Status.Nodes[a0Node.ID] = *a0Node
 
 	// Cycle 2: A(0) is daemoned -> B should be scheduled
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	bNode := woc.wf.Status.Nodes.FindByDisplayName("B")
 	assert.NotNil(t, bNode,
@@ -3613,8 +3412,7 @@ func TestOperatorEdge_RetryDaemonDepExplicitSucceededOmitsB(t *testing.T) {
 
 	// Cycle 2: A is daemoned+running; B depends on A.Succeeded
 	// B should be omitted — A.Succeeded is unsatisfiable for a running daemon
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	bNode := woc.wf.Status.Nodes.FindByDisplayName("B")
 	require.NotNil(t, bNode, "B")
@@ -3671,8 +3469,7 @@ func TestOperatorEdge_AllTasksSucceeded(t *testing.T) {
 
 	// A succeeds -> B, C start
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	bNode := woc.wf.Status.Nodes.FindByDisplayName("B")
 	require.NotNil(t, bNode, "B should be scheduled after A succeeds")
@@ -3681,8 +3478,7 @@ func TestOperatorEdge_AllTasksSucceeded(t *testing.T) {
 
 	// B, C succeed -> DAG succeeds
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 }
@@ -3725,8 +3521,7 @@ func TestOperatorEdge_LeafFailedNoContinueOn(t *testing.T) {
 
 	// A fails
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	aNode := woc.wf.Status.Nodes.FindByDisplayName("A")
 	require.NotNil(t, aNode)
@@ -3783,8 +3578,7 @@ func TestOperatorEdge_ContinueOnAbsorbsFailure(t *testing.T) {
 
 	// A fails
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	aNode := woc.wf.Status.Nodes.FindByDisplayName("A")
 	require.NotNil(t, aNode)
@@ -3800,8 +3594,7 @@ func TestOperatorEdge_ContinueOnAbsorbsFailure(t *testing.T) {
 
 	// B succeeds -> DAG should succeed
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase,
 		"DAG should succeed when continueOn absorbs A's failure and B completes")
@@ -3855,18 +3648,15 @@ func TestOperatorEdge_OmittedLeafInheritsAncestorFailure(t *testing.T) {
 
 	// A fails
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	aNode := woc.wf.Status.Nodes.FindByDisplayName("A")
 	require.NotNil(t, aNode)
 	assert.Equal(t, wfv1.NodeFailed, aNode.Phase)
 
 	// Extra cycles to propagate omission
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
+	woc = operate(ctx, woc.wf, controller)
 
 	// B and C should be Omitted
 	bNode := woc.wf.Status.Nodes.FindByDisplayName("B")
@@ -3910,24 +3700,13 @@ spec:
 // B is omitted and the DAG is Failed.
 func TestOperatorEdge_AllTasksOmitted(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow(testOperatorEdgeAllTasksOmitted)
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	controller, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow(testOperatorEdgeAllTasksOmitted))
 
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// Extra cycle to propagate omission
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	aNode := woc.wf.Status.Nodes.FindByDisplayName("A")
 	require.NotNil(t, aNode)
@@ -3998,8 +3777,7 @@ func TestOperatorEdge_DiamondWithRetry(t *testing.T) {
 
 	// A succeeds -> B(0) and C start
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	bNode := woc.wf.Status.Nodes.FindByDisplayName("B")
 	require.NotNil(t, bNode, "B should be scheduled after A succeeds")
@@ -4010,8 +3788,7 @@ func TestOperatorEdge_DiamondWithRetry(t *testing.T) {
 	// We need to fail all pods first (B(0) fails), then succeed C
 	// Actually makePodsPhase applies to all running pods. Let's fail all then selectively fix C.
 	makePodsPhase(ctx, woc, v1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// Now B(1) should be created; C is failed. Let's fix C manually and succeed B(1).
 	// Actually we need a cleaner approach: succeed C node directly since it's Failed now
@@ -4028,8 +3805,7 @@ func TestOperatorEdge_DiamondWithRetry(t *testing.T) {
 
 	// B(1) succeeds
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// B retry node should be Succeeded
 	bNode = woc.wf.Status.Nodes.FindByDisplayName("B")
@@ -4061,16 +3837,7 @@ spec:
 // immediately on the first operate call (no tasks means the workflow concludes).
 func TestOperatorEdge_EmptyDAG(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow(testOperatorEdgeEmptyDAG)
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow(testOperatorEdgeEmptyDAG))
 
 	// An empty DAG has no tasks that can succeed, so the engine marks it Failed.
 	// The key behaviour is that it terminates immediately (not stuck Running).
@@ -4104,23 +3871,13 @@ spec:
 // dependencies is scheduled immediately on the first operate call.
 func TestOperatorEdge_SingleTaskNoDeps(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow(testOperatorEdgeSingleTaskNoDeps)
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	controller, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow(testOperatorEdgeSingleTaskNoDeps))
 
 	aNode := woc.wf.Status.Nodes.FindByDisplayName("A")
 	assert.NotNil(t, aNode, "A should be scheduled immediately on the first operate call")
 
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 }
@@ -4238,8 +3995,7 @@ func TestOperatorEdge_WideFanOut(t *testing.T) {
 
 	// All succeed
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase,
 		"Wide fan-out DAG should succeed after all tasks complete")
@@ -4313,8 +4069,7 @@ func TestDAGWithSequenceOverDAGTemplate(t *testing.T) {
 	// Cycle 2: the outer engine must re-enter each running inner DAG so it
 	// can observe its leaf pod as Succeeded and mark itself Succeeded. Only
 	// then does the TaskGroup succeed and the dependent "after" task schedule.
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	for i := range 3 {
 		display := fmt.Sprintf("fan(%d:%d)", i, i)
@@ -4329,8 +4084,7 @@ func TestDAGWithSequenceOverDAGTemplate(t *testing.T) {
 
 	// Let the dependent pod finish and verify the whole workflow succeeds.
 	makePodsPhase(ctx, woc, v1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 }
@@ -4376,15 +4130,7 @@ func TestDAGOrphanedTaskGroupCompletes(t *testing.T) {
 // run to completion instead of being immediately failed by the shutdown fast-fail path.
 func TestOnExitDAGNotFailedOnShutdownStop(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/on-exit-dag-with-shutdown-stop.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/dag/on-exit-dag-with-shutdown-stop.yaml"))
 
 	// The onExit DAG should be running, not immediately failed.
 	onExitNode := woc.wf.Status.Nodes.FindByDisplayName("dag-onexit-shutdown.onExit")
@@ -4523,11 +4269,7 @@ func TestDagOmittedTargetMixedFailures(t *testing.T) {
 		t.Run(errored+" errored", func(t *testing.T) {
 			ctx := logging.TestContext(t.Context())
 			wf := wfv1.MustUnmarshalWorkflow(dagOmittedTargetMixedFailures)
-			cancel, controller := newController(ctx, wf)
-			defer cancel()
-
-			woc := newWorkflowOperationCtx(ctx, wf, controller)
-			woc.operate(ctx)
+			controller, woc := operateWorkflow(ctx, t, wf)
 			erroredNode := woc.wf.Status.Nodes.FindByDisplayName(errored)
 			require.NotNil(t, erroredNode)
 
@@ -4544,8 +4286,7 @@ func TestDagOmittedTargetMixedFailures(t *testing.T) {
 				}}
 			}
 			makePodsPhase(ctx, woc, v1.PodFailed, withWaitingContainer)
-			woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-			woc.operate(ctx)
+			woc = operate(ctx, woc.wf, controller)
 
 			for name, want := range map[string]wfv1.NodePhase{
 				"a": wfv1.NodeFailed,
@@ -4726,8 +4467,7 @@ spec:
 `)
 			wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows("").Create(ctx, wf, metav1.CreateOptions{})
 			require.NoError(t, err)
-			woc := newWorkflowOperationCtx(ctx, wf, controller)
-			woc.operate(ctx)
+			woc := operate(ctx, wf, controller)
 
 			pods, err := listPods(ctx, woc)
 			require.NoError(t, err)

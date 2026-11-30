@@ -41,8 +41,7 @@ func TestTracingReconcileSpans(t *testing.T) {
 	controller.tracing = te
 
 	wf := wfv1.MustUnmarshalWorkflow(tracingTestWorkflow)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	// Verify workflow was processed
 	assert.NotEmpty(t, woc.wf.Status.Nodes, "workflow should have nodes after reconciliation")

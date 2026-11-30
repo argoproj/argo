@@ -9,23 +9,13 @@ import (
 
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	"github.com/argoproj/argo-workflows/v4/util/logging"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func operateExample(t *testing.T, file string) *wfOperationCtx {
 	t.Helper()
-	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	t.Cleanup(cancel)
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
 	data, err := os.ReadFile(file)
 	require.NoError(t, err)
-	wf := wfv1.MustUnmarshalWorkflow(data)
-	wf, err = wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := createAndOperateWorkflow(logging.TestContext(t.Context()), t, wfv1.MustUnmarshalWorkflow(data))
 	return woc
 }
 

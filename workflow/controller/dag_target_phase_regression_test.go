@@ -39,11 +39,7 @@ spec:
 `)
 
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, v1.PodFailed)
 	woc.operate(ctx)
 

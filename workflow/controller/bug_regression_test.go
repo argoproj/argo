@@ -116,11 +116,7 @@ spec:
 
 	wf := wfv1.MustUnmarshalWorkflow(wfYAML)
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	build := woc.wf.Status.Nodes.FindByDisplayName("build")
 	require.NotNil(t, build, "target ancestor should be scheduled")
@@ -489,14 +485,10 @@ spec:
 func TestBug_RetryPath_ToleratesLateTags(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
 	wf := wfv1.MustUnmarshalWorkflow(dagRetryConsumerAbsentOptional)
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 	for i := 0; i < 3 && !woc.wf.Status.Fulfilled(); i++ {
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, woc.wf, controller)
 	}
 	nodeC := woc.wf.Status.Nodes.FindByDisplayName("stage-c")
 	require.NotNil(t, nodeC, "stage-c must be materialized as a terminal node")
