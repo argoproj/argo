@@ -134,7 +134,7 @@ At `100`, completion events use `COMPLETED_REQUEUE_TIME_MS`, capped at `DEFAULT_
 This setting alone does not enable completion-triggered scheduling.
 The controller collects duty-cycle timing and utilization samples only when `COMPLETED_REQUEUE_TIME_MS` is enabled.
 
-The controller measures reconciliation from just after acquiring the workflow lock and reading the cached workflow through the end of `operate()`.
+The controller measures reconciliation from just after acquiring the workflow lock and reading the cached workflow until it has finished processing the workflow.
 This includes conversion from the cached object, the workflow deep copy, and hydration (including decompression and fetching offloaded nodes), but excludes time waiting for the workflow lock.
 The existing `operation_duration_seconds` metric still measures only `operate()`.
 It smooths the duration with an exponentially weighted moving average, using 20% of the latest measurement and 80% of the previous average.
