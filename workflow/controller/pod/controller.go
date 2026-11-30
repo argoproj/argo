@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	apiv1 "k8s.io/api/core/v1"
@@ -55,6 +56,11 @@ type Controller struct {
 	callBack      podEventCallback
 	log           logging.Logger
 	restConfig    *rest.Config
+
+	// cleanupMu protects cleanup requests and their workqueue entries.
+	cleanupMu       sync.Mutex
+	cleanupRequests map[string]*podCleanupRequest
+	cleanupSequence uint64
 }
 
 // NewController creates a pod controller
@@ -163,12 +169,7 @@ func (c *Controller) podOrphaned(ctx context.Context, pod *apiv1.Pod) bool {
 		log.Warn(ctx, "workflow is not an unstructured")
 		return true
 	}
-	wf, err := util.FromUnstructured(un)
-	if err != nil {
-		log.Warn(ctx, "workflow unstructured can't be converted to a workflow")
-		return true
-	}
-	return wf.DeletionTimestamp != nil
+	return un.GetDeletionTimestamp() != nil
 }
 
 func podGCFromPod(pod *apiv1.Pod) wfv1.PodGC {

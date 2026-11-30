@@ -93,6 +93,9 @@ var defaultServiceAccount = &apiv1.ServiceAccount{
 // test exporter extract metric values from the metrics subsystem
 var testExporter *telemetry.TestMetricsExporter
 
+// newController builds a test controller from fake API objects and configuration
+// callbacks, then starts and syncs its informers. The returned cancel function
+// stops background work and shuts down the workflow queue.
 func newController(ctx context.Context, options ...any) (context.CancelFunc, *WorkflowController) {
 	// get all the objects and add to the fake
 	var objects, coreObjects []runtime.Object
@@ -153,6 +156,7 @@ func newController(ctx context.Context, options ...any) (context.CancelFunc, *Wo
 		healthzAge:                 5 * time.Minute,
 		maxOperationTime:           30 * time.Second,
 		requeueTime:                10 * time.Second,
+		completionDutyCyclePercent: 20,
 		lastWrittenVersions: lastWrittenVersions{
 			versions: make(map[types.UID]lastWrittenVersion),
 		},
@@ -762,6 +766,48 @@ func TestWorkflowController_archivedWorkflowGarbageCollector(t *testing.T) {
 	defer cancel()
 
 	controller.archivedWorkflowGarbageCollector(logging.TestContext(t.Context()))
+}
+
+func TestWorkflowController_deleteOffloadedNodesForWorkflow_InvokesDeleteIfOld(t *testing.T) {
+	ctx := logging.TestContext(t.Context())
+
+	t.Run("MissingWorkflow", func(t *testing.T) {
+		cancel, controller := newController(ctx)
+		defer cancel()
+
+		mockRepo := &sqldbmocks.OffloadNodeStatusRepo{}
+		mockRepo.On("DeleteIfOld", "missing-uid", "v1").Return(nil)
+		mockRepo.On("DeleteIfOld", "missing-uid", "v2").Return(nil)
+		controller.offloadNodeStatusRepo = mockRepo
+
+		err := controller.deleteOffloadedNodesForWorkflow(ctx, "missing-uid", []string{"v1", "v2"})
+		require.NoError(t, err)
+		mockRepo.AssertExpectations(t)
+	})
+
+	t.Run("LiveWorkflowSkipsCurrentVersion", func(t *testing.T) {
+		wf := &wfv1.Workflow{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "live-wf",
+				Namespace: "argo",
+				UID:       "live-uid",
+			},
+			Status: wfv1.WorkflowStatus{
+				OffloadNodeStatusVersion: "v2",
+			},
+		}
+		cancel, controller := newController(ctx, wf)
+		defer cancel()
+
+		mockRepo := &sqldbmocks.OffloadNodeStatusRepo{}
+		// v2 is live so it must NOT be deleted. Only v1 (old) should be deleted with DeleteIfOld.
+		mockRepo.On("DeleteIfOld", "live-uid", "v1").Return(nil)
+		controller.offloadNodeStatusRepo = mockRepo
+
+		err := controller.deleteOffloadedNodesForWorkflow(ctx, "live-uid", []string{"v1", "v2"})
+		require.NoError(t, err)
+		mockRepo.AssertExpectations(t)
+	})
 }
 
 // TestWorkflowController_archiveWorkflowAux_ArchivesOnce pins that a successfully
