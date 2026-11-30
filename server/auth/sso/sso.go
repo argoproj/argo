@@ -490,7 +490,9 @@ func unverifiedIssuer(raw string) string {
 	if err != nil {
 		return ""
 	}
-	var c jwt.Claims
+	var c struct {
+		Issuer string `json:"iss"`
+	}
 	if err := tok.UnsafeClaimsWithoutVerification(&c); err != nil {
 		return ""
 	}

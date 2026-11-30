@@ -154,6 +154,7 @@ func TestAuthorizeBearerRouting(t *testing.T) {
 		handled       bool
 	}{
 		{"JWT from the issuer", "Bearer " + token, true},
+		{"JWT from the issuer with a malformed audience", "Bearer " + signToken(t, key, testKeyID, jose.RS256, withClaim("aud", 42)), true},
 		{"HMAC JWT from the issuer", "Bearer " + signToken(t, []byte("01234567890123456789012345678901"), testKeyID, jose.HS256, validClaims()), true},
 		{"JWT from another issuer", "Bearer " + signToken(t, key, testKeyID, jose.RS256, withClaim("iss", "https://kubernetes.default.svc")), false},
 		{"Argo session token", Prefix + "a.b.c.d.e", false},
@@ -254,6 +255,7 @@ func TestAuthorizeBearer(t *testing.T) {
 	}{
 		{"Wrong audience", signToken(t, key, testKeyID, jose.RS256, withClaim("aud", "another-app"))},
 		{"Missing audience", signToken(t, key, testKeyID, jose.RS256, withClaim("aud", nil))},
+		{"Malformed audience", signToken(t, key, testKeyID, jose.RS256, withClaim("aud", 42))},
 		{"Wrong issuer", signToken(t, key, testKeyID, jose.RS256, withClaim("iss", "https://evil.example.com"))},
 		{"Expired", signToken(t, key, testKeyID, jose.RS256, withClaim("exp", time.Now().Add(-time.Minute).Unix()))},
 		{"Not valid yet", signToken(t, key, testKeyID, jose.RS256, withClaim("nbf", time.Now().Add(time.Hour).Unix()))},
@@ -328,6 +330,81 @@ func TestJWKSKeySet(t *testing.T) {
 			require.Error(t, err)
 		}
 		assert.Equal(t, int32(1), srv.hits.Load())
+	})
+
+	t.Run("Bad signature refetches at most once per interval", func(t *testing.T) {
+		srv := newJWKSServer(t, key)
+		keySet, clock := newKeySet(t, srv)
+		_, err := keySet.VerifySignature(ctx, good)
+		require.NoError(t, err)
+		clock.add(jwksMinRefreshInterval)
+		for range 10 {
+			_, err := keySet.VerifySignature(ctx, forgedKnownKid)
+			require.Error(t, err)
+		}
+		assert.Equal(t, int32(2), srv.hits.Load())
+	})
+
+	t.Run("Bad signature right after a failed fetch doesn't refetch", func(t *testing.T) {
+		srv := newJWKSServer(t, key)
+		keySet, clock := newKeySet(t, srv)
+		_, err := keySet.VerifySignature(ctx, good)
+		require.NoError(t, err)
+		srv.status.Store(http.StatusServiceUnavailable)
+		clock.add(jwksMinRefreshInterval)
+		_, err = keySet.VerifySignature(ctx, forgedKnownKid)
+		require.Error(t, err)
+		for range 10 {
+			_, err := keySet.VerifySignature(ctx, forgedKnownKid)
+			require.Error(t, err)
+		}
+		assert.Equal(t, int32(2), srv.hits.Load())
+	})
+
+	t.Run("Concurrent bad signatures share one refetch", func(t *testing.T) {
+		srv := newJWKSServer(t, key)
+		keySet, clock := newKeySet(t, srv)
+		_, err := keySet.VerifySignature(ctx, good)
+		require.NoError(t, err)
+		srv.delay.Store(int64(50 * time.Millisecond))
+		clock.add(jwksMinRefreshInterval)
+		var wg sync.WaitGroup
+		for range 20 {
+			wg.Go(func() {
+				_, err := keySet.VerifySignature(ctx, forgedKnownKid)
+				assert.Error(t, err)
+			})
+		}
+		wg.Wait()
+		assert.Equal(t, int32(2), srv.hits.Load())
+	})
+
+	t.Run("Cancelled request stops waiting for the refetch", func(t *testing.T) {
+		srv := newJWKSServer(t, key)
+		keySet, clock := newKeySet(t, srv)
+		_, err := keySet.VerifySignature(ctx, good)
+		require.NoError(t, err)
+		srv.delay.Store(int64(50 * time.Millisecond))
+		clock.add(jwksMinRefreshInterval)
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+		_, err = keySet.VerifySignature(cancelled, forgedKnownKid)
+		require.ErrorIs(t, err, context.Canceled)
+		waitForFetch(keySet)
+		assert.Equal(t, int32(2), srv.hits.Load())
+	})
+
+	t.Run("Rotation without key IDs is picked up", func(t *testing.T) {
+		srv := newJWKSServer(t, key)
+		srv.current.Store(&publishedKey{key, "", "sig"})
+		keySet, clock := newKeySet(t, srv)
+		_, err := keySet.VerifySignature(ctx, signToken(t, key, "", jose.RS256, validClaims()))
+		require.NoError(t, err)
+		srv.current.Store(&publishedKey{otherKey, "", "sig"})
+		clock.add(jwksMinRefreshInterval)
+		_, err = keySet.VerifySignature(ctx, signToken(t, otherKey, "", jose.RS256, validClaims()))
+		require.NoError(t, err)
+		assert.Equal(t, int32(2), srv.hits.Load())
 	})
 
 	t.Run("Unknown key IDs refetch at most once per interval", func(t *testing.T) {

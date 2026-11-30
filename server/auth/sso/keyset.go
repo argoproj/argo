@@ -63,37 +63,76 @@ func (k *jwksKeySet) VerifySignature(ctx context.Context, raw string) ([]byte, e
 	if err != nil {
 		return nil, err
 	}
-	for _, key := range keys {
-		if kid == "" || key.KeyID == kid {
-			if payload, err := jws.Verify(&key); err == nil {
-				return payload, nil
-			}
+	if payload, ok := verifyWith(jws, kid, keys); ok {
+		return payload, nil
+	}
+	if k.canFetch() {
+		if err = k.waitForFetch(ctx); err != nil {
+			return nil, err
+		}
+		if keys, err = k.currentKeys(); err != nil {
+			return nil, err
+		}
+		if payload, ok := verifyWith(jws, kid, keys); ok {
+			return payload, nil
 		}
 	}
 	return nil, errors.New("failed to verify jwt signature")
 }
 
-func (k *jwksKeySet) keysFor(ctx context.Context, kid string) ([]jose.JSONWebKey, error) {
-	known, refresh := k.needsRefresh(kid)
-	if refresh {
-		// detached from the request, so a caller that disconnects can't fail the fetch for everyone
-		result := k.fetches.DoChan("", func() (any, error) {
-			return nil, k.refresh(context.WithoutCancel(ctx))
-		})
-		if !known {
-			select {
-			case <-result:
-			case <-ctx.Done():
-				return nil, ctx.Err()
+func verifyWith(jws *jose.JSONWebSignature, kid string, keys []jose.JSONWebKey) ([]byte, bool) {
+	for _, key := range keys {
+		if kid == "" || key.KeyID == kid {
+			if payload, err := jws.Verify(&key); err == nil {
+				return payload, true
 			}
 		}
 	}
+	return nil, false
+}
+
+func (k *jwksKeySet) keysFor(ctx context.Context, kid string) ([]jose.JSONWebKey, error) {
+	known, refresh := k.needsRefresh(kid)
+	if refresh {
+		if known {
+			k.startFetch(ctx)
+		} else if err := k.waitForFetch(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return k.currentKeys()
+}
+
+// startFetch fetches the keys once for all concurrent callers, detached from the request so
+// that a caller that disconnects can't fail the fetch for everyone.
+func (k *jwksKeySet) startFetch(ctx context.Context) <-chan singleflight.Result {
+	return k.fetches.DoChan("", func() (any, error) {
+		return nil, k.refresh(context.WithoutCancel(ctx))
+	})
+}
+
+func (k *jwksKeySet) waitForFetch(ctx context.Context) error {
+	select {
+	case <-k.startFetch(ctx):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (k *jwksKeySet) currentKeys() ([]jose.JSONWebKey, error) {
 	k.mu.RLock()
 	defer k.mu.RUnlock()
 	if len(k.keys) == 0 && k.fetchErr != nil {
 		return nil, k.fetchErr
 	}
 	return k.keys, nil
+}
+
+func (k *jwksKeySet) canFetch() bool {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	return !k.now().Before(k.nextFetch)
 }
 
 // needsRefresh returns whether the cached keys include kid, and whether to fetch them again.

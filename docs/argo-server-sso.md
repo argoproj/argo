@@ -252,7 +252,7 @@ sso:
 By default, the Argo Server only accepts the session token it issues after the browser login.
 You can also let clients call the API with a token issued by your OIDC provider, for example a token a service obtains with the OAuth2 client credentials grant.
 The client doesn't need a browser or access to the Kubernetes API.
-The token must be a signed JWT: opaque access tokens aren't supported.
+The token must be a signed JWT: the Argo Server doesn't support opaque access tokens.
 
 ```yaml
 sso:
@@ -260,7 +260,7 @@ sso:
   bearerToken:
     enabled: true
     # Accepted values of the `aud` claim. (optional)
-    # If omitted, only tokens whose audience includes the SSO client ID are accepted.
+    # If omitted, the Argo Server only accepts tokens whose audience includes the SSO client ID.
     allowedAudiences:
       - api://argo-workflows
   rbac:
@@ -276,21 +276,22 @@ curl -H "Authorization: Bearer $TOKEN" https://argo-server/api/v1/workflows/argo
 The Argo Server handles a bearer token this way when it is a signed JWT whose `iss` claim is `issuer`.
 If you set `issuerAlias`, the `iss` claim must be `issuerAlias` instead.
 For example, with Microsoft Entra ID, the application must issue v2.0 access tokens, whose issuer is `https://login.microsoftonline.com/<tenant-id>/v2.0`.
-The match is exact: a JWT whose `iss` differs, even by a trailing slash, isn't handled this way, and neither is an Entra ID v1.0 token, whose issuer is `https://sts.windows.net/<tenant-id>/`.
-If a token is rejected with `token not valid`, compare its `iss` claim with `issuer`: at debug level, the Argo Server logs the issuer of JWTs that don't match.
+The match is exact, so the Argo Server doesn't handle a JWT whose `iss` differs, even by a trailing slash, this way, nor an Entra ID v1.0 token, whose issuer is `https://sts.windows.net/<tenant-id>/`.
+If the Argo Server rejects a token with `token not valid`, or runs the request with its own service account in `server` auth mode, compare the token's `iss` claim with `issuer`: at debug level, the Argo Server logs the issuer of JWTs that don't match.
 The Argo Server logs why it rejected a token from the issuer at info level.
 
 The Argo Server verifies the signature against the provider's published keys, and checks the issuer, audience, expiry and not-before time.
 It fails to start if the provider's discovery document doesn't publish a `jwks_uri`.
-It fetches the keys again when a token uses an unknown key ID, at most once per minute, or on the first request after they are an hour old.
+It fetches the keys again when a token uses an unknown key ID or its signature doesn't match the cached keys, at most once per minute, or every 5 seconds while the provider is unreachable.
+It also fetches them on the first request after they are an hour old.
 If the provider is unreachable, it keeps using the cached keys and logs a warning.
 
 If verification fails, the Argo Server rejects the request: it doesn't try the `client` or `server` [auth modes](argo-server-auth-mode.md) with that token.
-Other bearer tokens, such as Kubernetes service account tokens, use the `client` auth mode if you enable it.
+Other bearer tokens, such as Kubernetes service account tokens, use the `client` auth mode if you enable it, or else the `server` auth mode if you enable that.
 The Argo Server only accepts these tokens in the `Authorization` header, not in the `authorization` cookie.
 
 !!! Note
-    If your Kubernetes API server also trusts tokens from this issuer, and users call the Argo Server with them in `client` mode, enabling bearer tokens changes how those requests are authorized.
+    If your Kubernetes API server also trusts tokens from this issuer, and users call the Argo Server with them in `client` mode, enabling bearer tokens changes how the Argo Server authorizes those requests.
     The Argo Server applies SSO RBAC to them instead of sending them to the Kubernetes API.
 
 The Argo Server applies [SSO RBAC](#sso-rbac) and [namespace delegation](#sso-rbac-namespace-delegation) to the token's claims, as it does for users who log in with the browser.
@@ -301,7 +302,7 @@ In RBAC rules, `iss` is the provider's issuer for these tokens, not `argo-server
 
 The Argo Server doesn't issue a session for these tokens: each request carries the provider's token, which stays valid until it expires.
 To revoke access, disable the client in your provider and wait for its tokens to expire.
-An ID token from a browser login is also accepted until it expires, if its audience is allowed: logging out doesn't revoke it, and `sessionExpiry` doesn't apply to it.
+The Argo Server also accepts an ID token from a browser login until it expires, if its audience is allowed: logging out doesn't revoke it, and `sessionExpiry` doesn't apply to it.
 
 !!! Warning
     Any application that can obtain a token for an allowed audience from your provider can call the Argo Server.
