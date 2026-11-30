@@ -1722,3 +1722,118 @@ func TestDatabaseInitializeStaleHoldFailsWorkflow(t *testing.T) {
 		})
 	}
 }
+
+func TestUnusedLocksAreDroppedFromMap(t *testing.T) {
+	ctx := logging.TestContext(t.Context())
+	kube := fake.NewClientset()
+	var cm v1.ConfigMap
+	wfv1.MustUnmarshal("@testdata/sync_manager/config-map.yaml", &cm)
+	_, err := kube.CoreV1().ConfigMaps("default").Create(ctx, &cm, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	const mutexKey = "default/Mutex/my-mutex"
+	const semaphoreKey = "default/ConfigMap/my-config/workflow"
+
+	newManager := func(t *testing.T, exists func(string) bool) *Manager {
+		t.Helper()
+		syncManager, err := NewLockManager(ctx, kube, "", nil, GetSyncLimitFunc(kube), func(string) {}, exists, false)
+		require.NoError(t, err)
+		return syncManager
+	}
+	tryAcquire := func(t *testing.T, syncManager *Manager, wf *wfv1.Workflow) bool {
+		t.Helper()
+		acquired, _, _, _, err := syncManager.TryAcquire(ctx, wf, "", wf.Spec.Synchronization)
+		require.NoError(t, err)
+		return acquired
+	}
+
+	t.Run("MutexKeptWhileHeldOrWaitedOn", func(t *testing.T) {
+		existing := map[string]bool{"default/waiter": true}
+		syncManager := newManager(t, func(key string) bool { return existing[key] })
+		holder := wfv1.MustUnmarshalWorkflow("@testdata/sync_manager/wf-with-mutex.yaml")
+		waiter := holder.DeepCopy()
+		waiter.Name = "waiter"
+
+		require.True(t, tryAcquire(t, syncManager, holder))
+		require.False(t, tryAcquire(t, syncManager, waiter))
+
+		// The holder is done but the waiter is still queued.
+		syncManager.ReleaseAll(ctx, holder)
+		syncManager.CheckWorkflowExistence(ctx)
+		require.Contains(t, syncManager.syncLockMap, mutexKey)
+
+		// The waiter now holds the mutex and its workflow still exists.
+		require.True(t, tryAcquire(t, syncManager, waiter))
+		syncManager.CheckWorkflowExistence(ctx)
+		require.Contains(t, syncManager.syncLockMap, mutexKey)
+
+		// Nothing holds or waits for the mutex any more. Release keeps it, so
+		// a lock used one workflow at a time is not rebuilt on every acquire,
+		// and the next sweep drops it.
+		syncManager.Release(ctx, waiter, "", waiter.Spec.Synchronization)
+		require.Contains(t, syncManager.syncLockMap, mutexKey)
+		syncManager.CheckWorkflowExistence(ctx)
+		assert.NotContains(t, syncManager.syncLockMap, mutexKey)
+
+		// The mutex is recreated on next use and still excludes a second workflow.
+		next := holder.DeepCopy()
+		next.Name = "next"
+		other := holder.DeepCopy()
+		other.Name = "other"
+		require.True(t, tryAcquire(t, syncManager, next))
+		assert.False(t, tryAcquire(t, syncManager, other))
+	})
+
+	t.Run("SemaphoreDroppedBySweepAfterLastRelease", func(t *testing.T) {
+		syncManager := newManager(t, WorkflowExistenceFunc)
+		holder := wfv1.MustUnmarshalWorkflow("@testdata/sync_manager/wf-with-semaphore.yaml")
+
+		require.True(t, tryAcquire(t, syncManager, holder))
+		require.Contains(t, syncManager.syncLockMap, semaphoreKey)
+
+		syncManager.ReleaseAll(ctx, holder)
+		require.Contains(t, syncManager.syncLockMap, semaphoreKey)
+		syncManager.CheckWorkflowExistence(ctx)
+		assert.NotContains(t, syncManager.syncLockMap, semaphoreKey)
+	})
+
+	t.Run("CheckWorkflowExistenceDropsLocksOfDeletedWorkflows", func(t *testing.T) {
+		syncManager := newManager(t, WorkflowExistenceFunc)
+		holder := wfv1.MustUnmarshalWorkflow("@testdata/sync_manager/wf-with-mutex.yaml")
+		waiter := holder.DeepCopy()
+		waiter.Name = "waiter"
+		require.True(t, tryAcquire(t, syncManager, holder))
+		require.False(t, tryAcquire(t, syncManager, waiter))
+
+		syncManager.CheckWorkflowExistence(ctx)
+		assert.Empty(t, syncManager.syncLockMap)
+	})
+
+	t.Run("ReleaseClearsStatusOfStaleCopy", func(t *testing.T) {
+		// Release runs on every reconcile, so a retry can come from a copy of the
+		// workflow whose earlier status update was lost.
+		syncManager := newManager(t, WorkflowExistenceFunc)
+		wf := wfv1.MustUnmarshalWorkflow("@testdata/sync_manager/wf-with-mutex.yaml")
+		require.True(t, tryAcquire(t, syncManager, wf))
+		stale := wf.DeepCopy()
+		staleAfterSweep := wf.DeepCopy()
+
+		syncManager.Release(ctx, wf, "", wf.Spec.Synchronization)
+		syncManager.Release(ctx, stale, "", stale.Spec.Synchronization)
+		assert.Empty(t, stale.Status.Synchronization.Mutex.Holding)
+
+		// The sweep drops the idle mutex before the retry.
+		syncManager.CheckWorkflowExistence(ctx)
+		require.NotContains(t, syncManager.syncLockMap, mutexKey)
+		syncManager.Release(ctx, staleAfterSweep, "", staleAfterSweep.Spec.Synchronization)
+		assert.Empty(t, staleAfterSweep.Status.Synchronization.Mutex.Holding)
+	})
+
+	t.Run("PoisonedLockKept", func(t *testing.T) {
+		syncManager := newManager(t, WorkflowExistenceFunc)
+		syncManager.poison(ctx, mutexKey, "test")
+
+		syncManager.CheckWorkflowExistence(ctx)
+		assert.Contains(t, syncManager.syncLockMap, mutexKey)
+	})
+}
