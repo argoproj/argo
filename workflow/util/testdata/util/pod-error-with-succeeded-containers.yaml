@@ -1,0 +1,53 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: wf
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    dag:
+      tasks:
+      - name: A
+        template: run
+  - name: run
+    containerSet:
+      containers:
+      - name: first
+        image: alpine
+        command: [echo]
+      - name: main
+        image: alpine
+        command: [echo]
+        dependencies: [first]
+status:
+  phase: Error
+  nodes:
+    wf:
+      id: wf
+      name: wf
+      type: DAG
+      phase: Error
+      children: [wf-A]
+    wf-A:
+      id: wf-A
+      name: wf.A
+      type: Pod
+      boundaryID: wf
+      phase: Error
+      message: "pod deleted"
+      children: [wf-A-first, wf-A-main]
+    wf-A-first:
+      id: wf-A-first
+      name: wf.A.first
+      displayName: first
+      type: Container
+      boundaryID: wf
+      phase: Succeeded
+    wf-A-main:
+      id: wf-A-main
+      name: wf.A.main
+      displayName: main
+      type: Container
+      boundaryID: wf
+      phase: Succeeded

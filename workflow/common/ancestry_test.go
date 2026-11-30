@@ -2,8 +2,8 @@ package common
 
 import (
 	"context"
+	"fmt"
 	"testing"
-	"time"
 
 	"github.com/argoproj/argo-workflows/v4/util/logging"
 
@@ -26,9 +26,7 @@ func TestGetTaskDependenciesFromDepends(t *testing.T) {
 		},
 	}
 
-	dctx := &testContext{
-		testTasks: testTasks,
-	}
+	dctx := newTestContext(testTasks)
 	ctx := logging.TestContext(t.Context())
 
 	task := &wfv1.DAGTask{Depends: "(task-1 || task-2.Succeeded) && !task-3.Succeeded"}
@@ -92,9 +90,7 @@ func TestGetTaskDependsLogic(t *testing.T) {
 		},
 	}
 
-	dctx := &testContext{
-		testTasks: testTasks,
-	}
+	dctx := newTestContext(testTasks)
 	ctx := logging.TestContext(t.Context())
 	task := &wfv1.DAGTask{Depends: "(task-1 || task-2.Succeeded) && !task-3"}
 	depends := getTaskDependsLogic(ctx, task, dctx)
@@ -115,28 +111,24 @@ func TestGetTaskDependsLogic(t *testing.T) {
 }
 
 type testContext struct {
-	status    map[string]time.Time
 	testTasks []*wfv1.DAGTask
+	tasks     map[string]*wfv1.DAGTask
+}
+
+func newTestContext(tasks []*wfv1.DAGTask) *testContext {
+	d := &testContext{testTasks: tasks, tasks: make(map[string]*wfv1.DAGTask, len(tasks))}
+	for _, task := range tasks {
+		d.tasks[task.Name] = task
+	}
+	return d
 }
 
 func (d *testContext) GetTask(ctx context.Context, taskName string) *wfv1.DAGTask {
-	for _, task := range d.testTasks {
-		if task.Name == taskName {
-			return task
-		}
-	}
-	return nil
+	return d.tasks[taskName]
 }
 
 func (d *testContext) GetTaskDependencies(ctx context.Context, taskName string) []string {
 	return d.GetTask(ctx, taskName).Dependencies
-}
-
-func (d *testContext) GetTaskFinishedAtTime(ctx context.Context, taskName string) time.Time {
-	if finished, ok := d.status[taskName]; ok {
-		return finished
-	}
-	return time.Now()
 }
 
 func TestGetTaskAncestryForValidation(t *testing.T) {
@@ -164,22 +156,21 @@ func TestGetTaskAncestryForValidation(t *testing.T) {
 		},
 	}
 
-	now := time.Now()
-	dctx := &testContext{
-		testTasks: testTasks,
-		status: map[string]time.Time{
-			"task1": now.Add(1 * time.Minute),
-			"task2": now.Add(2 * time.Minute),
-			"task3": now.Add(3 * time.Minute),
-			"task4": now.Add(4 * time.Minute),
-		},
-	}
+	dctx := newTestContext(testTasks)
 
 	tests := []struct {
 		name string
 		args args
 		want []string
 	}{
+		{
+			name: "no ancestors",
+			args: args{
+				ctx:      dctx,
+				taskName: "task1",
+			},
+			want: []string{},
+		},
 		{
 			name: "one task",
 			args: args{
@@ -195,70 +186,6 @@ func TestGetTaskAncestryForValidation(t *testing.T) {
 				taskName: "task4",
 			},
 			want: []string{"task1", "task2", "task3"},
-		},
-	}
-	ctx := logging.TestContext(t.Context())
-	for _, tt := range tests {
-		res := GetTaskAncestry(ctx, tt.args.ctx, tt.args.taskName)
-		assert.Equal(t, tt.want, res)
-	}
-}
-
-func TestGetTaskAncestryForGlobalArtifacts(t *testing.T) {
-	type args struct {
-		ctx      DagContext
-		taskName string
-	}
-
-	testTasks := []*wfv1.DAGTask{
-		{
-			Name:         "task1",
-			Dependencies: make([]string, 0),
-		},
-		{
-			Name:         "task2",
-			Dependencies: []string{"task1"},
-		},
-		{
-			Name:         "task3",
-			Dependencies: []string{"task1"},
-		},
-		{
-			Name:         "task4",
-			Dependencies: []string{"task2", "task3"},
-		},
-	}
-
-	dctx := &testContext{
-		testTasks: testTasks,
-		status: map[string]time.Time{
-			"task1": time.Now().Add(1 * time.Minute),
-			"task2": time.Now().Add(3 * time.Minute),
-			"task3": time.Now().Add(2 * time.Minute),
-			"task4": time.Now().Add(4 * time.Minute),
-		},
-	}
-
-	tests := []struct {
-		name string
-		args args
-		want []string
-	}{
-		{
-			name: "one task",
-			args: args{
-				ctx:      dctx,
-				taskName: "task2",
-			},
-			want: []string{"task1"},
-		},
-		{
-			name: "multiple tasks",
-			args: args{
-				ctx:      dctx,
-				taskName: "task4",
-			},
-			want: []string{"task1", "task3", "task2"},
 		},
 	}
 	ctx := logging.TestContext(t.Context())
@@ -294,4 +221,39 @@ func TestParseDepends(t *testing.T) {
 		ExpandDependency("dep", &wfv1.ContinueOn{Failed: true}, func(name string) string { return name }))
 	assert.Equal(t, "(X.Succeeded || X.Skipped || X.Daemoned)",
 		ExpandDependency("dep", nil, func(string) string { return "X" }))
+}
+
+// chainDagContext returns a DAG of n tasks where each task depends on the one before it.
+func chainDagContext(n int) *testContext {
+	tasks := make([]*wfv1.DAGTask, n)
+	for i := range n {
+		tasks[i] = &wfv1.DAGTask{Name: fmt.Sprintf("task%d", i)}
+		if i > 0 {
+			tasks[i].Dependencies = []string{fmt.Sprintf("task%d", i-1)}
+		}
+	}
+	return newTestContext(tasks)
+}
+
+func TestGetTaskAncestryLongChain(t *testing.T) {
+	const n = 30000
+	ctx := logging.TestContext(t.Context())
+	res := GetTaskAncestry(ctx, chainDagContext(n), fmt.Sprintf("task%d", n-1))
+	require.Len(t, res, n-1)
+	for i, name := range res {
+		assert.Equal(t, fmt.Sprintf("task%d", i), name)
+	}
+}
+
+func BenchmarkGetTaskAncestry(b *testing.B) {
+	for _, n := range []int{100, 1000} {
+		b.Run(fmt.Sprintf("chain-%d", n), func(b *testing.B) {
+			ctx := logging.TestContext(b.Context())
+			d := chainDagContext(n)
+			last := fmt.Sprintf("task%d", n-1)
+			for b.Loop() {
+				GetTaskAncestry(ctx, d, last)
+			}
+		})
+	}
 }
