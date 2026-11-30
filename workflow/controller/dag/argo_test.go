@@ -711,22 +711,29 @@ func TestDependencyMet_MatchesExpandDependency(t *testing.T) {
 	// A legacy dependency is held to the condition a bare task reference in
 	// a depends expression expands to, whatever the dependency's outcome.
 	evaluator := NewDAGEvaluator(newTestWorkflow("test-wf"), createDAGTemplate(nil), "", "dag")
-	results := map[string]taskResult{
-		"Succeeded": {Succeeded: true},
-		"Failed":    {Failed: true},
-		"Errored":   {Errored: true},
-		"Skipped":   {Skipped: true},
-		"Omitted":   {Omitted: true},
-		"Daemoned":  {Daemoned: true},
-		"Pending":   {},
+	results := map[string]struct {
+		result taskResult
+		phase  wfv1.NodePhase
+	}{
+		"Succeeded":          {taskResult{Succeeded: true}, wfv1.NodeSucceeded},
+		"Failed":             {taskResult{Failed: true}, wfv1.NodeFailed},
+		"Errored":            {taskResult{Errored: true}, wfv1.NodeError},
+		"Skipped":            {taskResult{Skipped: true}, wfv1.NodeSkipped},
+		"Omitted":            {taskResult{Omitted: true}, wfv1.NodeOmitted},
+		"Daemoned":           {taskResult{Daemoned: true}, wfv1.NodeRunning},
+		"Daemoned+Failed":    {taskResult{Daemoned: true, Failed: true}, wfv1.NodeFailed},
+		"Daemoned+Errored":   {taskResult{Daemoned: true, Errored: true}, wfv1.NodeError},
+		"Daemoned+Succeeded": {taskResult{Daemoned: true, Succeeded: true}, wfv1.NodeSucceeded},
+		"Pending":            {taskResult{}, wfv1.NodePending},
 	}
 	continueOns := []*wfv1.ContinueOn{nil, {}, {Error: true}, {Failed: true}, {Error: true, Failed: true}}
 	for _, continueOn := range continueOns {
 		logic := common.ExpandDependency("A", continueOn, normalizeTaskName)
-		for name, result := range results {
-			want, err := evaluator.evalBool(logic, map[string]taskResult{normalizeTaskName("A"): result})
+		dep := &DAGTask{DAGTask: &wfv1.DAGTask{Name: "A", ContinueOn: continueOn}}
+		for name, r := range results {
+			want, err := evaluator.evalBool(logic, map[string]taskResult{normalizeTaskName("A"): r.result})
 			require.NoError(t, err)
-			assert.Equal(t, want, dependencyMet(result, continueOn), "%s with continueOn %+v", name, continueOn)
+			assert.Equal(t, want, dependencyMet(r.result, dep, r.phase), "%s with continueOn %+v", name, continueOn)
 		}
 	}
 }

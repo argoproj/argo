@@ -67,14 +67,11 @@ func (e *DAGEvaluator) evalBool(input string, env map[string]taskResult) (bool, 
 }
 
 // dependencyMet reports whether a legacy dependency lets its dependants run:
-// it Succeeded, was Skipped or is Daemoned, or it Errored or Failed with the
-// matching continueOn set. This is the expression common.ExpandDependency
-// writes for a bare task reference, decided directly.
-func dependencyMet(result taskResult, continueOn *wfv1.ContinueOn) bool {
-	if result.Succeeded || result.Skipped || result.Daemoned {
-		return true
-	}
-	return continueOn != nil && ((continueOn.Error && result.Errored) || (continueOn.Failed && result.Failed))
+// it Succeeded, was Skipped or is Daemoned, or dep continues on its phase.
+// This is the expression common.ExpandDependency writes for a bare task
+// reference, decided directly.
+func dependencyMet(result taskResult, dep Task, phase wfv1.NodePhase) bool {
+	return result.Succeeded || result.Skipped || result.Daemoned || (dep != nil && dep.ContinuesOn(phase))
 }
 
 // evaluateDependsReadiness evaluates the depends expression for a task and
@@ -144,11 +141,7 @@ func (e *DAGEvaluator) evaluateDependsReadiness(ctx context.Context, taskName st
 			AllFailed:    allFailed,
 		}
 		if logic == "" {
-			var continueOn *wfv1.ContinueOn
-			if dep := e.tasks.GetTask(depName); dep != nil {
-				continueOn = dep.GetContinueOn()
-			}
-			allMet = allMet && dependencyMet(result, continueOn)
+			allMet = allMet && dependencyMet(result, e.tasks.GetTask(depName), depNode.Phase)
 			continue
 		}
 		evalScope[normalizeTaskName(depName)] = result

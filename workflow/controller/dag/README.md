@@ -35,14 +35,14 @@ A user-written `depends` expression is tokenized with `common.ParseDepends` — 
 Legacy `dependencies` lists (and the synthetic dependencies of Steps tasks, whose names are `[<group index>].<step name>`, for example `[0].build`) are structured data and are never made into an expression: `dependencyMet` checks each entry against the condition `common.ExpandDependency` writes for a bare task reference.
 Consecutive tasks that declare the same dependencies, as all the steps of a group do, share one resolved list.
 
-Task names are rewritten to hex-encoded identifiers (`my-task` → `t6d792d7461736b`) so they are valid, collision-free identifiers in the evaluated expression.
+In a `depends` expression, task names are rewritten to hex-encoded identifiers (`my-task` → `t6d792d7461736b`) so they are valid, collision-free identifiers in the evaluated expression.
 
 ### 3. Readiness evaluation
 
 A task **waits** while any dependency is still pending: not started, running, a retry node whose outcome the operator's retry handling has not recorded yet, or finished with lifecycle or exit hooks still running (for an expanded task, its items' hooks too).
 A running daemon counts as finished.
-Once every dependency has finished, `evaluateDependsReadiness` builds a scope of dependency states — a `taskResult` per dependency with the fields `Succeeded`, `Failed`, `Errored`, `Skipped`, `Omitted`, `Daemoned`, `AnySucceeded`, `AllFailed` (the same vocabulary as `common.TaskResult*`) — and evaluates the normalized expression with a cached, compiled `expr` program.
-The task is **ready** if the expression is true and is **omitted** if it is false.
+Once every dependency has finished, `evaluateDependsReadiness` builds a `taskResult` per dependency with the fields `Succeeded`, `Failed`, `Errored`, `Skipped`, `Omitted`, `Daemoned`, `AnySucceeded`, `AllFailed` (the same vocabulary as `common.TaskResult*`).
+For a task with a `depends` expression, these form the scope in which it evaluates the normalized expression with a cached, compiled `expr` program; the task is **ready** if the expression is true and is **omitted** if it is false.
 A task with a legacy `dependencies` list is ready if every dependency is met (`dependencyMet`) and is omitted otherwise.
 
 `Evaluate` evaluates one task this way against the nodes as they are now.
