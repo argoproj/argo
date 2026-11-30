@@ -158,36 +158,6 @@ spec:
                     value: "{{ inputs.parameters.arg }}"
 `
 
-func TestCallTemplateWithInlineSteps(t *testing.T) {
-	wftmpl := wfv1.MustUnmarshalWorkflowTemplate(workflowTemplateWithInlineSteps)
-	wf := wfv1.MustUnmarshalWorkflow(workflowCallTemplateWithInline)
-	ctx := logging.TestContext(t.Context())
-	_, woc := operateWorkflow(ctx, t, wf, wftmpl)
-	pods, err := listPods(ctx, woc)
-	require.NoError(t, err)
-	assert.Len(t, pods.Items, 4)
-	count := 0
-	for _, pod := range pods.Items {
-		nodeName := pod.Annotations["workflows.argoproj.io/node-name"]
-		if strings.Contains(nodeName, "foo") {
-			count++
-			assert.Contains(t, pod.Spec.Containers[1].Args[0], "foo")
-		}
-		if strings.Contains(nodeName, "bar") {
-			assert.Contains(t, pod.Spec.Containers[1].Args[0], "bar")
-		}
-	}
-	assert.Equal(t, 2, count)
-	for name, storedTemplate := range woc.wf.Status.StoredTemplates {
-		if strings.Contains(name, "inline-a") {
-			assert.Equal(t, "{{ inputs.parameters.arg }} a", storedTemplate.Container.Args[0])
-		}
-		if strings.Contains(name, "inline-b") {
-			assert.Equal(t, "{{ inputs.parameters.arg }} b", storedTemplate.Container.Args[0])
-		}
-	}
-}
-
 var workflowTemplateWithInlineDAG = `
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
@@ -256,32 +226,43 @@ spec:
                   value: '{{ inputs.parameters.arg }}'
 `
 
-func TestCallTemplateWithInlineDAG(t *testing.T) {
-	wftmpl := wfv1.MustUnmarshalWorkflowTemplate(workflowTemplateWithInlineDAG)
-	wf := wfv1.MustUnmarshalWorkflow(workflowCallTemplateWithInline)
-	ctx := logging.TestContext(t.Context())
-	_, woc := operateWorkflow(ctx, t, wf, wftmpl)
-	pods, err := listPods(ctx, woc)
-	require.NoError(t, err)
-	assert.Len(t, pods.Items, 4)
-	count := 0
-	for _, pod := range pods.Items {
-		nodeName := pod.Annotations["workflows.argoproj.io/node-name"]
-		if strings.Contains(nodeName, "foo") {
-			count++
-			assert.Contains(t, pod.Spec.Containers[1].Args[0], "foo")
-		}
-		if strings.Contains(nodeName, "bar") {
-			assert.Contains(t, pod.Spec.Containers[1].Args[0], "bar")
-		}
+func TestCallTemplateWithInline(t *testing.T) {
+	tests := []struct {
+		name             string
+		workflowTemplate string
+	}{
+		{"Steps", workflowTemplateWithInlineSteps},
+		{"DAG", workflowTemplateWithInlineDAG},
 	}
-	assert.Equal(t, 2, count)
-	for name, storedTemplate := range woc.wf.Status.StoredTemplates {
-		if strings.Contains(name, "inline-a") {
-			assert.Equal(t, "{{ inputs.parameters.arg }} a", storedTemplate.Container.Args[0])
-		}
-		if strings.Contains(name, "inline-b") {
-			assert.Equal(t, "{{ inputs.parameters.arg }} b", storedTemplate.Container.Args[0])
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wftmpl := wfv1.MustUnmarshalWorkflowTemplate(tt.workflowTemplate)
+			wf := wfv1.MustUnmarshalWorkflow(workflowCallTemplateWithInline)
+			ctx := logging.TestContext(t.Context())
+			_, woc := operateWorkflow(ctx, t, wf, wftmpl)
+			pods, err := listPods(ctx, woc)
+			require.NoError(t, err)
+			assert.Len(t, pods.Items, 4)
+			count := 0
+			for _, pod := range pods.Items {
+				nodeName := pod.Annotations["workflows.argoproj.io/node-name"]
+				if strings.Contains(nodeName, "foo") {
+					count++
+					assert.Contains(t, pod.Spec.Containers[1].Args[0], "foo")
+				}
+				if strings.Contains(nodeName, "bar") {
+					assert.Contains(t, pod.Spec.Containers[1].Args[0], "bar")
+				}
+			}
+			assert.Equal(t, 2, count)
+			for name, storedTemplate := range woc.wf.Status.StoredTemplates {
+				if strings.Contains(name, "inline-a") {
+					assert.Equal(t, "{{ inputs.parameters.arg }} a", storedTemplate.Container.Args[0])
+				}
+				if strings.Contains(name, "inline-b") {
+					assert.Equal(t, "{{ inputs.parameters.arg }} b", storedTemplate.Container.Args[0])
+				}
+			}
+		})
 	}
 }

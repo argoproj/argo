@@ -1249,63 +1249,47 @@ func TestRetriesVariable(t *testing.T) {
 // TestRetriesVariableInPodSpecPatch makes sure that {{retries}} variable in pod spec patch is correctly
 // updated before each retry
 func TestRetriesVariableInPodSpecPatch(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/retries-variable-in-pod-spec-patch-template.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-	ctx := logging.TestContext(t.Context())
-	iterations := 5
-	var woc *wfOperationCtx
-	for i := 1; i <= iterations; i++ {
-		woc = newWorkflowOperationCtx(ctx, wf, controller)
-		if i != 1 {
-			makePodsPhase(ctx, woc, apiv1.PodFailed)
-		}
-		woc.operate(ctx)
-		wf = woc.wf
+	tests := []struct {
+		name     string
+		manifest string
+		// memoryStepMi is how much the memory limit grows on each retry
+		memoryStepMi int
+	}{
+		// expecting memory limit to increase after each retry: "64Mi", "128Mi", "192Mi", "256Mi", "320Mi"
+		{"RetriesVariable", "@testdata/operator/retries-variable-in-pod-spec-patch-template.yaml", 64},
+		// expecting memory limit to increase after each retry: "100Mi", "200Mi", "300Mi", "400Mi", "500Mi"
+		{"RetriesVariableWithGlobalVariable", "@testdata/operator/retries-variable-with-global-variables-in-pod-spec-patch-template.yaml", 100},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
+			cancel, controller := newController(logging.TestContext(t.Context()), wf)
+			defer cancel()
+			ctx := logging.TestContext(t.Context())
+			iterations := 5
+			var woc *wfOperationCtx
+			for i := 1; i <= iterations; i++ {
+				woc = newWorkflowOperationCtx(ctx, wf, controller)
+				if i != 1 {
+					makePodsPhase(ctx, woc, apiv1.PodFailed)
+				}
+				woc.operate(ctx)
+				wf = woc.wf
+			}
 
-	pods, err := listPods(ctx, woc)
-	require.NoError(t, err)
-	assert.Len(t, pods.Items, iterations)
-	expected := []string{}
-	actual := []string{}
-	for i := range iterations {
-		actual = append(actual, pods.Items[i].Spec.Containers[1].Resources.Limits.Memory().String())
-		expected = append(expected, fmt.Sprintf("%dMi", (i+1)*64))
+			pods, err := listPods(ctx, woc)
+			require.NoError(t, err)
+			assert.Len(t, pods.Items, iterations)
+			expected := []string{}
+			actual := []string{}
+			for i := range iterations {
+				actual = append(actual, pods.Items[i].Spec.Containers[1].Resources.Limits.Memory().String())
+				expected = append(expected, fmt.Sprintf("%dMi", (i+1)*tt.memoryStepMi))
+			}
+			// ordering not preserved
+			assert.ElementsMatch(t, actual, expected)
+		})
 	}
-	// expecting memory limit to increase after each retry: "64Mi", "128Mi", "192Mi", "256Mi", "320Mi"
-	// ordering not preserved
-	assert.ElementsMatch(t, actual, expected)
-}
-
-func TestRetriesVariableWithGlobalVariableInPodSpecPatch(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/retries-variable-with-global-variables-in-pod-spec-patch-template.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-	ctx := logging.TestContext(t.Context())
-	iterations := 5
-	var woc *wfOperationCtx
-	for i := 1; i <= iterations; i++ {
-		woc = newWorkflowOperationCtx(ctx, wf, controller)
-		if i != 1 {
-			makePodsPhase(ctx, woc, apiv1.PodFailed)
-		}
-		woc.operate(ctx)
-		wf = woc.wf
-	}
-
-	pods, err := listPods(ctx, woc)
-	require.NoError(t, err)
-	assert.Len(t, pods.Items, iterations)
-	expected := []string{}
-	actual := []string{}
-	for i := range iterations {
-		actual = append(actual, pods.Items[i].Spec.Containers[1].Resources.Limits.Memory().String())
-		expected = append(expected, fmt.Sprintf("%dMi", (i+1)*100))
-	}
-	// expecting memory limit to increase after each retry: "100Mi", "200Mi", "300Mi", "400Mi", "500Mi"
-	// ordering not preserved
-	assert.ElementsMatch(t, actual, expected)
 }
 
 func TestLastRetryVariableInPodSpecPatch(t *testing.T) {
@@ -3042,55 +3026,41 @@ func TestWorkflowSpecParam(t *testing.T) {
 	assert.Equal(t, "my-host", pod.Spec.NodeSelector["kubernetes.io/hostname"])
 }
 
-func TestWokflowSchedulingConstraintsDAG(t *testing.T) {
-	wftmpl := wfv1.MustUnmarshalWorkflowTemplate("@testdata/operator/workflow-scheduling-constraints-template-dag.yaml")
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-scheduling-constraints-dag.yaml")
-	ctx := logging.TestContext(t.Context())
-	_, woc := operateWorkflow(ctx, t, wf, wftmpl)
-	pods, err := listPods(ctx, woc)
-	require.NoError(t, err)
-	assert.Len(t, pods.Items, 2)
-	for _, pod := range pods.Items {
-		assert.Equal(t, "workflows", pod.Spec.NodeSelector["pool"])
-		found := false
-		value := ""
-		for _, toleration := range pod.Spec.Tolerations {
-			if toleration.Key == "pool" {
-				found = true
-				value = toleration.Value
-			}
-		}
-		assert.True(t, found)
-		assert.Equal(t, "workflows", value)
-		assert.NotNil(t, pod.Spec.Affinity)
-		assert.Equal(t, "node_group", pod.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Key)
-		assert.Contains(t, pod.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Values, "argo-workflow")
+func TestWokflowSchedulingConstraints(t *testing.T) {
+	tests := []struct {
+		name             string
+		templateManifest string
+		manifest         string
+	}{
+		{"DAG", "@testdata/operator/workflow-scheduling-constraints-template-dag.yaml", "@testdata/operator/workflow-scheduling-constraints-dag.yaml"},
+		{"Steps", "@testdata/operator/workflow-scheduling-constraints-template-steps.yaml", "@testdata/operator/workflow-scheduling-constraints-steps.yaml"},
 	}
-}
-
-func TestWokflowSchedulingConstraintsSteps(t *testing.T) {
-	wftmpl := wfv1.MustUnmarshalWorkflowTemplate("@testdata/operator/workflow-scheduling-constraints-template-steps.yaml")
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-scheduling-constraints-steps.yaml")
-	ctx := logging.TestContext(t.Context())
-	_, woc := operateWorkflow(ctx, t, wf, wftmpl)
-	pods, err := listPods(ctx, woc)
-	require.NoError(t, err)
-	assert.Len(t, pods.Items, 2)
-	for _, pod := range pods.Items {
-		assert.Equal(t, "workflows", pod.Spec.NodeSelector["pool"])
-		found := false
-		value := ""
-		for _, toleration := range pod.Spec.Tolerations {
-			if toleration.Key == "pool" {
-				found = true
-				value = toleration.Value
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wftmpl := wfv1.MustUnmarshalWorkflowTemplate(tt.templateManifest)
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
+			ctx := logging.TestContext(t.Context())
+			_, woc := operateWorkflow(ctx, t, wf, wftmpl)
+			pods, err := listPods(ctx, woc)
+			require.NoError(t, err)
+			assert.Len(t, pods.Items, 2)
+			for _, pod := range pods.Items {
+				assert.Equal(t, "workflows", pod.Spec.NodeSelector["pool"])
+				found := false
+				value := ""
+				for _, toleration := range pod.Spec.Tolerations {
+					if toleration.Key == "pool" {
+						found = true
+						value = toleration.Value
+					}
+				}
+				assert.True(t, found)
+				assert.Equal(t, "workflows", value)
+				assert.NotNil(t, pod.Spec.Affinity)
+				assert.Equal(t, "node_group", pod.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Key)
+				assert.Contains(t, pod.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Values, "argo-workflow")
 			}
-		}
-		assert.True(t, found)
-		assert.Equal(t, "workflows", value)
-		assert.NotNil(t, pod.Spec.Affinity)
-		assert.Equal(t, "node_group", pod.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Key)
-		assert.Contains(t, pod.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Values, "argo-workflow")
+		})
 	}
 }
 
@@ -4342,96 +4312,64 @@ func TestConfigMapCacheLoadOperateNoOutputs(t *testing.T) {
 	}
 }
 
-func TestGetOutboundNodesFromCacheHitSteps(t *testing.T) {
-	myConfigMapCacheEntry := apiv1.ConfigMap{
-		Data: map[string]string{
-			"memoized-bug-steps-0": `{"nodeID":"memoized-bug-wqbj4-3475368823","outputs":null,"creationTimestamp":"2020-09-21T18:12:56Z","lastHitTimestamp":"2024-03-11T05:59:58Z"}`,
-		},
-		TypeMeta: metav1.TypeMeta{
-			Kind:       "ConfigMap",
-			APIVersion: "v1",
-		},
-		ObjectMeta: metav1.ObjectMeta{
-			Name:            "my-config",
-			ResourceVersion: "80004",
-			Labels: map[string]string{
-				common.LabelKeyConfigMapType: common.LabelValueTypeConfigMapCache,
-			},
-		},
+func TestGetOutboundNodesFromCacheHit(t *testing.T) {
+	tests := []struct {
+		name     string
+		manifest string
+		cacheKey string
+		// memoizedNode is the display name of the node that hits the cache
+		memoizedNode string
+	}{
+		{"Steps", "@testdata/operator/workflow-with-memoized-in-steps.yaml", "memoized-bug-steps-0", "hello-steps"},
+		{"DAG", "@testdata/operator/workflow-with-memoized-in-dag.yaml", "memoized-bug-dag-0", "hello-dag"},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			myConfigMapCacheEntry := apiv1.ConfigMap{
+				Data: map[string]string{
+					tt.cacheKey: `{"nodeID":"memoized-bug-wqbj4-3475368823","outputs":null,"creationTimestamp":"2020-09-21T18:12:56Z","lastHitTimestamp":"2024-03-11T05:59:58Z"}`,
+				},
+				TypeMeta: metav1.TypeMeta{
+					Kind:       "ConfigMap",
+					APIVersion: "v1",
+				},
+				ObjectMeta: metav1.ObjectMeta{
+					Name:            "my-config",
+					ResourceVersion: "80004",
+					Labels: map[string]string{
+						common.LabelKeyConfigMapType: common.LabelValueTypeConfigMapCache,
+					},
+				},
+			}
 
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-with-memoized-in-steps.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()))
-	defer cancel()
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
+			cancel, controller := newController(logging.TestContext(t.Context()))
+			defer cancel()
 
-	ctx := logging.TestContext(t.Context())
-	_, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.ObjectMeta.Namespace).Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	_, err = controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &myConfigMapCacheEntry, metav1.CreateOptions{})
-	require.NoError(t, err)
+			ctx := logging.TestContext(t.Context())
+			_, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.ObjectMeta.Namespace).Create(ctx, wf, metav1.CreateOptions{})
+			require.NoError(t, err)
+			_, err = controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &myConfigMapCacheEntry, metav1.CreateOptions{})
+			require.NoError(t, err)
 
-	woc := operate(ctx, wf, controller)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc.operate(ctx)
+			woc := operate(ctx, wf, controller)
+			makePodsPhase(ctx, woc, apiv1.PodSucceeded)
+			woc.operate(ctx)
 
-	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
+			assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 
-	hitCache := 0
-	for _, node := range woc.wf.Status.Nodes {
-		if node.DisplayName == "hello-steps" {
-			hitCache++
-			assert.NotNil(t, node.MemoizationStatus)
-			assert.True(t, node.MemoizationStatus.Hit)
-			assert.Len(t, node.Children, 1)
-		}
+			hitCache := 0
+			for _, node := range woc.wf.Status.Nodes {
+				if node.DisplayName == tt.memoizedNode {
+					hitCache++
+					assert.NotNil(t, node.MemoizationStatus)
+					assert.True(t, node.MemoizationStatus.Hit)
+					assert.Len(t, node.Children, 1)
+				}
+			}
+			assert.Equal(t, 1, hitCache)
+		})
 	}
-	assert.Equal(t, 1, hitCache)
-}
-
-func TestGetOutboundNodesFromCacheHitDAG(t *testing.T) {
-	myConfigMapCacheEntry := apiv1.ConfigMap{
-		Data: map[string]string{
-			"memoized-bug-dag-0": `{"nodeID":"memoized-bug-wqbj4-3475368823","outputs":null,"creationTimestamp":"2020-09-21T18:12:56Z","lastHitTimestamp":"2024-03-11T05:59:58Z"}`,
-		},
-		TypeMeta: metav1.TypeMeta{
-			Kind:       "ConfigMap",
-			APIVersion: "v1",
-		},
-		ObjectMeta: metav1.ObjectMeta{
-			Name:            "my-config",
-			ResourceVersion: "80004",
-			Labels: map[string]string{
-				common.LabelKeyConfigMapType: common.LabelValueTypeConfigMapCache,
-			},
-		},
-	}
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-with-memoized-in-dag.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()))
-	defer cancel()
-
-	ctx := logging.TestContext(t.Context())
-	_, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.ObjectMeta.Namespace).Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	_, err = controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &myConfigMapCacheEntry, metav1.CreateOptions{})
-	require.NoError(t, err)
-
-	woc := operate(ctx, wf, controller)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc.operate(ctx)
-
-	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
-
-	hitCache := 0
-	for _, node := range woc.wf.Status.Nodes {
-		if node.DisplayName == "hello-dag" {
-			hitCache++
-			assert.NotNil(t, node.MemoizationStatus)
-			assert.True(t, node.MemoizationStatus.Hit)
-			assert.Len(t, node.Children, 1)
-		}
-	}
-	assert.Equal(t, 1, hitCache)
 }
 
 func TestConfigMapCacheLoadOperateMaxAge(t *testing.T) {
@@ -4492,42 +4430,35 @@ func TestConfigMapCacheLoadOperateMaxAge(t *testing.T) {
 	}
 }
 
-func TestStepConfigMapCacheCreateWhenHaveRetryStrategy(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-step-cached-with-retry-strategy.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()))
-	defer cancel()
+func TestConfigMapCacheCreateWhenHaveRetryStrategy(t *testing.T) {
+	tests := []struct {
+		name           string
+		manifest       string
+		cacheConfigMap string
+	}{
+		{"Step", "@testdata/operator/workflow-step-cached-with-retry-strategy.yaml", "whalesay-cache"},
+		{"DAG", "@testdata/operator/workflow-dag-cached-with-retry-strategy.yaml", "memoization-test-cache"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
+			cancel, controller := newController(logging.TestContext(t.Context()))
+			defer cancel()
 
-	ctx := logging.TestContext(t.Context())
-	_, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.ObjectMeta.Namespace).Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
+			ctx := logging.TestContext(t.Context())
+			_, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.ObjectMeta.Namespace).Create(ctx, wf, metav1.CreateOptions{})
+			require.NoError(t, err)
 
-	woc := operate(ctx, wf, controller)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc.operate(ctx)
-	cm, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Get(ctx, "whalesay-cache", metav1.GetOptions{})
-	require.NoError(t, err)
-	assert.Contains(t, cm.Labels, common.LabelKeyConfigMapType)
-	assert.Equal(t, common.LabelValueTypeConfigMapCache, cm.Labels[common.LabelKeyConfigMapType])
-	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
-}
-
-func TestDAGConfigMapCacheCreateWhenHaveRetryStrategy(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-dag-cached-with-retry-strategy.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()))
-	defer cancel()
-
-	ctx := logging.TestContext(t.Context())
-	_, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.ObjectMeta.Namespace).Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-
-	woc := operate(ctx, wf, controller)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc.operate(ctx)
-	cm, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Get(ctx, "memoization-test-cache", metav1.GetOptions{})
-	require.NoError(t, err)
-	assert.Contains(t, cm.Labels, common.LabelKeyConfigMapType)
-	assert.Equal(t, common.LabelValueTypeConfigMapCache, cm.Labels[common.LabelKeyConfigMapType])
-	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
+			woc := operate(ctx, wf, controller)
+			makePodsPhase(ctx, woc, apiv1.PodSucceeded)
+			woc.operate(ctx)
+			cm, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Get(ctx, tt.cacheConfigMap, metav1.GetOptions{})
+			require.NoError(t, err)
+			assert.Contains(t, cm.Labels, common.LabelKeyConfigMapType)
+			assert.Equal(t, common.LabelValueTypeConfigMapCache, cm.Labels[common.LabelKeyConfigMapType])
+			assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
+		})
+	}
 }
 
 func TestConfigMapCacheLoadNoLabels(t *testing.T) {
@@ -6273,41 +6204,43 @@ func TestFailNodesWithoutCreatedPodsAfterDeadlineOrShutdown(t *testing.T) {
 		assert.Equal(t, wfv1.NodeFailed, woc.wf.Status.Nodes[step2NodeName].Phase)
 	})
 
-	t.Run("RetryNodeMarkedFailedOnTerminate", func(t *testing.T) {
-		workflow := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-shutting-down-with-nodes-in-pending-after-reconciliation.yaml")
-		woc := newWorkflowOperationCtx(ctx, workflow, controller)
+	for _, strategy := range []wfv1.ShutdownStrategy{wfv1.ShutdownStrategyTerminate, wfv1.ShutdownStrategyStop} {
+		t.Run("RetryNodeMarkedFailedOn"+string(strategy), func(t *testing.T) {
+			workflow := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-shutting-down-with-nodes-in-pending-after-reconciliation.yaml")
+			woc := newWorkflowOperationCtx(ctx, workflow, controller)
 
-		woc.execWf.Spec.Shutdown = "Terminate"
-		woc.execWf.Spec.ActiveDeadlineSeconds = nil
+			woc.execWf.Spec.Shutdown = strategy
+			woc.execWf.Spec.ActiveDeadlineSeconds = nil
 
-		retryNodeName := "retry-node"
-		childNodeName := "retry-node(0)"
-		retryNodeID := woc.wf.NodeID(retryNodeName)
-		childNodeID := woc.wf.NodeID(childNodeName)
+			retryNodeName := "retry-node"
+			childNodeName := "retry-node(0)"
+			retryNodeID := woc.wf.NodeID(retryNodeName)
+			childNodeID := woc.wf.NodeID(childNodeName)
 
-		childNode := wfv1.NodeStatus{
-			ID:    childNodeID,
-			Name:  childNodeName,
-			Type:  wfv1.NodeTypePod,
-			Phase: wfv1.NodeFailed,
-		}
-		retryNode := wfv1.NodeStatus{
-			ID:       retryNodeID,
-			Name:     retryNodeName,
-			Type:     wfv1.NodeTypeRetry,
-			Phase:    wfv1.NodeRunning,
-			Children: []string{childNodeID},
-		}
-		woc.wf.Status.Nodes.Set(ctx, childNodeID, childNode)
-		woc.wf.Status.Nodes.Set(ctx, retryNodeID, retryNode)
+			childNode := wfv1.NodeStatus{
+				ID:    childNodeID,
+				Name:  childNodeName,
+				Type:  wfv1.NodeTypePod,
+				Phase: wfv1.NodeFailed,
+			}
+			retryNode := wfv1.NodeStatus{
+				ID:       retryNodeID,
+				Name:     retryNodeName,
+				Type:     wfv1.NodeTypeRetry,
+				Phase:    wfv1.NodeRunning,
+				Children: []string{childNodeID},
+			}
+			woc.wf.Status.Nodes.Set(ctx, childNodeID, childNode)
+			woc.wf.Status.Nodes.Set(ctx, retryNodeID, retryNode)
 
-		assert.Equal(t, wfv1.NodeRunning, woc.wf.Status.Nodes[retryNodeID].Phase)
+			assert.Equal(t, wfv1.NodeRunning, woc.wf.Status.Nodes[retryNodeID].Phase)
 
-		woc.failNodesWithoutCreatedPodsAfterDeadlineOrShutdown(ctx)
+			woc.failNodesWithoutCreatedPodsAfterDeadlineOrShutdown(ctx)
 
-		assert.Equal(t, wfv1.NodeFailed, woc.wf.Status.Nodes[retryNodeID].Phase)
-		assert.Equal(t, "Stopped with strategy 'Terminate'", woc.wf.Status.Nodes[retryNodeID].Message)
-	})
+			assert.Equal(t, wfv1.NodeFailed, woc.wf.Status.Nodes[retryNodeID].Phase)
+			assert.Equal(t, fmt.Sprintf("Stopped with strategy '%s'", strategy), woc.wf.Status.Nodes[retryNodeID].Message)
+		})
+	}
 
 	t.Run("RetryNodeStaysRunningWhenChildStillRunning", func(t *testing.T) {
 		workflow := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-shutting-down-with-nodes-in-pending-after-reconciliation.yaml")
@@ -6340,42 +6273,6 @@ func TestFailNodesWithoutCreatedPodsAfterDeadlineOrShutdown(t *testing.T) {
 		woc.failNodesWithoutCreatedPodsAfterDeadlineOrShutdown(ctx)
 
 		assert.Equal(t, wfv1.NodeRunning, woc.wf.Status.Nodes[retryNodeID].Phase)
-	})
-
-	t.Run("RetryNodeMarkedFailedOnStop", func(t *testing.T) {
-		workflow := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-shutting-down-with-nodes-in-pending-after-reconciliation.yaml")
-		woc := newWorkflowOperationCtx(ctx, workflow, controller)
-
-		woc.execWf.Spec.Shutdown = "Stop"
-		woc.execWf.Spec.ActiveDeadlineSeconds = nil
-
-		retryNodeName := "retry-node"
-		childNodeName := "retry-node(0)"
-		retryNodeID := woc.wf.NodeID(retryNodeName)
-		childNodeID := woc.wf.NodeID(childNodeName)
-
-		childNode := wfv1.NodeStatus{
-			ID:    childNodeID,
-			Name:  childNodeName,
-			Type:  wfv1.NodeTypePod,
-			Phase: wfv1.NodeFailed,
-		}
-		retryNode := wfv1.NodeStatus{
-			ID:       retryNodeID,
-			Name:     retryNodeName,
-			Type:     wfv1.NodeTypeRetry,
-			Phase:    wfv1.NodeRunning,
-			Children: []string{childNodeID},
-		}
-		woc.wf.Status.Nodes.Set(ctx, childNodeID, childNode)
-		woc.wf.Status.Nodes.Set(ctx, retryNodeID, retryNode)
-
-		assert.Equal(t, wfv1.NodeRunning, woc.wf.Status.Nodes[retryNodeID].Phase)
-
-		woc.failNodesWithoutCreatedPodsAfterDeadlineOrShutdown(ctx)
-
-		assert.Equal(t, wfv1.NodeFailed, woc.wf.Status.Nodes[retryNodeID].Phase)
-		assert.Equal(t, "Stopped with strategy 'Stop'", woc.wf.Status.Nodes[retryNodeID].Message)
 	})
 
 	t.Run("Deadline", func(t *testing.T) {
@@ -6438,67 +6335,82 @@ func nodeWithTemplateName(name string) func(n wfv1.NodeStatus) bool {
 	return func(n wfv1.NodeStatus) bool { return n.TemplateName == name }
 }
 
-func TestMemoizationTemplateLevelCacheWithStepWithoutCache(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-with-template-level-memoization-and-child-step.yaml")
-
-	ctx := logging.TestContext(t.Context())
-	_, woc := operateWorkflow(ctx, t, wf)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc.operate(ctx)
-
-	// Expect both workflowTemplate and the step to be executed
-	for _, node := range woc.wf.Status.Nodes {
-		t.Logf("%+v", node)
-	}
-	node := woc.wf.Status.Nodes.Find(nodeWithTemplateName("entrypoint"))
-	require.NotNil(t, node, "Entrypoint should exist")
-	assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
-	assert.False(t, node.MemoizationStatus.Hit)
-	node = woc.wf.Status.Nodes.Find(nodeWithTemplateName("whalesay"))
-	require.NotNil(t, node, "Whalesay step should exist")
-	assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
+// memoizationTemplateLevelCacheTests are the workflows of the TestMemoizationTemplateLevelCache
+// tests: a memoized template whose child is a step or a DAG task.
+var memoizationTemplateLevelCacheTests = []struct {
+	name     string
+	manifest string
+}{
+	{"Step", "@testdata/operator/workflow-with-template-level-memoization-and-child-step.yaml"},
+	{"Dag", "@testdata/operator/workflow-with-template-level-memoization-and-child-dag.yaml"},
 }
 
-func TestMemoizationTemplateLevelCacheWithStepWithCache(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-with-template-level-memoization-and-child-step.yaml")
+func TestMemoizationTemplateLevelCacheWithoutCache(t *testing.T) {
+	for _, tt := range memoizationTemplateLevelCacheTests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
 
-	// Assume cache is already set
-	sampleConfigMapCacheEntry := apiv1.ConfigMap{
-		Data: map[string]string{
-			"entrypoint-key-1": `{"ExpiresAt":"2020-06-18T17:11:05Z","NodeID":"memoize-abx4124-123129321123","Outputs":{}}`,
-		},
-		TypeMeta: metav1.TypeMeta{
-			Kind:       "ConfigMap",
-			APIVersion: "v1",
-		},
-		ObjectMeta: metav1.ObjectMeta{
-			Name:            "cache-top-entrypoint",
-			ResourceVersion: "1630732",
-			Labels: map[string]string{
-				common.LabelKeyConfigMapType: common.LabelValueTypeConfigMapCache,
-			},
-		},
+			ctx := logging.TestContext(t.Context())
+			_, woc := operateWorkflow(ctx, t, wf)
+			makePodsPhase(ctx, woc, apiv1.PodSucceeded)
+			woc.operate(ctx)
+
+			// Expect both workflowTemplate and the child to be executed
+			node := woc.wf.Status.Nodes.Find(nodeWithTemplateName("entrypoint"))
+			require.NotNil(t, node, "Entrypoint should exist")
+			assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
+			assert.False(t, node.MemoizationStatus.Hit)
+			node = woc.wf.Status.Nodes.Find(nodeWithTemplateName("whalesay"))
+			require.NotNil(t, node, "Whalesay %s should exist", tt.name)
+			assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
+		})
 	}
+}
 
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
+func TestMemoizationTemplateLevelCacheWithCache(t *testing.T) {
+	for _, tt := range memoizationTemplateLevelCacheTests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
 
-	ctx := logging.TestContext(t.Context())
+			// Assume cache is already set
+			sampleConfigMapCacheEntry := apiv1.ConfigMap{
+				Data: map[string]string{
+					"entrypoint-key-1": `{"ExpiresAt":"2020-06-18T17:11:05Z","NodeID":"memoize-abx4124-123129321123","Outputs":{}}`,
+				},
+				TypeMeta: metav1.TypeMeta{
+					Kind:       "ConfigMap",
+					APIVersion: "v1",
+				},
+				ObjectMeta: metav1.ObjectMeta{
+					Name:            "cache-top-entrypoint",
+					ResourceVersion: "1630732",
+					Labels: map[string]string{
+						common.LabelKeyConfigMapType: common.LabelValueTypeConfigMapCache,
+					},
+				},
+			}
 
-	_, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &sampleConfigMapCacheEntry, metav1.CreateOptions{})
-	require.NoError(t, err)
+			cancel, controller := newController(logging.TestContext(t.Context()), wf)
+			defer cancel()
 
-	woc := operate(ctx, wf, controller)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc.operate(ctx)
+			ctx := logging.TestContext(t.Context())
 
-	// Only parent node should exist and it should be a memoization cache hit
-	node := woc.wf.Status.Nodes.Find(nodeWithTemplateName("entrypoint"))
-	require.NotNil(t, node, "Entrypoint should exist")
-	assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
-	assert.True(t, node.MemoizationStatus.Hit)
-	node = woc.wf.Status.Nodes.Find(nodeWithTemplateName("whalesay"))
-	require.Nil(t, node, "Whalesay step should not have been executed")
+			_, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &sampleConfigMapCacheEntry, metav1.CreateOptions{})
+			require.NoError(t, err)
+
+			woc := operate(ctx, wf, controller)
+			makePodsPhase(ctx, woc, apiv1.PodSucceeded)
+			woc.operate(ctx)
+
+			// Only parent node should exist and it should be a memoization cache hit
+			node := woc.wf.Status.Nodes.Find(nodeWithTemplateName("entrypoint"))
+			require.NotNil(t, node, "Entrypoint should exist")
+			assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
+			assert.True(t, node.MemoizationStatus.Hit)
+			node = woc.wf.Status.Nodes.Find(nodeWithTemplateName("whalesay"))
+			require.Nil(t, node, "Whalesay %s should not have been executed", tt.name)
+		})
+	}
 }
 
 // TestMemoizationTemplateLevelCacheStepSavesOutputs ensures that the outputs of a memoized
@@ -6527,66 +6439,6 @@ func TestMemoizationTemplateLevelCacheStepSavesOutputs(t *testing.T) {
 	require.Len(t, entry.Outputs.Parameters, 1)
 	assert.Equal(t, "url", entry.Outputs.Parameters[0].Name)
 	assert.Contains(t, entry.Outputs.Parameters[0].Value.String(), "https://argo-workflows.company.com/workflows/namepace/")
-}
-
-func TestMemoizationTemplateLevelCacheWithDagWithoutCache(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-with-template-level-memoization-and-child-dag.yaml")
-
-	ctx := logging.TestContext(t.Context())
-	_, woc := operateWorkflow(ctx, t, wf)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc.operate(ctx)
-
-	// Expect both workflowTemplate and the dag to be executed
-	node := woc.wf.Status.Nodes.Find(nodeWithTemplateName("entrypoint"))
-	require.NotNil(t, node, "Entrypoint should exist")
-	assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
-	assert.False(t, node.MemoizationStatus.Hit)
-	node = woc.wf.Status.Nodes.Find(nodeWithTemplateName("whalesay"))
-	require.NotNil(t, node, "Whalesay dag should exist")
-	assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
-}
-
-func TestMemoizationTemplateLevelCacheWithDagWithCache(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-with-template-level-memoization-and-child-dag.yaml")
-
-	// Assume cache is already set
-	sampleConfigMapCacheEntry := apiv1.ConfigMap{
-		Data: map[string]string{
-			"entrypoint-key-1": `{"ExpiresAt":"2020-06-18T17:11:05Z","NodeID":"memoize-abx4124-123129321123","Outputs":{}}`,
-		},
-		TypeMeta: metav1.TypeMeta{
-			Kind:       "ConfigMap",
-			APIVersion: "v1",
-		},
-		ObjectMeta: metav1.ObjectMeta{
-			Name:            "cache-top-entrypoint",
-			ResourceVersion: "1630732",
-			Labels: map[string]string{
-				common.LabelKeyConfigMapType: common.LabelValueTypeConfigMapCache,
-			},
-		},
-	}
-
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
-	ctx := logging.TestContext(t.Context())
-
-	_, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &sampleConfigMapCacheEntry, metav1.CreateOptions{})
-	require.NoError(t, err)
-
-	woc := operate(ctx, wf, controller)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc.operate(ctx)
-
-	// Only parent node should exist and it should be a memoization cache hit
-	node := woc.wf.Status.Nodes.Find(nodeWithTemplateName("entrypoint"))
-	require.NotNil(t, node, "Entrypoint should exist")
-	assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
-	assert.True(t, node.MemoizationStatus.Hit)
-	node = woc.wf.Status.Nodes.Find(nodeWithTemplateName("whalesay"))
-	require.Nil(t, node, "Whalesay dag should not have been executed")
 }
 
 func TestMaxDepth(t *testing.T) {
@@ -6873,95 +6725,61 @@ func TestWorkflowRunningButLabelCompleted(t *testing.T) {
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 }
 
-// TestContainerSetWhenPodDeleted tests whether all its children(container) deleted when pod deleted if containerSet is used.
+// TestContainerSetWhenPodDeleted tests whether all its children(container) deleted when pod deleted if containerSet
+// is used, with and without dependencies between the containers.
 func TestContainerSetWhenPodDeleted(t *testing.T) {
-	t.Setenv("RECENTLY_STARTED_POD_DURATION", "0")
-	cancel, controller := newController(logging.TestContext(t.Context()))
-	defer cancel()
-	ctx := logging.TestContext(t.Context())
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/wf-has-container-set.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
-	require.NoError(t, err)
-	woc := operate(ctx, wf, controller)
-	pods, err := listPods(ctx, woc)
-	require.NoError(t, err)
-	assert.Len(t, pods.Items, 1)
-
-	// mark pod Running
-	makePodsPhase(ctx, woc, apiv1.PodRunning)
-	woc = operate(ctx, woc.wf, controller)
-	for _, node := range woc.wf.Status.Nodes {
-		if node.Type == wfv1.NodeTypePod {
-			assert.Equal(t, wfv1.NodeRunning, node.Phase)
-		}
+	tests := []struct {
+		name     string
+		manifest string
+	}{
+		{"ContainerSet", "@testdata/operator/wf-has-container-set.yaml"},
+		{"ContainerSetWithDependencies", "@testdata/operator/wf-has-container-set-with-dependencies.yaml"},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("RECENTLY_STARTED_POD_DURATION", "0")
+			cancel, controller := newController(logging.TestContext(t.Context()))
+			defer cancel()
+			ctx := logging.TestContext(t.Context())
+			wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
+			wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
+			require.NoError(t, err)
+			wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
+			require.NoError(t, err)
+			woc := operate(ctx, wf, controller)
+			pods, err := listPods(ctx, woc)
+			require.NoError(t, err)
+			assert.Len(t, pods.Items, 1)
 
-	// delete pod
-	deletePods(ctx, woc)
-	pods, err = listPods(ctx, woc)
-	require.NoError(t, err)
-	assert.Empty(t, pods.Items)
+			// mark pod Running
+			makePodsPhase(ctx, woc, apiv1.PodRunning)
+			woc = operate(ctx, woc.wf, controller)
+			for _, node := range woc.wf.Status.Nodes {
+				if node.Type == wfv1.NodeTypePod {
+					assert.Equal(t, wfv1.NodeRunning, node.Phase)
+				}
+			}
 
-	// reconcile
-	woc = operate(ctx, woc.wf, controller)
-	assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
-	for _, node := range woc.wf.Status.Nodes {
-		assert.Equal(t, wfv1.NodeError, node.Phase)
-		if node.Type == wfv1.NodeTypePod {
-			assert.Equal(t, "pod deleted", node.Message)
-		}
-		if node.Type == wfv1.NodeTypeContainer {
-			assert.Equal(t, "container deleted", node.Message)
-		}
-	}
-}
+			// delete pod
+			deletePods(ctx, woc)
+			pods, err = listPods(ctx, woc)
+			require.NoError(t, err)
+			assert.Empty(t, pods.Items)
 
-// TestContainerSetWithDependenciesWhenPodDeleted tests whether all its children(container) deleted when pod deleted if containerSet with dependencies is used.
-func TestContainerSetWithDependenciesWhenPodDeleted(t *testing.T) {
-	t.Setenv("RECENTLY_STARTED_POD_DURATION", "0")
-	cancel, controller := newController(logging.TestContext(t.Context()))
-	defer cancel()
-	ctx := logging.TestContext(t.Context())
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/wf-has-container-set-with-dependencies.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
-	require.NoError(t, err)
-	woc := operate(ctx, wf, controller)
-	pods, err := listPods(ctx, woc)
-	require.NoError(t, err)
-	assert.Len(t, pods.Items, 1)
-
-	// mark pod Running
-	makePodsPhase(ctx, woc, apiv1.PodRunning)
-	woc = operate(ctx, woc.wf, controller)
-	for _, node := range woc.wf.Status.Nodes {
-		if node.Type == wfv1.NodeTypePod {
-			assert.Equal(t, wfv1.NodeRunning, node.Phase)
-		}
-	}
-
-	// delete pod
-	deletePods(ctx, woc)
-	pods, err = listPods(ctx, woc)
-	require.NoError(t, err)
-	assert.Empty(t, pods.Items)
-
-	// reconcile
-	woc = operate(ctx, woc.wf, controller)
-	assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
-	for _, node := range woc.wf.Status.Nodes {
-		assert.Equal(t, wfv1.NodeError, node.Phase)
-		if node.Type == wfv1.NodeTypePod {
-			assert.Equal(t, "pod deleted", node.Message)
-		}
-		if node.Type == wfv1.NodeTypeContainer {
-			assert.Equal(t, "container deleted", node.Message)
-		}
+			// reconcile
+			woc = operate(ctx, woc.wf, controller)
+			assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
+			for _, node := range woc.wf.Status.Nodes {
+				assert.Equal(t, wfv1.NodeError, node.Phase)
+				if node.Type == wfv1.NodeTypePod {
+					assert.Equal(t, "pod deleted", node.Message)
+				}
+				if node.Type == wfv1.NodeTypeContainer {
+					assert.Equal(t, "container deleted", node.Message)
+				}
+			}
+		})
 	}
 }
 

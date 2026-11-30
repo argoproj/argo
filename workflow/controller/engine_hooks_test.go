@@ -81,96 +81,54 @@ func TestEngine_C67_NoScopeBuildWithoutHooks(t *testing.T) {
 	assert.Contains(t, engine.finished, "A", "the hooked task's scope is built")
 }
 
-// --- DAG exit hook tests ---
-
-func TestDAGExitHookOnSuccess(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_hooks/dag-exit-hook-on-success.yaml")
-	ctx := logging.TestContext(t.Context())
-	controller, woc := operateWorkflow(ctx, t, wf)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc = operate(ctx, woc.wf, controller)
-
-	hasOnExit := false
-	for _, node := range woc.wf.Status.Nodes {
-		if strings.Contains(node.Name, "onExit") {
-			hasOnExit = true
-			break
-		}
+// TestTaskHookFires covers the hooks of a single task: once the task's pod
+// reaches podPhase, the next operation creates the hook's node.
+func TestTaskHookFires(t *testing.T) {
+	tests := []struct {
+		name     string
+		manifest string
+		podPhase apiv1.PodPhase
+		// hookNode is part of the name of the node the hook creates
+		hookNode string
+	}{
+		// --- DAG exit hook tests ---
+		{"DAGExitHookOnSuccess", "@testdata/engine_hooks/dag-exit-hook-on-success.yaml", apiv1.PodSucceeded, "onExit"},
+		{"DAGExitHookOnFailure", "@testdata/engine_hooks/dag-exit-hook-on-failure.yaml", apiv1.PodFailed, "onExit"},
+		// --- Steps exit hook tests ---
+		{"StepsExitHookOnSuccess", "@testdata/engine_hooks/steps-exit-hook-on-success.yaml", apiv1.PodSucceeded, "onExit"},
+		{"StepsExitHookOnFailure", "@testdata/engine_hooks/steps-exit-hook-on-failure.yaml", apiv1.PodFailed, "onExit"},
+		// --- Expression-based exit hook tests ---
+		{"DAGExitHookExpressionTrue", "@testdata/engine_hooks/dag-exit-hook-expression-true.yaml", apiv1.PodSucceeded, "onExit"},
+		// --- Exit hook with output param arguments ---
+		{"DAGExitHookWithOutputArgs", "@testdata/engine_hooks/dag-exit-hook-with-output-args.yaml", apiv1.PodSucceeded, "onExit"},
+		// --- Lifecycle hook tests ---
+		// Transition pods to Running so the lifecycle hook expression fires
+		{"DAGLifecycleHookRunning", "@testdata/engine_hooks/dag-lifecycle-hook-running.yaml", apiv1.PodRunning, ".hooks.running"},
+		{"StepsLifecycleHookRunning", "@testdata/engine_hooks/steps-lifecycle-hook-running.yaml", apiv1.PodRunning, ".hooks.running"},
+		// --- Lifecycle hook on error ---
+		{"DAGLifecycleHookOnError", "@testdata/engine_hooks/dag-lifecycle-hook-on-error.yaml", apiv1.PodFailed, ".hooks.failed"},
 	}
-	assert.True(t, hasOnExit, "exit handler should fire on task success")
-}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
+			ctx := logging.TestContext(t.Context())
+			controller, woc := operateWorkflow(ctx, t, wf)
+			makePodsPhase(ctx, woc, tt.podPhase)
+			woc = operate(ctx, woc.wf, controller)
 
-func TestDAGExitHookOnFailure(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_hooks/dag-exit-hook-on-failure.yaml")
-	ctx := logging.TestContext(t.Context())
-	controller, woc := operateWorkflow(ctx, t, wf)
-	makePodsPhase(ctx, woc, apiv1.PodFailed)
-	woc = operate(ctx, woc.wf, controller)
-
-	hasOnExit := false
-	for _, node := range woc.wf.Status.Nodes {
-		if strings.Contains(node.Name, "onExit") {
-			hasOnExit = true
-			break
-		}
+			hasHook := false
+			for _, node := range woc.wf.Status.Nodes {
+				if strings.Contains(node.Name, tt.hookNode) {
+					hasHook = true
+					break
+				}
+			}
+			assert.True(t, hasHook, "a %q node should exist once the task's pod is %s", tt.hookNode, tt.podPhase)
+		})
 	}
-	assert.True(t, hasOnExit, "exit handler should fire on task failure")
-}
-
-// --- Steps exit hook tests ---
-
-func TestStepsExitHookOnSuccess(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_hooks/steps-exit-hook-on-success.yaml")
-	ctx := logging.TestContext(t.Context())
-	controller, woc := operateWorkflow(ctx, t, wf)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc = operate(ctx, woc.wf, controller)
-
-	hasOnExit := false
-	for _, node := range woc.wf.Status.Nodes {
-		if strings.Contains(node.Name, "onExit") {
-			hasOnExit = true
-			break
-		}
-	}
-	assert.True(t, hasOnExit, "exit handler should fire on step success")
-}
-
-func TestStepsExitHookOnFailure(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_hooks/steps-exit-hook-on-failure.yaml")
-	ctx := logging.TestContext(t.Context())
-	controller, woc := operateWorkflow(ctx, t, wf)
-	makePodsPhase(ctx, woc, apiv1.PodFailed)
-	woc = operate(ctx, woc.wf, controller)
-
-	hasOnExit := false
-	for _, node := range woc.wf.Status.Nodes {
-		if strings.Contains(node.Name, "onExit") {
-			hasOnExit = true
-			break
-		}
-	}
-	assert.True(t, hasOnExit, "exit handler should fire on step failure")
 }
 
 // --- Expression-based exit hook tests ---
-
-func TestDAGExitHookExpressionTrue(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_hooks/dag-exit-hook-expression-true.yaml")
-	ctx := logging.TestContext(t.Context())
-	controller, woc := operateWorkflow(ctx, t, wf)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc = operate(ctx, woc.wf, controller)
-
-	hasOnExit := false
-	for _, node := range woc.wf.Status.Nodes {
-		if strings.Contains(node.Name, "onExit") {
-			hasOnExit = true
-			break
-		}
-	}
-	assert.True(t, hasOnExit, "exit handler with expression=true should fire")
-}
 
 func TestDAGExitHookExpressionFalse(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_hooks/dag-exit-hook-expression-false.yaml")
@@ -182,44 +140,6 @@ func TestDAGExitHookExpressionFalse(t *testing.T) {
 	for _, node := range woc.wf.Status.Nodes {
 		assert.NotContains(t, node.Name, "onExit", "exit handler with expression=false should NOT fire")
 	}
-}
-
-// --- Lifecycle hook tests ---
-
-func TestDAGLifecycleHookRunning(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_hooks/dag-lifecycle-hook-running.yaml")
-	ctx := logging.TestContext(t.Context())
-	controller, woc := operateWorkflow(ctx, t, wf)
-	// Transition pods to Running so the lifecycle hook expression fires
-	makePodsPhase(ctx, woc, apiv1.PodRunning)
-	woc = operate(ctx, woc.wf, controller)
-
-	hasHook := false
-	for _, node := range woc.wf.Status.Nodes {
-		if strings.Contains(node.Name, ".hooks.running") {
-			hasHook = true
-			break
-		}
-	}
-	assert.True(t, hasHook, "lifecycle hook should fire when task is Running")
-}
-
-func TestStepsLifecycleHookRunning(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_hooks/steps-lifecycle-hook-running.yaml")
-	ctx := logging.TestContext(t.Context())
-	controller, woc := operateWorkflow(ctx, t, wf)
-	// Transition pods to Running so the lifecycle hook expression fires
-	makePodsPhase(ctx, woc, apiv1.PodRunning)
-	woc = operate(ctx, woc.wf, controller)
-
-	hasHook := false
-	for _, node := range woc.wf.Status.Nodes {
-		if strings.Contains(node.Name, ".hooks.running") {
-			hasHook = true
-			break
-		}
-	}
-	assert.True(t, hasHook, "lifecycle hook should fire when step is Running")
 }
 
 // --- Exit hook blocks completion ---
@@ -345,44 +265,6 @@ func TestDAGMultipleTasksExitHooks(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 2, exitCount, "both parallel tasks should have exit handlers")
-}
-
-// --- Lifecycle hook on error ---
-
-func TestDAGLifecycleHookOnError(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_hooks/dag-lifecycle-hook-on-error.yaml")
-	ctx := logging.TestContext(t.Context())
-	controller, woc := operateWorkflow(ctx, t, wf)
-	makePodsPhase(ctx, woc, apiv1.PodFailed)
-	woc = operate(ctx, woc.wf, controller)
-
-	hasHook := false
-	for _, node := range woc.wf.Status.Nodes {
-		if strings.Contains(node.Name, ".hooks.failed") {
-			hasHook = true
-			break
-		}
-	}
-	assert.True(t, hasHook, "lifecycle hook should fire when task fails")
-}
-
-// --- Exit hook with output param arguments ---
-
-func TestDAGExitHookWithOutputArgs(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_hooks/dag-exit-hook-with-output-args.yaml")
-	ctx := logging.TestContext(t.Context())
-	controller, woc := operateWorkflow(ctx, t, wf)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc = operate(ctx, woc.wf, controller)
-
-	hasOnExit := false
-	for _, node := range woc.wf.Status.Nodes {
-		if strings.Contains(node.Name, "onExit") {
-			hasOnExit = true
-			break
-		}
-	}
-	assert.True(t, hasOnExit, "exit handler with output args should fire")
 }
 
 // TestBug_HookFailureDoesNotKillSiblings verifies a 3-task DAG where task A's

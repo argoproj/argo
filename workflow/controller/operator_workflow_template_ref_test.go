@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -192,91 +193,50 @@ func TestWorkflowTemplateRefWithShutdownAndSuspend(t *testing.T) {
 		assert.NotNil(t, woc1.wf.Status.StoredWorkflowSpec.Suspend)
 		assert.True(t, *woc1.wf.Status.StoredWorkflowSpec.Suspend)
 	})
-	t.Run("WorkflowTemplateRefWithShutdownTerminate", func(t *testing.T) {
-		wf := wfv1.MustUnmarshalWorkflow(wfWithTmplRef)
-		ctx := logging.TestContext(t.Context())
-		controller, woc := operateWorkflow(ctx, t, wf, wfv1.MustUnmarshalWorkflowTemplate(wfTmpl))
-		assert.Empty(t, woc.wf.Status.StoredWorkflowSpec.Shutdown)
-		wf1 := woc.wf.DeepCopy()
-		// Updating Pod state
-		makePodsPhase(ctx, woc, apiv1.PodPending)
-		wf1.Spec.Shutdown = wfv1.ShutdownStrategyTerminate
-		woc1 := operate(ctx, wf1, controller)
-		assert.NotEmpty(t, woc1.wf.Status.StoredWorkflowSpec.Shutdown)
-		assert.Equal(t, wfv1.ShutdownStrategyTerminate, woc1.wf.Status.StoredWorkflowSpec.Shutdown)
-		for _, node := range woc1.wf.Status.Nodes {
+	for _, strategy := range []wfv1.ShutdownStrategy{wfv1.ShutdownStrategyTerminate, wfv1.ShutdownStrategyStop} {
+		t.Run("WorkflowTemplateRefWithShutdown"+string(strategy), func(t *testing.T) {
+			wf := wfv1.MustUnmarshalWorkflow(wfWithTmplRef)
+			ctx := logging.TestContext(t.Context())
+			controller, woc := operateWorkflow(ctx, t, wf, wfv1.MustUnmarshalWorkflowTemplate(wfTmpl))
+			assert.Empty(t, woc.wf.Status.StoredWorkflowSpec.Shutdown)
+			wf1 := woc.wf.DeepCopy()
+			// Updating Pod state
+			makePodsPhase(ctx, woc, apiv1.PodPending)
+			wf1.Spec.Shutdown = strategy
+			woc1 := operate(ctx, wf1, controller)
+			assert.NotEmpty(t, woc1.wf.Status.StoredWorkflowSpec.Shutdown)
+			assert.Equal(t, strategy, woc1.wf.Status.StoredWorkflowSpec.Shutdown)
+			for _, node := range woc1.wf.Status.Nodes {
+				require.NotNil(t, node)
+				assert.Contains(t, node.Message, "workflow shutdown with strategy")
+				assert.Contains(t, node.Message, string(strategy))
+			}
+		})
+		t.Run("WorkflowTemplateRefWithSuspendWithShutdown"+string(strategy), func(t *testing.T) {
+			wf := wfv1.MustUnmarshalWorkflow(wfWithTmplRef)
+			wf1 := wf.DeepCopy()
+			wf1.Spec.Suspend = new(true)
+			ctx := logging.TestContext(t.Context())
+			controller, woc := operateWorkflow(ctx, t, wf1, wfv1.MustUnmarshalWorkflowTemplate(wfTmpl))
+			assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
+			assert.Empty(t, woc.wf.Status.Nodes)
+			require.NotNil(t, woc.wf.Status.StoredWorkflowSpec.Suspend)
+			assert.True(t, *woc.wf.Status.StoredWorkflowSpec.Suspend)
+
+			wf2 := woc.wf.DeepCopy()
+			wf2.Spec.Shutdown = strategy
+			woc = operate(ctx, wf2, controller)
+
+			node := woc.wf.Status.Nodes.FindByDisplayName(wf.Name)
 			require.NotNil(t, node)
+			assert.Equal(t, wfv1.NodeFailed, node.Phase)
 			assert.Contains(t, node.Message, "workflow shutdown with strategy")
-			assert.Contains(t, node.Message, "Terminate")
-		}
-	})
-	t.Run("WorkflowTemplateRefWithShutdownStop", func(t *testing.T) {
-		wf := wfv1.MustUnmarshalWorkflow(wfWithTmplRef)
-		ctx := logging.TestContext(t.Context())
-		controller, woc := operateWorkflow(ctx, t, wf, wfv1.MustUnmarshalWorkflowTemplate(wfTmpl))
-		assert.Empty(t, woc.wf.Status.StoredWorkflowSpec.Shutdown)
-		wf1 := woc.wf.DeepCopy()
-		// Updating Pod state
-		makePodsPhase(ctx, woc, apiv1.PodPending)
-		wf1.Spec.Shutdown = wfv1.ShutdownStrategyStop
-		woc1 := operate(ctx, wf1, controller)
-		assert.NotEmpty(t, woc1.wf.Status.StoredWorkflowSpec.Shutdown)
-		assert.Equal(t, wfv1.ShutdownStrategyStop, woc1.wf.Status.StoredWorkflowSpec.Shutdown)
-		for _, node := range woc1.wf.Status.Nodes {
-			require.NotNil(t, node)
-			assert.Contains(t, node.Message, "workflow shutdown with strategy")
-			assert.Contains(t, node.Message, "Stop")
-		}
-	})
-	t.Run("WorkflowTemplateRefWithSuspendWithShutdownTerminate", func(t *testing.T) {
-		wf := wfv1.MustUnmarshalWorkflow(wfWithTmplRef)
-		wf1 := wf.DeepCopy()
-		wf1.Spec.Suspend = new(true)
-		ctx := logging.TestContext(t.Context())
-		controller, woc := operateWorkflow(ctx, t, wf1, wfv1.MustUnmarshalWorkflowTemplate(wfTmpl))
-		assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
-		assert.Empty(t, woc.wf.Status.Nodes)
-		require.NotNil(t, woc.wf.Status.StoredWorkflowSpec.Suspend)
-		assert.True(t, *woc.wf.Status.StoredWorkflowSpec.Suspend)
+			assert.Contains(t, node.Message, string(strategy))
 
-		wf2 := woc.wf.DeepCopy()
-		wf2.Spec.Shutdown = wfv1.ShutdownStrategyTerminate
-		woc = operate(ctx, wf2, controller)
-
-		node := woc.wf.Status.Nodes.FindByDisplayName(wf.Name)
-		require.NotNil(t, node)
-		assert.Equal(t, wfv1.NodeFailed, node.Phase)
-		assert.Contains(t, node.Message, "workflow shutdown with strategy")
-		assert.Contains(t, node.Message, "Terminate")
-
-		assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
-		assert.Equal(t, "Stopped with strategy 'Terminate'", woc.wf.Status.Message)
-	})
-
-	t.Run("WorkflowTemplateRefWithSuspendWithShutdownStop", func(t *testing.T) {
-		wf := wfv1.MustUnmarshalWorkflow(wfWithTmplRef)
-		wf1 := wf.DeepCopy()
-		wf1.Spec.Suspend = new(true)
-		ctx := logging.TestContext(t.Context())
-		controller, woc := operateWorkflow(ctx, t, wf1, wfv1.MustUnmarshalWorkflowTemplate(wfTmpl))
-		assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
-		assert.Empty(t, woc.wf.Status.Nodes)
-		require.NotNil(t, woc.wf.Status.StoredWorkflowSpec.Suspend)
-		assert.True(t, *woc.wf.Status.StoredWorkflowSpec.Suspend)
-
-		wf2 := woc.wf.DeepCopy()
-		wf2.Spec.Shutdown = wfv1.ShutdownStrategyStop
-		woc = operate(ctx, wf2, controller)
-
-		node := woc.wf.Status.Nodes.FindByDisplayName(wf.Name)
-		require.NotNil(t, node)
-		assert.Equal(t, wfv1.NodeFailed, node.Phase)
-		assert.Contains(t, node.Message, "workflow shutdown with strategy")
-		assert.Contains(t, node.Message, "Stop")
-
-		assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
-		assert.Equal(t, "Stopped with strategy 'Stop'", woc.wf.Status.Message)
-	})
+			assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
+			assert.Equal(t, fmt.Sprintf("Stopped with strategy '%s'", strategy), woc.wf.Status.Message)
+		})
+	}
 }
 
 func TestSuspendResumeWorkflowTemplateRef(t *testing.T) {

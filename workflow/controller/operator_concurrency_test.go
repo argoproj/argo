@@ -59,120 +59,72 @@ func getSyncLimitFunc(_ context.Context, kube kubernetes.Interface) sync.GetSync
 }
 
 func TestSemaphoreTmplLevel(t *testing.T) {
-	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	controller.syncManager, _ = sync.NewLockManager(ctx, controller.kubeclientset, controller.namespace, nil, getSyncLimitFunc(ctx, controller.kubeclientset), func(key string) {
-	}, workflowExistenceFunc, false)
-	var cm apiv1.ConfigMap
-	wfv1.MustUnmarshal(configMap, &cm)
-	_, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &cm, metav1.CreateOptions{})
-	require.NoError(t, err)
+	tests := []struct {
+		name     string
+		manifest string
+	}{
+		{"TmplLevelAcquireAndRelease", wfWithSemaphore},
+		{"ScriptTmplLevelAcquireAndRelease", ScriptWfWithSemaphore},
+		{"ResourceTmplLevelAcquireAndRelease", ResourceWfWithSemaphore},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := logging.TestContext(t.Context())
+			cancel, controller := newController(ctx)
+			defer cancel()
+			controller.syncManager, _ = sync.NewLockManager(ctx, controller.kubeclientset, controller.namespace, nil, getSyncLimitFunc(ctx, controller.kubeclientset), func(key string) {
+			}, workflowExistenceFunc, false)
+			var cm apiv1.ConfigMap
+			wfv1.MustUnmarshal(configMap, &cm)
+			_, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &cm, metav1.CreateOptions{})
+			require.NoError(t, err)
 
-	t.Run("TmplLevelAcquireAndRelease", func(t *testing.T) {
-		wf := wfv1.MustUnmarshalWorkflow(wfWithSemaphore)
-		wf.Name = "one"
-		wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
-		require.NoError(t, err)
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
+			wf.Name = "one"
+			wf, err = controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
+			require.NoError(t, err)
+			woc := newWorkflowOperationCtx(ctx, wf, controller)
 
-		// acquired the lock
-		woc.operate(ctx)
-		assert.NotNil(t, woc.wf.Status.Synchronization)
-		assert.NotNil(t, woc.wf.Status.Synchronization.Semaphore)
-		assert.Len(t, woc.wf.Status.Synchronization.Semaphore.Holding, 1)
+			// acquired the lock
+			woc.operate(ctx)
+			assert.NotNil(t, woc.wf.Status.Synchronization)
+			assert.NotNil(t, woc.wf.Status.Synchronization.Semaphore)
+			assert.Len(t, woc.wf.Status.Synchronization.Semaphore.Holding, 1)
 
-		for _, node := range woc.wf.Status.Nodes {
-			assert.Equal(t, wfv1.NodePending, node.Phase)
-		}
+			for _, node := range woc.wf.Status.Nodes {
+				assert.Equal(t, wfv1.NodePending, node.Phase)
+			}
 
-		// Try to Acquire the lock, But lock is not available
-		wfTwo := wf.DeepCopy()
-		wfTwo.Name = "two"
-		wfTwo, err = controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wfTwo, metav1.CreateOptions{})
-		require.NoError(t, err)
-		wocTwo := newWorkflowOperationCtx(ctx, wfTwo, controller)
-		// Try Acquire the lock
-		wocTwo.operate(ctx)
+			// Try to Acquire the lock, But lock is not available
+			wfTwo := wf.DeepCopy()
+			wfTwo.Name = "two"
+			wfTwo, err = controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wfTwo, metav1.CreateOptions{})
+			require.NoError(t, err)
+			wocTwo := newWorkflowOperationCtx(ctx, wfTwo, controller)
+			// Try Acquire the lock
+			wocTwo.operate(ctx)
 
-		// Check Node status
-		_, err = wocTwo.podReconciliation(ctx)
-		require.NoError(t, err)
-		for _, node := range wocTwo.wf.Status.Nodes {
-			assert.Equal(t, wfv1.NodePending, node.Phase)
-		}
+			// Check Node status
+			_, err = wocTwo.podReconciliation(ctx)
+			require.NoError(t, err)
+			for _, node := range wocTwo.wf.Status.Nodes {
+				assert.Equal(t, wfv1.NodePending, node.Phase)
+			}
 
-		// Updating Pod state
-		makePodsPhase(ctx, woc, apiv1.PodFailed)
+			// Updating Pod state
+			makePodsPhase(ctx, woc, apiv1.PodFailed)
 
-		// Release the lock
-		woc = operate(ctx, woc.wf, controller)
-		assert.Nil(t, woc.wf.Status.Synchronization)
+			// Release the lock
+			woc = operate(ctx, woc.wf, controller)
+			assert.Nil(t, woc.wf.Status.Synchronization)
 
-		// Try to acquired the lock
-		wocTwo = operate(ctx, wocTwo.wf, controller)
-		assert.NotNil(t, wocTwo.wf.Status.Synchronization)
-		assert.NotNil(t, wocTwo.wf.Status.Synchronization.Semaphore)
-		assert.Len(t, wocTwo.wf.Status.Synchronization.Semaphore.Holding, 1)
-	})
-}
-
-func TestSemaphoreScriptTmplLevel(t *testing.T) {
-	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	controller.syncManager, _ = sync.NewLockManager(ctx, controller.kubeclientset, controller.namespace, nil, getSyncLimitFunc(ctx, controller.kubeclientset), func(key string) {
-	}, workflowExistenceFunc, false)
-	var cm apiv1.ConfigMap
-	wfv1.MustUnmarshal(configMap, &cm)
-	_, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &cm, metav1.CreateOptions{})
-	require.NoError(t, err)
-
-	t.Run("ScriptTmplLevelAcquireAndRelease", func(t *testing.T) {
-		wf := wfv1.MustUnmarshalWorkflow(ScriptWfWithSemaphore)
-		wf.Name = "one"
-		wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
-		require.NoError(t, err)
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-		// acquired the lock
-		woc.operate(ctx)
-		assert.NotNil(t, woc.wf.Status.Synchronization)
-		assert.NotNil(t, woc.wf.Status.Synchronization.Semaphore)
-		assert.Len(t, woc.wf.Status.Synchronization.Semaphore.Holding, 1)
-
-		for _, node := range woc.wf.Status.Nodes {
-			assert.Equal(t, wfv1.NodePending, node.Phase)
-		}
-
-		// Try to Acquire the lock, But lock is not available
-		wfTwo := wf.DeepCopy()
-		wfTwo.Name = "two"
-		wfTwo, err = controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wfTwo, metav1.CreateOptions{})
-		require.NoError(t, err)
-		wocTwo := newWorkflowOperationCtx(ctx, wfTwo, controller)
-		// Try Acquire the lock
-		wocTwo.operate(ctx)
-
-		// Check Node status
-		_, err = wocTwo.podReconciliation(ctx)
-		require.NoError(t, err)
-		for _, node := range wocTwo.wf.Status.Nodes {
-			assert.Equal(t, wfv1.NodePending, node.Phase)
-		}
-		// Updating Pod state
-		makePodsPhase(ctx, woc, apiv1.PodFailed)
-
-		// Release the lock
-		woc = operate(ctx, woc.wf, controller)
-		assert.Nil(t, woc.wf.Status.Synchronization)
-
-		// Try to acquired the lock
-		wocTwo = operate(ctx, wocTwo.wf, controller)
-		assert.NotNil(t, wocTwo.wf.Status.Synchronization)
-		assert.NotNil(t, wocTwo.wf.Status.Synchronization.Semaphore)
-		assert.Len(t, wocTwo.wf.Status.Synchronization.Semaphore.Holding, 1)
-	})
+			// Try to acquired the lock
+			wocTwo = operate(ctx, wocTwo.wf, controller)
+			assert.NotNil(t, wocTwo.wf.Status.Synchronization)
+			assert.NotNil(t, wocTwo.wf.Status.Synchronization.Semaphore)
+			assert.Len(t, wocTwo.wf.Status.Synchronization.Semaphore.Holding, 1)
+		})
+	}
 }
 
 func TestSemaphoreScriptConfigMapInDifferentNamespace(t *testing.T) {
@@ -220,65 +172,6 @@ func TestSemaphoreScriptConfigMapInDifferentNamespace(t *testing.T) {
 		for _, node := range wocTwo.wf.Status.Nodes {
 			assert.Equal(t, wfv1.NodePending, node.Phase)
 		}
-		// Updating Pod state
-		makePodsPhase(ctx, woc, apiv1.PodFailed)
-
-		// Release the lock
-		woc = operate(ctx, woc.wf, controller)
-		assert.Nil(t, woc.wf.Status.Synchronization)
-
-		// Try to acquired the lock
-		wocTwo = operate(ctx, wocTwo.wf, controller)
-		assert.NotNil(t, wocTwo.wf.Status.Synchronization)
-		assert.NotNil(t, wocTwo.wf.Status.Synchronization.Semaphore)
-		assert.Len(t, wocTwo.wf.Status.Synchronization.Semaphore.Holding, 1)
-	})
-}
-
-func TestSemaphoreResourceTmplLevel(t *testing.T) {
-	cancel, controller := newController(logging.TestContext(t.Context()))
-	defer cancel()
-	ctx := logging.TestContext(t.Context())
-	controller.syncManager, _ = sync.NewLockManager(ctx, controller.kubeclientset, controller.namespace, nil, getSyncLimitFunc(ctx, controller.kubeclientset), func(key string) {
-	}, workflowExistenceFunc, false)
-	var cm apiv1.ConfigMap
-	wfv1.MustUnmarshal(configMap, &cm)
-	_, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &cm, metav1.CreateOptions{})
-	require.NoError(t, err)
-
-	t.Run("ResourceTmplLevelAcquireAndRelease", func(t *testing.T) {
-		wf := wfv1.MustUnmarshalWorkflow(ResourceWfWithSemaphore)
-		wf.Name = "one"
-		wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
-		require.NoError(t, err)
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-		// acquired the lock
-		woc.operate(ctx)
-		assert.NotNil(t, woc.wf.Status.Synchronization)
-		assert.NotNil(t, woc.wf.Status.Synchronization.Semaphore)
-		assert.Len(t, woc.wf.Status.Synchronization.Semaphore.Holding, 1)
-
-		for _, node := range woc.wf.Status.Nodes {
-			assert.Equal(t, wfv1.NodePending, node.Phase)
-		}
-
-		// Try to Acquire the lock, But lock is not available
-		wfTwo := wf.DeepCopy()
-		wfTwo.Name = "two"
-		wfTwo, err = controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wfTwo, metav1.CreateOptions{})
-		require.NoError(t, err)
-		wocTwo := newWorkflowOperationCtx(ctx, wfTwo, controller)
-		// Try Acquire the lock
-		wocTwo.operate(ctx)
-
-		// Check Node status
-		_, err = wocTwo.podReconciliation(ctx)
-		require.NoError(t, err)
-		for _, node := range wocTwo.wf.Status.Nodes {
-			assert.Equal(t, wfv1.NodePending, node.Phase)
-		}
-
 		// Updating Pod state
 		makePodsPhase(ctx, woc, apiv1.PodFailed)
 

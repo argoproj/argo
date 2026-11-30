@@ -14,100 +14,74 @@ import (
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 )
 
-func TestStepsOnExitTmpl(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/exit_handler/steps-on-exit-tmpl.yaml")
-	ctx := logging.TestContext(t.Context())
-	controller, woc := operateWorkflow(ctx, t, wf)
-	makePodsPhase(ctx, woc, apiv1.PodFailed)
-	woc = operate(ctx, woc.wf, controller)
-	onExitNodeIsPresent := false
-	for _, node := range woc.wf.Status.Nodes {
-		if strings.Contains(node.Name, "onExit") {
-			onExitNodeIsPresent = true
-			break
-		}
+func TestOnExitTmpl(t *testing.T) {
+	tests := []struct {
+		name     string
+		manifest string
+	}{
+		{"Steps", "@testdata/exit_handler/steps-on-exit-tmpl.yaml"},
+		{"DAG", "@testdata/exit_handler/dag-on-exit-tmpl.yaml"},
 	}
-	assert.True(t, onExitNodeIsPresent)
-}
-
-func TestDAGOnExitTmpl(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/exit_handler/dag-on-exit-tmpl.yaml")
-	ctx := logging.TestContext(t.Context())
-	controller, woc := operateWorkflow(ctx, t, wf)
-	makePodsPhase(ctx, woc, apiv1.PodFailed)
-	woc = operate(ctx, woc.wf, controller)
-	onExitNodeIsPresent := false
-	for _, node := range woc.wf.Status.Nodes {
-		if strings.Contains(node.Name, "onExit") {
-			onExitNodeIsPresent = true
-			break
-		}
-	}
-	assert.True(t, onExitNodeIsPresent)
-}
-
-func TestStepsOnExitTmplWithArt(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/exit_handler/steps-on-exit-tmpl-with-art.yaml")
-	ctx := logging.TestContext(t.Context())
-	controller, woc := operateWorkflow(ctx, t, wf)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	for idx, node := range woc.wf.Status.Nodes {
-		if strings.Contains(node.Name, ".leafA") {
-			node.Outputs = &wfv1.Outputs{
-				Artifacts: wfv1.Artifacts{
-					{
-						Name: "result",
-						ArtifactLocation: wfv1.ArtifactLocation{
-							S3: &wfv1.S3Artifact{Key: "test"},
-						},
-					},
-				},
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
+			ctx := logging.TestContext(t.Context())
+			controller, woc := operateWorkflow(ctx, t, wf)
+			makePodsPhase(ctx, woc, apiv1.PodFailed)
+			woc = operate(ctx, woc.wf, controller)
+			onExitNodeIsPresent := false
+			for _, node := range woc.wf.Status.Nodes {
+				if strings.Contains(node.Name, "onExit") {
+					onExitNodeIsPresent = true
+					break
+				}
 			}
-			woc.wf.Status.Nodes[idx] = node
-			woc.wf.Status.MarkTaskResultComplete(ctx, node.ID)
-		}
+			assert.True(t, onExitNodeIsPresent)
+		})
 	}
-	woc1 := operate(ctx, woc.wf, controller)
-	onExitNodeIsPresent := false
-	for _, node := range woc1.wf.Status.Nodes {
-		if strings.Contains(node.Name, "onExit") {
-			onExitNodeIsPresent = true
-			break
-		}
-	}
-	assert.True(t, onExitNodeIsPresent)
 }
 
-func TestDAGOnExitTmplWithArt(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/exit_handler/dag-on-exit-tmpl-with-art.yaml")
-	ctx := logging.TestContext(t.Context())
-	controller, woc := operateWorkflow(ctx, t, wf)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	for idx, node := range woc.wf.Status.Nodes {
-		if strings.Contains(node.Name, ".leafA") {
-			node.Outputs = &wfv1.Outputs{
-				Artifacts: wfv1.Artifacts{
-					{
-						Name: "result",
-						ArtifactLocation: wfv1.ArtifactLocation{
-							S3: &wfv1.S3Artifact{Key: "test"},
+func TestOnExitTmplWithArt(t *testing.T) {
+	tests := []struct {
+		name     string
+		manifest string
+	}{
+		{"Steps", "@testdata/exit_handler/steps-on-exit-tmpl-with-art.yaml"},
+		{"DAG", "@testdata/exit_handler/dag-on-exit-tmpl-with-art.yaml"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
+			ctx := logging.TestContext(t.Context())
+			controller, woc := operateWorkflow(ctx, t, wf)
+			makePodsPhase(ctx, woc, apiv1.PodSucceeded)
+			for idx, node := range woc.wf.Status.Nodes {
+				if strings.Contains(node.Name, ".leafA") {
+					node.Outputs = &wfv1.Outputs{
+						Artifacts: wfv1.Artifacts{
+							{
+								Name: "result",
+								ArtifactLocation: wfv1.ArtifactLocation{
+									S3: &wfv1.S3Artifact{Key: "test"},
+								},
+							},
 						},
-					},
-				},
+					}
+					woc.wf.Status.Nodes[idx] = node
+					woc.wf.Status.MarkTaskResultComplete(ctx, node.ID)
+				}
 			}
-			woc.wf.Status.Nodes[idx] = node
-			woc.wf.Status.MarkTaskResultComplete(ctx, node.ID)
-		}
+			woc1 := operate(ctx, woc.wf, controller)
+			onExitNodeIsPresent := false
+			for _, node := range woc1.wf.Status.Nodes {
+				if strings.Contains(node.Name, "onExit") {
+					onExitNodeIsPresent = true
+					break
+				}
+			}
+			assert.True(t, onExitNodeIsPresent)
+		})
 	}
-	woc1 := operate(ctx, woc.wf, controller)
-	onExitNodeIsPresent := false
-	for _, node := range woc1.wf.Status.Nodes {
-		if strings.Contains(node.Name, "onExit") {
-			onExitNodeIsPresent = true
-			break
-		}
-	}
-	assert.True(t, onExitNodeIsPresent)
 }
 
 func TestStepsTmplOnExit(t *testing.T) {
@@ -228,42 +202,34 @@ func TestDagOnExitAndRetryStrategy(t *testing.T) {
 }
 
 func TestWorkflowOnExitHttpReconciliation(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/exit_handler/workflow-on-exit-http-reconciliation.yaml")
-	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
+	tests := []struct {
+		name      string
+		manifest  string
+		wantNodes int
+	}{
+		{"Http", "@testdata/exit_handler/workflow-on-exit-http-reconciliation.yaml", 2},
+		{"StepsHttp", "@testdata/exit_handler/workflow-on-exit-steps-http-reconciliation.yaml", 4},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
+			ctx := logging.TestContext(t.Context())
+			cancel, controller := newController(ctx, wf)
+			defer cancel()
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
+			woc := newWorkflowOperationCtx(ctx, wf, controller)
 
-	taskSets, err := woc.controller.wfclientset.ArgoprojV1alpha1().WorkflowTaskSets("").List(ctx, v1.ListOptions{})
-	require.NoError(t, err)
-	assert.Empty(t, taskSets.Items)
-	woc.operate(ctx)
+			taskSets, err := woc.controller.wfclientset.ArgoprojV1alpha1().WorkflowTaskSets("").List(ctx, v1.ListOptions{})
+			require.NoError(t, err)
+			assert.Empty(t, taskSets.Items)
+			woc.operate(ctx)
 
-	assert.Len(t, woc.wf.Status.Nodes, 2)
-	taskSets, err = woc.controller.wfclientset.ArgoprojV1alpha1().WorkflowTaskSets("").List(ctx, v1.ListOptions{})
-	require.NoError(t, err)
-	assert.Len(t, taskSets.Items, 1)
-}
-
-func TestWorkflowOnExitStepsHttpReconciliation(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/exit_handler/workflow-on-exit-steps-http-reconciliation.yaml")
-	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	taskSets, err := woc.controller.wfclientset.ArgoprojV1alpha1().WorkflowTaskSets("").List(ctx, v1.ListOptions{})
-	require.NoError(t, err)
-	assert.Empty(t, taskSets.Items)
-
-	woc.operate(ctx)
-
-	assert.Len(t, woc.wf.Status.Nodes, 4)
-	taskSets, err = woc.controller.wfclientset.ArgoprojV1alpha1().WorkflowTaskSets("").List(ctx, v1.ListOptions{})
-	require.NoError(t, err)
-	assert.Len(t, taskSets.Items, 1)
+			assert.Len(t, woc.wf.Status.Nodes, tt.wantNodes)
+			taskSets, err = woc.controller.wfclientset.ArgoprojV1alpha1().WorkflowTaskSets("").List(ctx, v1.ListOptions{})
+			require.NoError(t, err)
+			assert.Len(t, taskSets.Items, 1)
+		})
+	}
 }
 
 func TestWorkflowOnExitWorkflowStatus(t *testing.T) {
