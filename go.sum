@@ -122,8 +122,8 @@ github.com/aws/aws-sdk-go-v2/credentials v1.21.5 h1:Jc81YgP1HASD9WEfYcZlv4v3hBFg
 github.com/aws/aws-sdk-go-v2/credentials v1.21.5/go.mod h1:pocCtlNZjN5obeULq1nBtiUwER1I/eUOCc3mOWVB4Qs=
 github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.11 h1:X02TWwl2Dl5+McRWMcLCss+xu/TQW6f+nhW01zK3F+I=
 github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.11/go.mod h1:RSXLfa6vJ3Ed7lRNqaB/bkO0LeyiedfSdQ/77z0j0+o=
-github.com/aws/aws-sdk-go-v2/feature/rds/auth v1.7.13 h1:giwUY2cYaHLrQY8XNxI4H4tjuOUh8+xeCRhD+3qhsQQ=
-github.com/aws/aws-sdk-go-v2/feature/rds/auth v1.7.13/go.mod h1:34tPebEf2MA7mxDYzZAMoQ75nDh6VhXR4RFl/uNyU+I=
+github.com/aws/aws-sdk-go-v2/feature/rds/auth v1.7.14 h1:j0pAKaA+0AGAYa6JBhnPp1F/QUIusdY0PduQAQCA558=
+github.com/aws/aws-sdk-go-v2/feature/rds/auth v1.7.14/go.mod h1:uQGtr6WLBoX8Wa7KoRyObzL2xEr3pt63qY7/5yAthOM=
 github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.14 h1:0a6o5QglM7yIYPBtuU2I0cts4GmoxKq9CI4QXhoYjwU=
 github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.14/go.mod h1:97hjZ6DMSiOIc1yO/nkExfwEtyS3TTTwLTc4djsPV6M=
 github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.14 h1:JxqxML276jtkfjQxKgAeSSCH5IaK2q8SxxNBLpjdd8g=
@@ -185,8 +185,8 @@ github.com/cloudflare/circl v1.6.3/go.mod h1:2eXP6Qfat4O/Yhh8BznvKnJ+uzEoTQ6jVKJ
 github.com/cncf/xds/go v0.0.0-20260202195803-dba9d589def2 h1:aBangftG7EVZoUb69Os8IaYg++6uMOdKK83QtkkvJik=
 github.com/cncf/xds/go v0.0.0-20260202195803-dba9d589def2/go.mod h1:qwXFYgsP6T7XnJtbKlf1HP8AjxZZyzxMmc+Lq5GjlU4=
 github.com/cockroachdb/apd v1.1.0/go.mod h1:8Sl8LxpKi29FqWXR16WEFZRNSz3SoPzUzeMeY4+DwBQ=
-github.com/colinmarc/hdfs/v2 v2.4.0 h1:v6R8oBx/Wu9fHpdPoJJjpGSUxo8NhHIwrwsfhFvU9W0=
-github.com/colinmarc/hdfs/v2 v2.4.0/go.mod h1:0NAO+/3knbMx6+5pCv+Hcbaz4xn/Zzbn9+WIib2rKVI=
+github.com/colinmarc/hdfs/v2 v2.7.0 h1:eBf/O6OqTD7phmicxK3qhNS+rHVYBmOyyIUUWEN3YC8=
+github.com/colinmarc/hdfs/v2 v2.7.0/go.mod h1:04ywmrsEy1xKmDVM0k0a0QrX8hNsZnPAjrbiYQUeDE4=
 github.com/containerd/errdefs v1.0.0 h1:tg5yIfIlQIrxYtu9ajqY42W3lpS19XqdxRQeEwYG8PI=
 github.com/containerd/errdefs v1.0.0/go.mod h1:+YBYIdtsnF4Iw6nWZhJcqGSg/dwvV7tyJ/kCkyJ2k+M=
 github.com/containerd/errdefs/pkg v0.3.0 h1:9IKJ06FvyNlexW690DXuQNx2KA2cUJXx151Xdx3ZPPE=
@@ -804,8 +804,8 @@ github.com/tklauser/go-sysconf v0.4.0 h1:7H0uAN+7RkwWRaxhYXDLqa5V3LPrJeV8wmD9dRU
 github.com/tklauser/go-sysconf v0.4.0/go.mod h1:8mTNWyog7H+MpKijp4VmKJAd2bbYQ2zuUwkYRbUArPI=
 github.com/tklauser/numcpus v0.12.0 h1:NR85qdvHA9pFse3x3weVZ0r0ST8R6l5RHbZrlRaqob4=
 github.com/tklauser/numcpus v0.12.0/go.mod h1:ABHeXzJnr/qqwguhClkZKT1/8VABcYrsyUiUGobwWJg=
-github.com/upper/db/v4 v4.10.0 h1:u5fdqcFZAOwUZWtkS0ueQttecKcSpVF8qmBwZesS9nc=
-github.com/upper/db/v4 v4.10.0/go.mod h1:s3qHxKIKvqZNZBG5jrAPufMUXqCBmMdIHa7buGfR+OU=
+github.com/upper/db/v4 v4.10.2 h1:eNLFF7xCmSg/RXcAc3ckJCp4u8vvjNNdRu8wLIijykA=
+github.com/upper/db/v4 v4.10.2/go.mod h1:LuWMJYLpbSW07D9mT4a8snfh/XHwF9mRxTabno4efBk=
 github.com/valyala/bytebufferpool v1.0.0 h1:GqA5TC/0021Y/b9FG4Oi9Mr3q7XYx6KllzawFIhcdPw=
 github.com/valyala/bytebufferpool v1.0.0/go.mod h1:6bBcMArwyJ5K/AmCkWv1jt77kVWyCJ6HpOuEn7z0Csc=
 github.com/valyala/fasthttp v1.70.0 h1:LAhMGcWk13QZWm85+eg8ZBNbrq5mnkWFGbHMUJHIdXA=

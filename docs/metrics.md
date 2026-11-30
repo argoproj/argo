@@ -201,9 +201,10 @@ This metric is calculable from `k8s_request_duration`, and it is suggested you j
 #### `locks_held`
 
 A gauge of the number of synchronization locks currently held.
-Reports, per lock, how many holders currently hold the lock right now. For a mutex this is
-`0` or `1`; for a semaphore it is between `0` and the semaphore limit. Sourced from the live
-lock state at scrape time, so it is correct across controller restarts and leader failover.
+Reports, per lock, how many holders currently hold the lock right now.
+For a mutex this is `0` or `1`; for a semaphore it is between `0` and the semaphore limit.
+An in-memory (`configmap`) lock that nothing holds or waits for has no series: the controller removes it from memory within about a minute and reports it again when a workflow next uses it.
+Sourced from the live lock state at scrape time, so it is correct across controller restarts and leader failover.
 
 |  attribute  |                                    explanation                                     |
 |-------------|------------------------------------------------------------------------------------|
@@ -218,6 +219,7 @@ A gauge of the number of pending synchronization lock requests.
 Reports, per lock, how many workflows are currently waiting to acquire the lock. A sustained
 non-zero value alongside a held lock is the clearest signal of lock contention or an
 unreleased lock blocking other workflows.
+As with `locks_held`, an idle in-memory lock has no series.
 
 |  attribute  |                                    explanation                                     |
 |-------------|------------------------------------------------------------------------------------|
@@ -509,6 +511,19 @@ Worker Types:
 
 This and associated metrics are all directly sourced from the [client-go workqueue metrics](https://godocs.io/k8s.io/client-go/util/workqueue)
 
+#### `workflow_completion_requeue_delay`
+
+A histogram of computed completion-triggered workflow requeue delays.
+Records the delay requested for each completion-triggered enqueue, in seconds, when `COMPLETED_REQUEUE_TIME_MS` is enabled.
+The delay includes the per-workflow duty-cycle gap and is bounded by `COMPLETED_REQUEUE_TIME_MS` and `DEFAULT_REQUEUE_TIME`.
+If `DEFAULT_REQUEUE_TIME` is lower, it takes precedence.
+This is not the actual queue wait: an earlier event can advance reconciliation, and busy workers can delay it.
+Compare with `queue_latency`, `client_rate_limiter_latency` and `resource_rate_limiter_latency` to identify queueing and API throttling.
+
+This metric has no attributes.
+
+Default bucket sizes: 0.001, 0.01, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30
+
 #### `workflow_condition`
 
 A gauge of the number of workflows with different conditions.
@@ -518,6 +533,21 @@ This will tell you the number of workflows with running pods.
 |-----------|----------------------------------------------------|
 | `type`    | The type of condition, currently only `PodRunning` |
 | `status`  | Boolean: `true` or `false`                         |
+
+#### `workflow_reconcile_utilization`
+
+A histogram of per-workflow worker utilization between reconciliations.
+Records a workflow's reconciliation duration divided by the elapsed time since its preceding reconciliation ended.
+Reconciliation is measured from just after acquiring the workflow lock and reading the cached workflow until the controller has finished processing it, including conversion, copying and hydration.
+Values are fractions between 0 and 1, not percentages.
+Time waiting for the workflow lock is excluded from the reconciliation duration but included in the elapsed interval.
+The first reconciliation has no preceding interval and produces no sample.
+Samples are collected only when `COMPLETED_REQUEUE_TIME_MS` is enabled.
+Workflow names and UIDs are not labels: this histogram aggregates per-workflow samples without creating a time series for every workflow.
+
+This metric has no attributes.
+
+Default bucket sizes: 0.01, 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 0.9, 1
 
 #### `workflowtemplate_runtime`
 
