@@ -126,16 +126,16 @@ func (sm *Manager) CheckWorkflowExistence(ctx context.Context) {
 
 	sm.log.Debug(ctx, "Check the workflow existence")
 	for lockName, lock := range sm.syncLockMap {
-		holders, err := lock.getCurrentHolders(ctx)
-		if err != nil {
-			sm.log.WithError(err).Error(ctx, "failed to get current lock holders")
+		// Poisoned locks are kept until restart.
+		if _, poisoned := lock.(*poisonedLock); poisoned {
 			continue
 		}
-		pending, err := lock.getCurrentPending(ctx)
+		holders, pending, err := lockState(ctx, lock)
 		if err != nil {
-			sm.log.WithError(err).Error(ctx, "failed to get current lock pending")
+			sm.log.WithField("lockName", lockName).WithError(err).Error(ctx, "failed to read lock state")
 			continue
 		}
+		changed := false
 		keys := slices.Concat(holders, pending)
 		for _, holderKeys := range keys {
 			wfKey, err := sm.getWorkflowKey(holderKeys)
@@ -147,34 +147,34 @@ func (sm *Manager) CheckWorkflowExistence(ctx context.Context) {
 				if err := lock.removeFromQueue(ctx, holderKeys); err != nil {
 					sm.log.WithField("holderKeys", holderKeys).WithError(err).Warn(ctx, "failed to remove from queue")
 				}
+				changed = true
 			}
 		}
-		sm.dropIfUnused(ctx, lockName)
+		if changed {
+			var readErr error
+			if holders, pending, readErr = lockState(ctx, lock); readErr != nil {
+				sm.log.WithField("lockName", lockName).WithError(readErr).Error(ctx, "failed to read lock state")
+				continue
+			}
+		}
+		// Drop a lock that nothing holds or waits for, so the map does not keep
+		// an entry for every lock name ever used. The next TryAcquire for the
+		// name builds the lock again.
+		if len(holders) == 0 && len(pending) == 0 {
+			delete(sm.syncLockMap, lockName)
+		}
 	}
 }
 
-// dropIfUnused removes lockName from syncLockMap once nothing holds it or waits
-// for it, so the map does not keep an entry for every lock name ever used. The
-// next TryAcquire for the name builds the lock again. Poisoned locks are kept
-// until restart, and a lock whose state cannot be read is kept. The caller must
-// hold sm.lock.
-func (sm *Manager) dropIfUnused(ctx context.Context, lockName string) {
-	lock, ok := sm.syncLockMap[lockName]
-	if !ok {
-		return
+// lockState reads the keys holding lock and the keys waiting for it.
+func lockState(ctx context.Context, lock semaphore) (holders, pending []string, err error) {
+	if holders, err = lock.getCurrentHolders(ctx); err != nil {
+		return nil, nil, fmt.Errorf("failed to get current lock holders: %w", err)
 	}
-	if _, poisoned := lock.(*poisonedLock); poisoned {
-		return
+	if pending, err = lock.getCurrentPending(ctx); err != nil {
+		return nil, nil, fmt.Errorf("failed to get current lock pending: %w", err)
 	}
-	holders, err := lock.getCurrentHolders(ctx)
-	if err != nil || len(holders) > 0 {
-		return
-	}
-	pending, err := lock.getCurrentPending(ctx)
-	if err != nil || len(pending) > 0 {
-		return
-	}
-	delete(sm.syncLockMap, lockName)
+	return holders, pending, nil
 }
 
 func getUpgradedKey(wf *wfv1.Workflow, key string, level LevelType) string {
@@ -743,19 +743,21 @@ func (sm *Manager) Release(ctx context.Context, wf *wfv1.Workflow, nodeName stri
 		if err != nil {
 			return
 		}
-		if syncLockHolder, ok := sm.syncLockMap[lockName.String(ctx)]; ok {
+		key := lockName.String(ctx)
+		if syncLockHolder, ok := sm.syncLockMap[key]; ok {
 			syncLockHolder.release(ctx, holderKey)
 			if err := syncLockHolder.removeFromQueue(ctx, holderKey); err != nil {
 				sm.log.WithField("holderKey", holderKey).WithError(err).Warn(ctx, "Error removing from queue")
 			}
-			lockKey := lockName
-			if wf.Status.Synchronization != nil {
-				s := wf.Status.Synchronization.GetStatus(syncItem.getType())
-				if s != nil {
-					s.LockReleased(holderKey, lockKey.String(ctx))
-				}
+		}
+		// Clear the status even when the lock is not in the map: the sweep in
+		// CheckWorkflowExistence drops idle locks, and a retried Release can come
+		// from a stale copy of the workflow that still lists the hold.
+		if wf.Status.Synchronization != nil {
+			s := wf.Status.Synchronization.GetStatus(syncItem.getType())
+			if s != nil {
+				s.LockReleased(holderKey, key)
 			}
-			sm.dropIfUnused(ctx, lockName.String(ctx))
 		}
 	}
 }
@@ -768,14 +770,12 @@ func (sm *Manager) ReleaseAll(ctx context.Context, wf *wfv1.Workflow) bool {
 		return true
 	}
 
-	var touched []string
 	if wf.Status.Synchronization.Semaphore != nil {
 		for _, holding := range wf.Status.Synchronization.Semaphore.Holding {
 			syncLockHolder := sm.syncLockMap[holding.Semaphore]
 			if syncLockHolder == nil {
 				continue
 			}
-			touched = append(touched, holding.Semaphore)
 
 			// LockReleased rewrites holding.Holders in place (slices.DeleteFunc
 			// compacts the shared backing array), so iterate over a copy:
@@ -797,7 +797,6 @@ func (sm *Manager) ReleaseAll(ctx context.Context, wf *wfv1.Workflow) bool {
 			if syncLockHolder == nil {
 				continue
 			}
-			touched = append(touched, waiting.Semaphore)
 			key := getHolderKey(wf, "")
 			if err := syncLockHolder.removeFromQueue(ctx, key); err != nil {
 				sm.log.WithField("key", key).WithError(err).Warn(ctx, "Error removing from queue")
@@ -814,7 +813,6 @@ func (sm *Manager) ReleaseAll(ctx context.Context, wf *wfv1.Workflow) bool {
 			if syncLockHolder == nil {
 				continue
 			}
-			touched = append(touched, holding.Mutex)
 
 			syncLockHolder.release(ctx, holding.Holder)
 			wf.Status.Synchronization.Mutex.LockReleased(holding.Holder, holding.Mutex)
@@ -827,7 +825,6 @@ func (sm *Manager) ReleaseAll(ctx context.Context, wf *wfv1.Workflow) bool {
 			if syncLockHolder == nil {
 				continue
 			}
-			touched = append(touched, waiting.Mutex)
 			key := getHolderKey(wf, "")
 			if err := syncLockHolder.removeFromQueue(ctx, key); err != nil {
 				sm.log.WithField("key", key).WithError(err).Warn(ctx, "Error removing from queue")
@@ -840,7 +837,6 @@ func (sm *Manager) ReleaseAll(ctx context.Context, wf *wfv1.Workflow) bool {
 		if node.SynchronizationStatus != nil && node.SynchronizationStatus.Waiting != "" {
 			lock, ok := sm.syncLockMap[node.SynchronizationStatus.Waiting]
 			if ok {
-				touched = append(touched, node.SynchronizationStatus.Waiting)
 				if err := lock.removeFromQueue(ctx, getHolderKey(wf, node.ID)); err != nil {
 					sm.log.WithField("key", getHolderKey(wf, node.ID)).WithError(err).Warn(ctx, "Error removing from queue")
 				}
@@ -848,10 +844,6 @@ func (sm *Manager) ReleaseAll(ctx context.Context, wf *wfv1.Workflow) bool {
 			node.SynchronizationStatus = nil
 			wf.Status.Nodes.Set(ctx, node.ID, node)
 		}
-	}
-
-	for _, lockName := range touched {
-		sm.dropIfUnused(ctx, lockName)
 	}
 
 	wf.Status.Synchronization = nil

@@ -110,14 +110,9 @@ func (sm *Manager) inMemoryLockSamples(ctx context.Context) []wfmetrics.LockGaug
 		if storage == storageConfigMap && strings.SplitN(key, "/", 3)[1] == string(lockKindMutex) {
 			lockType = string(lockTypeMutex)
 		}
-		holders, err := lock.getCurrentHolders(ctx)
+		holders, pending, err := lockState(ctx, lock)
 		if err != nil {
-			sm.log.WithField("lockKey", key).WithError(err).Debug(ctx, "could not read lock holders for metrics")
-			continue
-		}
-		pending, err := lock.getCurrentPending(ctx)
-		if err != nil {
-			sm.log.WithField("lockKey", key).WithError(err).Debug(ctx, "could not read lock pending for metrics")
+			sm.log.WithField("lockKey", key).WithError(err).Debug(ctx, "could not read lock state for metrics")
 			continue
 		}
 		samples = append(samples, wfmetrics.LockGaugeSample{

@@ -731,9 +731,12 @@ func TestReleaseAllReleasesEverySemaphoreHolder(t *testing.T) {
 	syncManager.ReleaseAll(ctx, wf)
 	assert.Nil(t, wf.Status.Synchronization)
 
-	// Every holder's slot must have been released, not just the first one,
-	// so nothing uses the semaphore any more and it is dropped from the map.
-	assert.NotContains(t, syncManager.syncLockMap, "default/ConfigMap/my-config/template")
+	// Every holder's slot must have been released, not just the first one.
+	sema := syncManager.syncLockMap["default/ConfigMap/my-config/template"]
+	require.NotNil(t, sema)
+	holders, err := sema.getCurrentHolders(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, holders)
 }
 
 type mockGetSyncLimit struct {
@@ -1756,6 +1759,7 @@ func TestUnusedLocksAreDroppedFromMap(t *testing.T) {
 
 		// The holder is done but the waiter is still queued.
 		syncManager.ReleaseAll(ctx, holder)
+		syncManager.CheckWorkflowExistence(ctx)
 		require.Contains(t, syncManager.syncLockMap, mutexKey)
 
 		// The waiter now holds the mutex and its workflow still exists.
@@ -1763,8 +1767,12 @@ func TestUnusedLocksAreDroppedFromMap(t *testing.T) {
 		syncManager.CheckWorkflowExistence(ctx)
 		require.Contains(t, syncManager.syncLockMap, mutexKey)
 
-		// Nothing holds or waits for the mutex any more.
+		// Nothing holds or waits for the mutex any more. Release keeps it, so
+		// a lock used one workflow at a time is not rebuilt on every acquire,
+		// and the next sweep drops it.
 		syncManager.Release(ctx, waiter, "", waiter.Spec.Synchronization)
+		require.Contains(t, syncManager.syncLockMap, mutexKey)
+		syncManager.CheckWorkflowExistence(ctx)
 		assert.NotContains(t, syncManager.syncLockMap, mutexKey)
 
 		// The mutex is recreated on next use and still excludes a second workflow.
@@ -1776,7 +1784,7 @@ func TestUnusedLocksAreDroppedFromMap(t *testing.T) {
 		assert.False(t, tryAcquire(t, syncManager, other))
 	})
 
-	t.Run("SemaphoreDroppedAfterLastRelease", func(t *testing.T) {
+	t.Run("SemaphoreDroppedBySweepAfterLastRelease", func(t *testing.T) {
 		syncManager := newManager(t, WorkflowExistenceFunc)
 		holder := wfv1.MustUnmarshalWorkflow("@testdata/sync_manager/wf-with-semaphore.yaml")
 
@@ -1784,6 +1792,8 @@ func TestUnusedLocksAreDroppedFromMap(t *testing.T) {
 		require.Contains(t, syncManager.syncLockMap, semaphoreKey)
 
 		syncManager.ReleaseAll(ctx, holder)
+		require.Contains(t, syncManager.syncLockMap, semaphoreKey)
+		syncManager.CheckWorkflowExistence(ctx)
 		assert.NotContains(t, syncManager.syncLockMap, semaphoreKey)
 	})
 
@@ -1797,6 +1807,26 @@ func TestUnusedLocksAreDroppedFromMap(t *testing.T) {
 
 		syncManager.CheckWorkflowExistence(ctx)
 		assert.Empty(t, syncManager.syncLockMap)
+	})
+
+	t.Run("ReleaseClearsStatusOfStaleCopy", func(t *testing.T) {
+		// Release runs on every reconcile, so a retry can come from a copy of the
+		// workflow whose earlier status update was lost.
+		syncManager := newManager(t, WorkflowExistenceFunc)
+		wf := wfv1.MustUnmarshalWorkflow("@testdata/sync_manager/wf-with-mutex.yaml")
+		require.True(t, tryAcquire(t, syncManager, wf))
+		stale := wf.DeepCopy()
+		staleAfterSweep := wf.DeepCopy()
+
+		syncManager.Release(ctx, wf, "", wf.Spec.Synchronization)
+		syncManager.Release(ctx, stale, "", stale.Spec.Synchronization)
+		assert.Empty(t, stale.Status.Synchronization.Mutex.Holding)
+
+		// The sweep drops the idle mutex before the retry.
+		syncManager.CheckWorkflowExistence(ctx)
+		require.NotContains(t, syncManager.syncLockMap, mutexKey)
+		syncManager.Release(ctx, staleAfterSweep, "", staleAfterSweep.Spec.Synchronization)
+		assert.Empty(t, staleAfterSweep.Status.Synchronization.Mutex.Holding)
 	})
 
 	t.Run("PoisonedLockKept", func(t *testing.T) {
