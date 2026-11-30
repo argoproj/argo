@@ -82,8 +82,8 @@ Pending actions are applied in `creationTimestamp` order; two actions created wi
 
 ## Garbage collection
 
-The controller deletes actions after they reach a terminal phase, once the TTL configured by `workflowActionTTL` in the [workflow controller ConfigMap](workflow-controller-configmap.md) expires.
-The default is 24 hours.
+The controller deletes actions after they reach a terminal phase, once the TTL configured by `workflowActionTTLSeconds` in the [workflow controller ConfigMap](workflow-controller-configmap.md) expires.
+The default is 86400 (24 hours).
 
 ## RBAC
 

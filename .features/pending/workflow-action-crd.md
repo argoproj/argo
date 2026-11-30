@@ -10,4 +10,4 @@ Stop and terminate intent accepted by the controller is recorded in the Workflow
 A new `spec.startSuspended` field creates a Workflow in the suspended state; it is honored exactly once, before anything has run, and retrying the Workflow turns it off.
 Directly setting `spec.shutdown` or `spec.suspend` still works in this release, is deprecated for removal in a later release, and is counted by the `deprecated_feature` metric.
 An Argo Server from this release requires a workflow controller from this release to perform these actions; against an older controller the endpoints time out.
-Completed WorkflowActions are deleted by the controller after a configurable TTL (`workflowActionTTL`, default 24h).
+Completed WorkflowActions are deleted by the controller after a configurable TTL (`workflowActionTTLSeconds`, default 86400, 24 hours).

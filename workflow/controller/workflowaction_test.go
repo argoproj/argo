@@ -12,8 +12,8 @@ import (
 	apierr "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/utils/ptr"
 
-	"github.com/argoproj/argo-workflows/v4/config"
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	"github.com/argoproj/argo-workflows/v4/util/deprecation"
 	"github.com/argoproj/argo-workflows/v4/util/logging"
@@ -970,9 +970,8 @@ func TestWorkflowActionGC(t *testing.T) {
 	done := newTestAction("gc-me", "gone-wf", wfv1.ActionTypeTerminate, func(a *wfv1.WorkflowAction) {
 		a.Status = wfv1.WorkflowActionStatus{Phase: wfv1.WorkflowActionSucceeded, CompletionTime: &completed}
 	})
-	zero := config.TTL(0)
 	cancel, wfc := newController(ctx, done, func(wfc *WorkflowController) {
-		wfc.Config.WorkflowActionTTL = &zero
+		wfc.Config.WorkflowActionTTLSeconds = ptr.To[int64](0)
 	})
 	defer cancel()
 
@@ -991,9 +990,8 @@ func TestWorkflowActionGCWaitsForTTL(t *testing.T) {
 	done := newTestAction("keep-me", "gone-wf", wfv1.ActionTypeTerminate, func(a *wfv1.WorkflowAction) {
 		a.Status = wfv1.WorkflowActionStatus{Phase: wfv1.WorkflowActionSucceeded, CompletionTime: &completed}
 	})
-	hour := config.TTL(time.Hour)
 	cancel, wfc := newController(ctx, done, func(wfc *WorkflowController) {
-		wfc.Config.WorkflowActionTTL = &hour
+		wfc.Config.WorkflowActionTTLSeconds = ptr.To[int64](3600)
 	})
 	defer cancel()
 

@@ -442,10 +442,10 @@ data:
   # adds initial delay (for K8S clusters with mutating webhooks) to prevent workflow getting modified by MWC.
   # initialDelay: 5s
 
-  # WorkflowActionTTL is how long a WorkflowAction is kept after it reaches a terminal phase before the
-  # controller deletes it. A zero value deletes it immediately.
-  # Defaults to 24 hours.
-  workflowActionTTL: 24h
+  # WorkflowActionTTLSeconds is how long, in seconds, a WorkflowAction is kept after it reaches a terminal
+  # phase before the controller deletes it. A zero value deletes it immediately.
+  # Defaults to 86400 (24 hours).
+  workflowActionTTLSeconds: 86400
 
   # Workflow retention by number of workflows
   # retentionPolicy: |

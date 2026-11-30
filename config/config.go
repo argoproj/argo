@@ -112,9 +112,9 @@ type Config struct {
 	// Workflow retention by number of workflows
 	RetentionPolicy *RetentionPolicy `json:"retentionPolicy,omitempty"`
 
-	// WorkflowActionTTL is how long a WorkflowAction is retained after it reaches a terminal
-	// phase before the controller deletes it. Defaults to 24h. 0 deletes immediately.
-	WorkflowActionTTL *TTL `json:"workflowActionTTL,omitempty"`
+	// WorkflowActionTTLSeconds is how long, in seconds, a WorkflowAction is retained after it reaches a
+	// terminal phase before the controller deletes it. Defaults to 86400 (24 hours). 0 deletes immediately.
+	WorkflowActionTTLSeconds *int64 `json:"workflowActionTTLSeconds,omitempty"`
 
 	// NavColor is an ui navigation bar background color
 	NavColor string `json:"navColor,omitempty"`
@@ -260,10 +260,10 @@ func (c Config) GetPodGCDeleteDelayDuration() time.Duration {
 
 // GetWorkflowActionTTL returns the TTL for terminal WorkflowActions, defaulting to 24h
 func (c Config) GetWorkflowActionTTL() time.Duration {
-	if c.WorkflowActionTTL == nil {
+	if c.WorkflowActionTTLSeconds == nil {
 		return 24 * time.Hour
 	}
-	return time.Duration(*c.WorkflowActionTTL)
+	return time.Duration(*c.WorkflowActionTTLSeconds) * time.Second
 }
 
 func (c Config) ValidateProtocol(inputProtocol string, allowedProtocol []string) error {
