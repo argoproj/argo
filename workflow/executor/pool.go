@@ -371,7 +371,9 @@ func (we *WorkflowExecutor) removePoolTask() error {
 // through MainFS, unless main may still be running the task: no task sees
 // another's files in them. The mount points stay, as do other volumes
 // mounted beneath them and the directories leading to those: a PVC's or
-// hostPath's contents outlive tasks, as they outlive pods.
+// hostPath's contents outlive tasks, as they outlive pods. main's
+// workingDir and the directories leading to it stay too, emptied: main and
+// the commands it starts run in it.
 func (we *WorkflowExecutor) wipeEmptyDirs() error {
 	if we.poolTask.busy {
 		return nil
@@ -385,18 +387,23 @@ func (we *WorkflowExecutor) wipeEmptyDirs() error {
 	for _, m := range we.Template.GetVolumeMounts() {
 		mounts = append(mounts, filepath.Join(we.paths.MainFS, m.MountPath))
 	}
+	var keep []string
+	if c := mainContainer(&we.Template); c != nil && c.WorkingDir != "" {
+		keep = append(keep, filepath.Join(we.paths.MainFS, c.WorkingDir))
+	}
 	var errs []error
 	for _, dir := range we.poolTask.emptyDirs {
-		if err := emptyDirExcept(filepath.Join(we.paths.MainFS, dir), mounts); err != nil {
+		if err := emptyDirExcept(filepath.Join(we.paths.MainFS, dir), mounts, keep); err != nil {
 			errs = append(errs, fmt.Errorf("failed to empty volume %s: %w", dir, err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// emptyDirExcept removes everything in dir except mounts, and the
-// directories leading to them, whose contents it empties in turn.
-func emptyDirExcept(dir string, mounts []string) error {
+// emptyDirExcept removes everything in dir except mounts, the directories
+// in keep, and the directories leading to either, whose contents it empties
+// in turn.
+func emptyDirExcept(dir string, mounts, keep []string) error {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -407,14 +414,15 @@ func emptyDirExcept(dir string, mounts []string) error {
 	var errs []error
 	for _, e := range entries {
 		path := filepath.Join(dir, e.Name())
-		switch {
-		case slices.Contains(mounts, path):
-		case slices.ContainsFunc(mounts, func(m string) bool {
+		leadsTo := func(m string) bool {
 			_, within := common.RelWithin(path, m)
 			return within
-		}):
+		}
+		switch {
+		case slices.Contains(mounts, path):
+		case slices.Contains(keep, path) || slices.ContainsFunc(mounts, leadsTo) || slices.ContainsFunc(keep, leadsTo):
 			if e.IsDir() {
-				errs = append(errs, emptyDirExcept(path, mounts))
+				errs = append(errs, emptyDirExcept(path, mounts, keep))
 			}
 		default:
 			errs = append(errs, os.RemoveAll(path))

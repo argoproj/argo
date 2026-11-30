@@ -368,6 +368,39 @@ var protocolTests = []struct {
 		assert.Equal(t, r.UID, h.Claim().UID)
 		assert.Equal(t, w.PodUID, h.Claim().WorkerPodUID)
 	}},
+	// A failed create whose claim can't be read back may have made it:
+	// Claim says so, and a read that fails only at first finds the claim.
+	{"ClaimAfterAFailedCreateThatCantBeReadBackIsUnsettled", func(t *testing.T, b *backend) {
+		task := testTask("node-1")
+		b.enqueue(t, task)
+		candidate := b.candidate(t, task.Key)
+		w := testWorker("worker-a")
+		b.setFault(faults(createsThenFails(t, b, (&consumer{worker: w}).newResult(candidate)), failing("get", ResourceResults, task.ResultName())))
+		_, err := b.consumer(w).Claim(logging.TestContext(t.Context()), candidate)
+		b.setFault(nil)
+		require.ErrorIs(t, err, ErrClaimUnsettled)
+		require.NotErrorIs(t, err, ErrClaimLost)
+		_, ok := b.result(t, task.Key)
+		assert.True(t, ok, "the claim the create made remains, for the worker's restart to fail")
+	}},
+	{"ClaimRetriesTheReadBackOfAFailedCreate", func(t *testing.T, b *backend) {
+		task := testTask("node-1")
+		b.enqueue(t, task)
+		candidate := b.candidate(t, task.Key)
+		w := testWorker("worker-a")
+		var fails atomic.Int32
+		getFails := failing("get", ResourceResults, task.ResultName())
+		b.setFault(faults(createsThenFails(t, b, (&consumer{worker: w}).newResult(candidate)), func(op Op) error {
+			if err := getFails(op); err != nil && fails.Add(1) <= 2 {
+				return err
+			}
+			return nil
+		}))
+		h, err := b.consumer(w).Claim(logging.TestContext(t.Context()), candidate)
+		b.setFault(nil)
+		require.NoError(t, err)
+		assert.Equal(t, w.PodUID, h.Claim().WorkerPodUID)
+	}},
 	{"ClaimAfterAFailedCreateLeavesAnotherWorkersClaim", func(t *testing.T, b *backend) {
 		task := testTask("node-1")
 		b.enqueue(t, task)

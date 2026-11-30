@@ -529,6 +529,78 @@ func TestPooledScriptArgs(t *testing.T) {
 	assert.Contains(t, main.Args, common.ExecutorScriptSourcePath)
 }
 
+const pooledDefaultsWf = `
+metadata:
+  name: pooled-defaults
+  namespace: default
+  uid: wf-uid
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    steps:
+    - - name: container
+        template: container
+      - name: own-command
+        template: own-command
+      - name: script
+        template: script
+  - name: container
+    pool: {}
+    container:
+      image: my-image
+  - name: own-command
+    pool: {}
+    container:
+      image: my-image
+      command: [echo]
+  - name: script
+    pool: {}
+    script:
+      image: my-image
+      source: echo hi
+`
+
+// TestPooledTaskTakesTheMainContainerDefaults checks that a pooled task's
+// template has the command and arguments of the controller's main container
+// defaults where it has none, as a pod's main container gets them: the
+// worker runs what the template says. A template's own command keeps the
+// defaults' arguments, as a pod's would, and a script with a source keeps
+// only its script's path as its argument.
+func TestPooledTaskTakesTheMainContainerDefaults(t *testing.T) {
+	wf := wfv1.MustUnmarshalWorkflow(pooledDefaultsWf)
+	ctx, controller, fake := newPooledDispatchController(t, true, wf, func(wfc *WorkflowController) {
+		wfc.Config.MainContainer = &apiv1.Container{Command: []string{"sh", "-c"}, Args: []string{"echo default"}}
+	})
+	woc := reconcilePooled(ctx, t, controller, wf)
+
+	for _, tt := range []struct {
+		step        string
+		wantCommand []string
+		wantArgs    []string
+	}{
+		{step: "container", wantCommand: []string{"sh", "-c"}, wantArgs: []string{"echo default"}},
+		{step: "own-command", wantCommand: []string{"echo"}, wantArgs: []string{"echo default"}},
+		{step: "script", wantCommand: []string{"sh", "-c"}},
+	} {
+		t.Run(tt.step, func(t *testing.T) {
+			node := mustNode(t, woc, "pooled-defaults[0]."+tt.step)
+			require.NotNil(t, node.PooledTask, node.Message)
+			ts, ok := fake.TaskSet(wf.Namespace, pooledTaskSetName(node.ID))
+			require.True(t, ok)
+			tmpl := ts.Spec.Tasks[node.ID]
+			c := tmpl.Container
+			if tmpl.Script != nil {
+				c = &tmpl.Script.Container
+			}
+			require.NotNil(t, c)
+			assert.Equal(t, tt.wantCommand, c.Command)
+			assert.Equal(t, tt.wantArgs, c.Args)
+			assert.Nil(t, ts.Spec.Dispatch.Command, "the defaults give a command, so the image's isn't looked up")
+		})
+	}
+}
+
 const pooledFanOutWf = `
 metadata:
   name: pooled-fan-out

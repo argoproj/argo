@@ -3,6 +3,7 @@ package executor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -186,6 +187,45 @@ func TestClearPool(t *testing.T) {
 	}
 	assert.NoFileExists(t, filepath.Join(vol, "empty", "after"))
 	assert.FileExists(t, filepath.Join(pool, poolpod.CurrentFile))
+}
+
+// main's workingDir, beneath an emptyDir's mount point, stays with the
+// directories leading to it, but is emptied: main and the commands it starts
+// run in it.
+func TestWipeEmptyDirs_KeepsTheWorkingDir(t *testing.T) {
+	for _, script := range []bool{false, true} {
+		t.Run(fmt.Sprintf("script=%v", script), func(t *testing.T) {
+			root := t.TempDir()
+			vol := filepath.Join(root, "vol")
+			workingDir := filepath.Join(vol, "work", "job")
+			c := apiv1.Container{WorkingDir: workingDir, VolumeMounts: []apiv1.VolumeMount{{Name: "empty", MountPath: vol}}}
+			var tmpl wfv1.Template
+			if script {
+				tmpl.Script = &wfv1.ScriptTemplate{Container: c}
+			} else {
+				tmpl.Container = &c
+			}
+			ctx, we := newPoolExecutor(t, root, "task-1", TaskConfig{NodeID: "node-1", Template: tmpl, EmptyDirs: []string{vol}}, &recordingSink{})
+			leftovers := []string{
+				filepath.Join(workingDir, "file"),
+				filepath.Join(workingDir, "dir", "file"),
+				filepath.Join(vol, "work", "file"),
+				filepath.Join(vol, "other", "file"),
+			}
+			for _, f := range leftovers {
+				writeFile(t, f)
+			}
+
+			require.NoError(t, wipeEmptyDirs.Run(ctx, we))
+
+			for _, f := range leftovers {
+				assert.NoFileExists(t, f)
+			}
+			assert.DirExists(t, workingDir)
+			assert.NoDirExists(t, filepath.Join(workingDir, "dir"))
+			assert.NoDirExists(t, filepath.Join(vol, "other"))
+		})
+	}
 }
 
 // undeletable makes a directory in dir holding a file that can't be removed,

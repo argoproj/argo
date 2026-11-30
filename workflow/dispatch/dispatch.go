@@ -41,10 +41,12 @@ var (
 	// claim was created; the claim was withdrawn, unless the error is also
 	// ErrClaimUnsettled.
 	ErrTaskGone = errors.New("task set gone")
-	// ErrClaimUnsettled means Claim made a claim it then had to withdraw,
-	// and couldn't: the claim stays held by the worker, which never runs its
-	// task, and no other worker can claim it. Only the worker's restart,
-	// which fails the claims it holds (FailOwn), settles it.
+	// ErrClaimUnsettled means Claim may hold a claim it can't run: it made
+	// one it then had to withdraw, and couldn't, or its create failed and it
+	// couldn't read back whether the create made one. Such a claim stays
+	// held by the worker, which never runs its task, and no other worker can
+	// claim it. Only the worker's restart, which fails the claims it holds
+	// (FailOwn), settles it.
 	ErrClaimUnsettled = errors.New("claim made but not withdrawn")
 	// ErrNotFound means the object doesn't exist.
 	ErrNotFound = errors.New("not found")

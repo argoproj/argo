@@ -444,11 +444,21 @@ func (c *consumer) Claim(ctx context.Context, candidate Candidate) (Claimed, err
 // sees it as a candidate again, and this worker's pod looks alive to the
 // controller. A claim is this create's only if it carries this worker pod's
 // UID and the candidate's TaskSet UID and isn't complete; any other result
-// means the claim is lost, and none, or a failed read, returns err.
+// means the claim is lost, and none returns err. A read that keeps failing
+// can't tell whether the create made a claim, so it returns
+// ErrClaimUnsettled: only the worker's restart settles a claim it may hold.
 func (c *consumer) readBack(ctx context.Context, candidate Candidate, err error) (*wfv1.WorkflowTaskResult, error) {
-	result, getErr := c.store.getResult(ctx, candidate.Namespace, candidate.ResultName())
-	if getErr != nil {
+	var result *wfv1.WorkflowTaskResult
+	getErr := retry.OnError(retry.DefaultRetry, func(err error) bool { return !errors.Is(err, ErrNotFound) }, func() error {
+		var readErr error
+		result, readErr = c.store.getResult(ctx, candidate.Namespace, candidate.ResultName())
+		return readErr
+	})
+	if errors.Is(getErr, ErrNotFound) {
 		return nil, err
+	}
+	if getErr != nil {
+		return nil, fmt.Errorf("%w; reading back whether it made the claim: %w: %w", err, ErrClaimUnsettled, getErr)
 	}
 	claim, ok := ClaimFromResult(result)
 	if !ok || claim.WorkerPodUID != c.worker.PodUID || claim.TaskSetUID != candidate.TaskSetUID || claim.Completed {

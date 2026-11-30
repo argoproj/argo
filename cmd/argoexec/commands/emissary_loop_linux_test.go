@@ -74,6 +74,11 @@ func loopHelper(root, reserve string, sweepFails bool) int {
 	if sweepFails {
 		sweep = func(context.Context, time.Duration) error { return errors.New("1 processes still alive") }
 	}
+	workingDir, err := os.Getwd()
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, "working directory:", err)
+		return 2
+	}
 	err = runLoop(ctx, loopConfig{
 		Base:           loopBase(root),
 		ReleaseReserve: releaseReserve,
@@ -81,6 +86,7 @@ func loopHelper(root, reserve string, sweepFails bool) int {
 		Driver:         maindriver.Container{},
 		Sweep:          sweep,
 		Tracer:         tracer,
+		WorkingDir:     workingDir,
 	})
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "loop failed:", err)
@@ -115,6 +121,9 @@ type loopHarness struct {
 	log string
 	// sweepFails makes main's sweep fail (loopHelperSweepFailsEnv).
 	sweepFails bool
+	// workingDir, if set, is main's working directory, its container's
+	// workingDir.
+	workingDir string
 
 	main   *exec.Cmd
 	exited chan error
@@ -158,6 +167,7 @@ func (h *loopHarness) start() {
 		main.Env = append(main.Env, loopHelperSweepFailsEnv+"=1")
 	}
 	main.Stdout, main.Stderr = log, log
+	main.Dir = h.workingDir
 	require.NoError(h.t, main.Start())
 	exited := make(chan error, 1)
 	go func() { exited <- main.Wait() }()
@@ -325,6 +335,38 @@ echo "ran ` + name + `"`
 	staged, err = os.ReadFile(filepath.Join(h.paths("two").VarRunArgo, "outputs", "parameters", out))
 	require.NoError(t, err)
 	assert.Equal(t, "second", string(staged))
+}
+
+// A task runs in main's working directory, which is made again, empty, when
+// the worker's wipe of an emptyDir between tasks removed it.
+func TestLoop_RunsTheTaskInMainsWorkingDirectory(t *testing.T) {
+	t.Parallel()
+	h := newLoopHarness(t)
+	h.workingDir = filepath.Join(h.image, "work", "job")
+	require.NoError(t, os.MkdirAll(h.workingDir, 0o755))
+	h.start()
+	script := func(name string) string {
+		return `set -e
+test ! -e relative
+pwd > "$OUT/pwd-` + name + `"
+echo ` + name + ` > relative`
+	}
+
+	first := h.offer("one", h.spec("one", nil, script("one")), nil)
+	require.Equal(t, exited(0), h.wait(first))
+	// As the worker's wipe of an emptyDir mounted at $IMAGE/work removes it.
+	require.NoError(t, os.RemoveAll(filepath.Join(h.image, "work")))
+	second := h.offer("two", h.spec("two", nil, script("two")), nil)
+	require.Equal(t, exited(0), h.wait(second))
+
+	for _, name := range []string{"one", "two"} {
+		pwd, err := os.ReadFile(filepath.Join(h.out, "pwd-"+name))
+		require.NoError(t, err)
+		assert.Equal(t, h.workingDir+"\n", string(pwd), name)
+	}
+	relative, err := os.ReadFile(filepath.Join(h.workingDir, "relative"))
+	require.NoError(t, err)
+	assert.Equal(t, "two\n", string(relative))
 }
 
 // An input or declared output path that exists in the image fails the task
