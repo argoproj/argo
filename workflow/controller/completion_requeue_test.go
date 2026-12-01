@@ -34,6 +34,13 @@ import (
 // TestCompletionRequeueControllerConfiguration checks startup settings and warns
 // only when the completion floor exceeds the normal requeue ceiling.
 func TestCompletionRequeueControllerConfiguration(t *testing.T) {
+	t.Run("invalid floor", func(t *testing.T) {
+		t.Setenv("COMPLETED_REQUEUE_TIME_MS", "0")
+		t.Setenv("COMPLETED_REQUEUE_DUTY_CYCLE_PERCENT", "")
+		controller, err := NewWorkflowController(logging.TestContext(t.Context()), nil, nil, nil, "", "", "", "", "", "", false, false)
+		require.ErrorContains(t, err, "COMPLETED_REQUEUE_TIME_MS")
+		assert.Nil(t, controller)
+	})
 	t.Run("invalid target with scheduling disabled", func(t *testing.T) {
 		t.Setenv("COMPLETED_REQUEUE_TIME_MS", "")
 		t.Setenv("COMPLETED_REQUEUE_DUTY_CYCLE_PERCENT", "101")
@@ -72,7 +79,7 @@ func TestCompletionRequeueControllerConfiguration(t *testing.T) {
 			defer controller.wfArchiveQueue.ShutDown()
 			defer func() { assert.NoError(t, controller.ShutdownMetrics(ctx)) }()
 			defer func() { assert.NoError(t, controller.ShutdownTracing(ctx)) }()
-			assert.Equal(t, tt.wantFloor, controller.taskSetCompletionDelay)
+			assert.Equal(t, tt.wantFloor, controller.minCompletionRequeueDelay)
 			assert.Equal(t, tt.wantPercent, controller.completionDutyCyclePercent)
 			warnings := 0
 			for _, entry := range hook.AllEntries() {
@@ -116,7 +123,7 @@ func TestCompletionRequeueDelay(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			controller := &WorkflowController{
-				taskSetCompletionDelay:     &tt.floor,
+				minCompletionRequeueDelay:  &tt.floor,
 				requeueTime:                tt.ceiling,
 				completionDutyCyclePercent: tt.percent,
 				reconcileTimings: map[types.UID]workflowReconcileTiming{
@@ -252,23 +259,7 @@ func TestTaskSetCompletionDutyCycle(t *testing.T) {
 				current := completionDelayTaskSet(tt.phase)
 				current.OwnerReferences = []metav1.OwnerReference{{APIVersion: tt.apiVersion, Kind: tt.kind, UID: tt.owner}}
 				controller.onWorkflowTaskSetUpdate(ctx, completionDelayTaskSet(), current)
-				attrs := attribute.NewSet()
-				data, err := exporter.GetFloat64HistogramData(ctx, telemetry.InstrumentWorkflowCompletionRequeueDelay.Name(), &attrs)
-				if tt.floor != nil && tt.phase == wfv1.NodeSucceeded {
-					require.NoError(t, err)
-					assert.Equal(t, uint64(1), data.Count)
-					assert.InDelta(t, tt.want.Seconds(), data.Sum, 0.000001)
-					assert.Zero(t, data.Attributes.Len())
-				} else {
-					require.Error(t, err, "routine and disabled enqueues do not emit a completion delay")
-				}
-				synctest.Wait()
-				time.Sleep(tt.want - time.Nanosecond)
-				synctest.Wait()
-				assert.Zero(t, controller.wfQueue.Len())
-				time.Sleep(time.Nanosecond)
-				synctest.Wait()
-				assert.Equal(t, 1, controller.wfQueue.Len())
+				assertEnqueuedAfter(t, controller, exporter, tt.want, tt.floor != nil && tt.phase == wfv1.NodeSucceeded)
 			})
 		})
 	}
@@ -309,7 +300,7 @@ status:
 			time.Sleep(2 * time.Second)
 		}).Return(wfv1.Nodes{}, nil).Once()
 		cancel, controller := newController(ctx, wf, func(controller *WorkflowController) {
-			controller.taskSetCompletionDelay = new(time.Millisecond)
+			controller.minCompletionRequeueDelay = new(time.Millisecond)
 			controller.hydrator = hydrator.New(repo)
 		})
 		defer cancel()
