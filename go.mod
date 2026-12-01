@@ -102,7 +102,7 @@ require (
 	k8s.io/apimachinery v0.35.4
 	k8s.io/cli-runtime v0.35.4
 	k8s.io/client-go v0.35.4
-	k8s.io/gengo v0.0.0-20261127004247-4075b3b62abc
+	k8s.io/gengo v0.0.0-20261201014101-14b0fe469b16
 	k8s.io/klog/v2 v2.140.0
 	k8s.io/kube-openapi v0.0.0-20260821135717-be32def86098
 	k8s.io/kubectl v0.35.4
