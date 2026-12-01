@@ -169,36 +169,49 @@ func (v *identifierVisitor) Visit(node *ast.Node) {
 }
 
 func getMemberPath(node *ast.MemberNode) (string, bool) {
+	segments, ok := memberSegments(node)
+	if !ok {
+		return "", false
+	}
+	return strings.Join(segments, "."), true
+}
+
+// memberSegments returns the access as its individual segments, base
+// identifier first. Compare these rather than the dotted join: a key that
+// itself contains a dot joins to the same string as a nested access, so
+// `item['a.b']` and `item.a.b` are indistinguishable once joined.
+func memberSegments(node *ast.MemberNode) ([]string, bool) {
 	var parts []string
 	curr := node
 	for {
 		if curr.Optional {
-			return "", false
+			return nil, false
 		}
 		prop, ok := curr.Property.(*ast.StringNode)
 		if !ok {
-			return "", false
+			return nil, false
 		}
 		parts = append(parts, prop.Value)
 
 		if id, isIdent := curr.Node.(*ast.IdentifierNode); isIdent {
 			parts = append(parts, id.Value)
 			slices.Reverse(parts)
-			return strings.Join(parts, "."), true
+			return parts, true
 		}
 
 		next, ok := curr.Node.(*ast.MemberNode)
 		if !ok {
-			return "", false
+			return nil, false
 		}
 		curr = next
 	}
 }
 
 // guardVisitor collects the member nodes whose access is guarded by the
-// nil-coalescing (??) or optional-chaining (?.) operators, so they are not
-// reported as strictly-required identifiers. Base identifiers are left
-// untouched so a genuinely-unavailable variable still triggers a requeue.
+// nil-coalescing (??) or optional-chaining (?.) operators, or by an `in` test
+// in the condition of a ternary, so they are not reported as
+// strictly-required identifiers. Base identifiers are left untouched so a
+// genuinely-unavailable variable still triggers a requeue.
 type guardVisitor struct {
 	guarded map[ast.Node]bool
 }
@@ -214,6 +227,46 @@ func (v *guardVisitor) Visit(node *ast.Node) {
 			if _, ok := n.Node.(*ast.MemberNode); ok {
 				v.guarded[n.Node] = true
 			}
+		}
+	case *ast.ConditionalNode:
+		// `'key' in item ? item.key : fallback` has already tested for the key
+		// on the branch that reads it, so that read is not strictly required.
+		// Only the tested path is guarded: the test says nothing about any
+		// other key of item, and the false branch never reads it at all.
+		if cond, ok := n.Cond.(*ast.BinaryNode); ok && cond.Operator == "in" {
+			key, keyOK := cond.Left.(*ast.StringNode)
+			base, baseOK := nodeSegments(cond.Right)
+			if keyOK && baseOK {
+				ast.Walk(&n.Exp1, &pathMarker{guarded: v.guarded, path: append(base, key.Value)})
+			}
+		}
+	}
+}
+
+// nodeSegments returns the segments an expression denotes, for the identifier
+// and member-chain forms memberSegments already understands.
+func nodeSegments(node ast.Node) ([]string, bool) {
+	switch n := node.(type) {
+	case *ast.IdentifierNode:
+		return []string{n.Value}, true
+	case *ast.MemberNode:
+		return memberSegments(n)
+	}
+	return nil, false
+}
+
+// pathMarker guards only the member nodes resolving to one exact path, unlike
+// memberMarker, which guards every member node it walks. The path is held as
+// segments so that a key containing a dot only ever matches that same key.
+type pathMarker struct {
+	guarded map[ast.Node]bool
+	path    []string
+}
+
+func (m *pathMarker) Visit(node *ast.Node) {
+	if n, ok := (*node).(*ast.MemberNode); ok {
+		if segments, ok := memberSegments(n); ok && slices.Equal(segments, m.path) {
+			m.guarded[*node] = true
 		}
 	}
 }

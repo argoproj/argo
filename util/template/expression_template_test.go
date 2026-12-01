@@ -144,6 +144,56 @@ func Test_getIdentifiers(t *testing.T) {
 			expression: "tasks.a.outputs.result ?? 'default'",
 			want:       []string{"tasks"},
 		},
+		{
+			name:       "in-operator guards the key it just tested for",
+			expression: "'bucket' in item ? item['bucket'] : ''",
+			want:       []string{"item"},
+		},
+		{
+			name:       "in-operator guard also accepts dot notation",
+			expression: "'bucket' in item ? item.bucket : ''",
+			want:       []string{"item"},
+		},
+		{
+			name:       "in-operator does not guard a key it did not test for",
+			expression: "'bucket' in item ? item.other : ''",
+			want:       []string{"item", "item.other"},
+		},
+		{
+			name:       "in-operator does not guard the false branch",
+			expression: "'bucket' in item ? '' : item.bucket",
+			want:       []string{"item", "item.bucket"},
+		},
+		{
+			name:       "in-operator guard reaches a nested receiver",
+			expression: "'result' in tasks.a.outputs ? tasks.a.outputs.result : ''",
+			want:       []string{"tasks", "tasks.a", "tasks.a.outputs"},
+		},
+		{
+			name:       "a ternary without an in-test guards nothing",
+			expression: "flag ? item.bucket : ''",
+			want:       []string{"flag", "item", "item.bucket"},
+		},
+		{
+			// A key containing a dot joins to the same string as a nested
+			// access, so comparing the dotted path let `'a.b' in item` guard
+			// `item.a.b`, which it never tested for. The two differ only as
+			// segments: ["item","a.b"] against ["item","a","b"].
+			name:       "a dotted key does not guard the nested access it spells like",
+			expression: "'a.b' in item ? item.a.b : ''",
+			want:       []string{"item", "item.a", "item.a.b"},
+		},
+		{
+			name:       "the dotted key itself is still guarded",
+			expression: "'a.b' in item ? item['a.b'] : ''",
+			want:       []string{"item"},
+		},
+		{
+			// The mirror image: a nested test must not guard the dotted key.
+			name:       "a nested test does not guard the dotted key it spells like",
+			expression: "'b' in item.a ? item['a.b'] : ''",
+			want:       []string{"item", "item.a", "item.a.b"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -206,6 +256,20 @@ func Test_missingVarsInEnv(t *testing.T) {
 	t.Run("unparseable errors", func(t *testing.T) {
 		_, err := missingVarsInEnv("foo +", map[string]any{})
 		require.Error(t, err)
+	})
+	// #16002: an item that lacks the key is exactly the case the `in` test is
+	// written for, so it must not be reported missing and requeued forever.
+	t.Run("in-guarded key absent from the item is not missing", func(t *testing.T) {
+		env := map[string]any{"item": map[string]any{"type": "nextcloud"}}
+		missing, err := missingVarsInEnv("'bucket' in item ? item['bucket'] : ''", env)
+		require.NoError(t, err)
+		assert.Empty(t, missing)
+	})
+	t.Run("the same key read without the in test is still missing", func(t *testing.T) {
+		env := map[string]any{"item": map[string]any{"type": "nextcloud"}}
+		missing, err := missingVarsInEnv("item['bucket']", env)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"item.bucket"}, missing)
 	})
 	t.Run("each prefix of a member path is checked against dotted keys", func(t *testing.T) {
 		env := map[string]any{"a.b": map[string]any{"b": "x"}}
