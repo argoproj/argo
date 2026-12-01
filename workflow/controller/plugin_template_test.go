@@ -83,7 +83,8 @@ func TestPluginTemplateArchiveLocation(t *testing.T) {
 	task := taskSet.Spec.Tasks[withArtifacts.ID]
 	// the key has the name the node's pod would have, as a pod's artifacts do
 	podName := woc.getPodName(withArtifacts.Name, "with-artifacts")
-	assert.Equal(t, &wfv1.ArtifactLocation{S3: &wfv1.S3Artifact{
+	// the agent archives no logs
+	assert.Equal(t, &wfv1.ArtifactLocation{ArchiveLogs: new(false), S3: &wfv1.S3Artifact{
 		S3Bucket: wfv1.S3Bucket{Endpoint: "my-endpoint", Bucket: "my-bucket"},
 		Key:      "plugin-artifacts/" + podName,
 	}}, task.ArchiveLocation)
