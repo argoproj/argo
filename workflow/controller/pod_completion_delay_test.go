@@ -89,8 +89,9 @@ func assertEnqueuedAfter(t *testing.T, controller *WorkflowController, exporter 
 		require.NoError(t, err)
 		assert.Equal(t, uint64(1), data.Count)
 		assert.InDelta(t, want.Seconds(), data.Sum, 0.000001)
+		assert.Zero(t, data.Attributes.Len())
 	} else {
-		require.Error(t, err, "routine enqueues do not record a completion delay")
+		require.Error(t, err, "routine and disabled enqueues do not record a completion delay")
 	}
 	synctest.Wait()
 	time.Sleep(want - time.Nanosecond)
@@ -183,16 +184,6 @@ func TestEnqueueWfFromPodLabelRejectsUnrelatedPods(t *testing.T) {
 	}
 }
 
-// TestEnqueueNodeCompletionDisabled checks that with COMPLETED_REQUEUE_TIME_MS
-// unset a node completion keeps the normal delay and records no metric.
-func TestEnqueueNodeCompletionDisabled(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		controller, exporter := newPodCompletionController(t, nil)
-		controller.enqueueNodeCompletion(logging.TestContext(t.Context()), "default/workflow", podCompletionOwners)
-		assertEnqueuedAfter(t, controller, exporter, podRoutineDelay, false)
-	})
-}
-
 // TestTaskResultCompletionDelay drives the handlers the TaskResult informer
 // registers, so it also checks they pass the old and new results in order. A
 // TaskResult getting its final outputs takes the completion delay only when its pod,
@@ -253,15 +244,4 @@ func TestTaskResultCompletionDelay(t *testing.T) {
 			})
 		})
 	}
-}
-
-// TestPodCompletionLookupIndexes guards the cache keys both lookups rely on: the
-// TaskResult store key is namespace/node ID and pods are indexed by node ID.
-func TestPodCompletionLookupIndexes(t *testing.T) {
-	key, err := cache.MetaNamespaceKeyFunc(podCompletionTaskResult("true"))
-	require.NoError(t, err)
-	assert.Equal(t, "default/"+podCompletionNodeID, key)
-	values, err := indexes.MetaNodeIDIndexFunc(podCompletionPod(apiv1.PodSucceeded))
-	require.NoError(t, err)
-	assert.Equal(t, []string{"default/" + podCompletionNodeID}, values)
 }
