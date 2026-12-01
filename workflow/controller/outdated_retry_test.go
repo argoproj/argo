@@ -83,10 +83,11 @@ func processWhenReady(t *testing.T, controller *WorkflowController, want time.Du
 	assert.True(t, controller.processNextItem(logging.TestContext(t.Context())))
 }
 
-// TestOutdatedCompletionRetry checks that a completion reconcile skipped because the
-// informer is behind runs again after the completion delay once the informer
-// delivers the controller's last write, and that nothing else changes timing.
-func TestOutdatedCompletionRetry(t *testing.T) {
+// TestOutdatedRetry checks that a reconcile skipped because the informer is behind
+// runs again after the completion delay once the informer delivers the
+// controller's last write, whatever enqueued it, and that nothing else changes
+// timing.
+func TestOutdatedRetry(t *testing.T) {
 	t.Run("duty cycle", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			ctx := logging.TestContext(t.Context())
@@ -145,7 +146,7 @@ func TestOutdatedCompletionRetry(t *testing.T) {
 			// recorded the skip. The handler found no skip and rate-limited the key,
 			// so only the worker can re-enqueue it at the floor.
 			informerDelivers(t, controller, outdatedRetryWritten)
-			controller.skipOutdatedCompletion(logging.TestContext(t.Context()), outdatedRetryKey)
+			controller.skipOutdated(logging.TestContext(t.Context()), outdatedRetryKey)
 			assertReadyAfter(t, controller.wfQueue, outdatedRetryFloor)
 		})
 	})
@@ -166,11 +167,18 @@ func TestOutdatedCompletionRetry(t *testing.T) {
 	})
 	t.Run("routine event", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
+			// A skipped reconcile is owed whatever enqueued it, so a routine event
+			// is retried too; the retry replaces the 10s fallback.
 			controller, _ := newOutdatedRetryController(t, new(outdatedRetryFloor))
 			controller.wfQueue.AddRateLimited(outdatedRetryKey)
 			processWhenReady(t, controller, outdatedRetryRoutineDelay)
 			informerDelivers(t, controller, outdatedRetryWritten)
-			assertReadyAfter(t, controller.wfQueue, outdatedRetryRoutineDelay)
+			assertReadyAfter(t, controller.wfQueue, outdatedRetryFloor)
+			key, _ := controller.wfQueue.Get()
+			controller.wfQueue.Done(key)
+			time.Sleep(outdatedRetryRoutineDelay)
+			synctest.Wait()
+			require.Zero(t, controller.wfQueue.Len(), "the fallback does not reconcile again")
 		})
 	})
 	t.Run("disabled", func(t *testing.T) {
@@ -193,10 +201,10 @@ func TestOutdatedCompletionRetry(t *testing.T) {
 	})
 }
 
-// TestOutdatedCompletionRetryUnmarkedKey checks that an informer update for a key
-// with no skipped completion does not compare resource versions: with the
-// last-written versions locked, comparing them would block the handler.
-func TestOutdatedCompletionRetryUnmarkedKey(t *testing.T) {
+// TestOutdatedRetryUnmarkedKey checks that an informer update for a key with no
+// skipped reconcile does not compare resource versions: with the last-written
+// versions locked, comparing them would block the handler.
+func TestOutdatedRetryUnmarkedKey(t *testing.T) {
 	controller, _ := newOutdatedRetryController(t, new(outdatedRetryFloor))
 	controller.lastWrittenVersions.mutex.Lock()
 	defer controller.lastWrittenVersions.mutex.Unlock()
@@ -212,51 +220,36 @@ func TestOutdatedCompletionRetryUnmarkedKey(t *testing.T) {
 	}
 }
 
-// TestOutdatedCompletionRetryRecords checks when the per-key records are dropped, so
-// they cannot outlive the reconcile or workflow they belong to.
-func TestOutdatedCompletionRetryRecords(t *testing.T) {
-	t.Run("a reconcile takes over an earlier skip", func(t *testing.T) {
-		var c outdatedCompletionRetries
-		c.markSkippedAsOutdated(outdatedRetryKey)
-		assert.True(t, c.startReconcile(outdatedRetryKey))
-		assert.False(t, c.clearSkippedAsOutdated(outdatedRetryKey))
-		assert.False(t, c.startReconcile(outdatedRetryKey))
-	})
-	t.Run("a reconcile consumes the completion", func(t *testing.T) {
-		var c outdatedCompletionRetries
-		c.markEnqueuedByCompletion(outdatedRetryKey)
-		assert.True(t, c.startReconcile(outdatedRetryKey))
-		assert.False(t, c.startReconcile(outdatedRetryKey))
-	})
+// TestOutdatedRetryRecords checks how a skip mark is read and cleared.
+func TestOutdatedRetryRecords(t *testing.T) {
 	t.Run("only one caller takes a skip", func(t *testing.T) {
-		var c outdatedCompletionRetries
-		c.markSkippedAsOutdated(outdatedRetryKey)
-		assert.True(t, c.clearSkippedAsOutdated(outdatedRetryKey))
-		assert.False(t, c.clearSkippedAsOutdated(outdatedRetryKey))
+		var c outdatedRetries
+		c.markSkipped(outdatedRetryKey)
+		assert.True(t, c.clearSkipped(outdatedRetryKey))
+		assert.False(t, c.clearSkipped(outdatedRetryKey))
 	})
 	t.Run("checking a skip keeps it", func(t *testing.T) {
-		var c outdatedCompletionRetries
-		assert.False(t, c.isSkippedAsOutdated(outdatedRetryKey))
-		c.markSkippedAsOutdated(outdatedRetryKey)
-		assert.True(t, c.isSkippedAsOutdated(outdatedRetryKey))
-		assert.True(t, c.clearSkippedAsOutdated(outdatedRetryKey))
+		var c outdatedRetries
+		assert.False(t, c.isSkipped(outdatedRetryKey))
+		c.markSkipped(outdatedRetryKey)
+		assert.True(t, c.isSkipped(outdatedRetryKey))
+		assert.True(t, c.clearSkipped(outdatedRetryKey))
 	})
 }
 
 // assertNoRecords checks that nothing is left tracked for any key.
 func assertNoRecords(t *testing.T, controller *WorkflowController) {
 	t.Helper()
-	c := &controller.outdatedCompletionRetries
+	c := &controller.outdatedRetries
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
-	assert.Empty(t, c.enqueuedByCompletion)
-	assert.Empty(t, c.skippedAsOutdated)
+	assert.Empty(t, c.skipped)
 }
 
-// TestOutdatedCompletionRetryNoLeak checks that a record lives only while its
+// TestOutdatedRetryNoLeak checks that a record lives only while its
 // key is still queued, so the next dequeue of a key that is not skipped again
 // drops it, even when the workflow is gone.
-func TestOutdatedCompletionRetryNoLeak(t *testing.T) {
+func TestOutdatedRetryNoLeak(t *testing.T) {
 	t.Run("informer stays behind until the workflow is deleted", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			controller, _ := newOutdatedRetryController(t, new(outdatedRetryFloor))
@@ -264,7 +257,7 @@ func TestOutdatedCompletionRetryNoLeak(t *testing.T) {
 			processWhenReady(t, controller, outdatedRetryFloor)
 			// The fallback reconcile is skipped again, keeps the skip and requeues.
 			processWhenReady(t, controller, outdatedRetryRoutineDelay)
-			assert.Contains(t, controller.outdatedCompletionRetries.skippedAsOutdated, outdatedRetryKey)
+			assert.Contains(t, controller.outdatedRetries.skipped, outdatedRetryKey)
 			require.NoError(t, controller.wfInformer.GetIndexer().Delete(outdatedRetryWorkflow(outdatedRetryBehind)))
 			processWhenReady(t, controller, outdatedRetryRoutineDelay)
 			assertNoRecords(t, controller)
@@ -285,8 +278,7 @@ func TestOutdatedCompletionRetryNoLeak(t *testing.T) {
 			controller.enqueueNodeCompletion(logging.TestContext(t.Context()), outdatedRetryKey, podCompletionOwners)
 			processWhenReady(t, controller, outdatedRetryRoutineDelay)
 			informerDelivers(t, controller, outdatedRetryWritten)
-			assert.Nil(t, controller.outdatedCompletionRetries.enqueuedByCompletion)
-			assert.Nil(t, controller.outdatedCompletionRetries.skippedAsOutdated)
+			assert.Nil(t, controller.outdatedRetries.skipped)
 		})
 	})
 }
@@ -300,10 +292,10 @@ func TestMinCompletionDelay(t *testing.T) {
 	assert.Equal(t, outdatedRetryRoutineDelay, controller.minCompletionDelay(), "capped at DEFAULT_REQUEUE_TIME")
 }
 
-// TestOutdatedCompletionRetryInformer runs the real workflow informer and its
+// TestOutdatedRetryInformer runs the real workflow informer and its
 // handlers: the update that brings the informer up to the controller's last
-// write retries the skipped completion.
-func TestOutdatedCompletionRetryInformer(t *testing.T) {
+// write retries the skipped reconcile.
+func TestOutdatedRetryInformer(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
 	// The routine delay is far longer than the test, so only the retry can enqueue in time.
 	controller, _ := newCompletionDelayController(t, time.Hour, new(10*time.Millisecond))
@@ -327,5 +319,5 @@ func TestOutdatedCompletionRetryInformer(t *testing.T) {
 
 	_, err := workflows.Update(ctx, outdatedRetryWorkflow(outdatedRetryWritten), metav1.UpdateOptions{})
 	require.NoError(t, err)
-	require.Eventually(t, func() bool { return controller.wfQueue.Len() == 1 }, 5*time.Second, time.Millisecond, "the informer update retries the skipped completion")
+	require.Eventually(t, func() bool { return controller.wfQueue.Len() == 1 }, 5*time.Second, time.Millisecond, "the informer update retries the skipped reconcile")
 }

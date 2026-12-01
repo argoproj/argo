@@ -209,10 +209,10 @@ type WorkflowController struct {
 	// Protected by lastWrittenVersions.mutex so completion/deletion cannot race
 	// with a finishing operation and resurrect its timing record.
 	reconcileTimings map[types.UID]workflowReconcileTiming
-	// outdatedCompletionRetries remembers completion-triggered reconciles that were
-	// skipped because the workflow informer had not yet seen the controller's last
-	// write, so they run again as soon as it catches up.
-	outdatedCompletionRetries outdatedCompletionRetries
+	// outdatedRetries remembers reconciles that were skipped because the workflow
+	// informer had not yet seen the controller's last write, so they run again as
+	// soon as it catches up.
+	outdatedRetries outdatedRetries
 }
 
 const (
@@ -991,9 +991,10 @@ func (wfc *WorkflowController) processNextItem(ctx context.Context) bool {
 	wfc.workflowKeyLock.Lock(key)
 	defer wfc.workflowKeyLock.Unlock(key)
 
-	completionWaiting := false
 	if wfc.minCompletionRequeueDelay != nil {
-		completionWaiting = wfc.outdatedCompletionRetries.startReconcile(key)
+		// This dequeue takes over any earlier skip; if it is skipped too, it marks
+		// the key again below.
+		wfc.outdatedRetries.clearSkipped(key)
 	}
 	obj, ok := wfc.getWorkflowByKey(ctx, key)
 	if !ok {
@@ -1018,8 +1019,8 @@ func (wfc *WorkflowController) processNextItem(ctx context.Context) bool {
 		logger.WithField("key", key).Debug(ctx, "Skipping outdated workflow event")
 		// The rate-limited retry is the fallback if the informer never delivers the update.
 		wfc.wfQueue.AddRateLimited(key)
-		if completionWaiting {
-			wfc.skipOutdatedCompletion(ctx, key)
+		if wfc.minCompletionRequeueDelay != nil {
+			wfc.skipOutdated(ctx, key)
 		}
 		return true
 	}

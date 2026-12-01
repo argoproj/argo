@@ -114,6 +114,5 @@ func (wfc *WorkflowController) enqueueNodeCompletion(ctx context.Context, key st
 	}
 	delay := wfc.completionRequeueDelay(workflowOwnerUID(owners), time.Now())
 	wfc.metrics.RecordWorkflowCompletionRequeueDelay(ctx, delay.Seconds())
-	wfc.outdatedCompletionRetries.markEnqueuedByCompletion(key)
 	wfc.wfQueue.AddAfter(key, delay)
 }
