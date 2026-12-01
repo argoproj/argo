@@ -3,7 +3,6 @@ package controller
 import (
 	"context"
 	gosync "sync"
-	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -76,9 +75,7 @@ func (wfc *WorkflowController) retryOutdated(ctx context.Context, key string, wf
 	if !wfc.outdatedRetries.clearSkipped(key) {
 		return false
 	}
-	delay := wfc.completionRequeueDelay(wf.GetUID(), time.Now())
-	wfc.metrics.RecordWorkflowCompletionRequeueDelay(ctx, delay.Seconds())
-	wfc.wfQueue.AddAfter(key, delay)
+	wfc.enqueueAfterCompletionDelay(ctx, key, wf.GetUID())
 	return true
 }
 

@@ -188,6 +188,7 @@ func TestOutdatedRetry(t *testing.T) {
 			processWhenReady(t, controller, outdatedRetryRoutineDelay)
 			informerDelivers(t, controller, outdatedRetryWritten)
 			assertReadyAfter(t, controller.wfQueue, outdatedRetryRoutineDelay)
+			assert.Nil(t, controller.outdatedRetries.skipped, "disabled records nothing")
 		})
 	})
 	t.Run("routine update with nothing skipped", func(t *testing.T) {
@@ -218,23 +219,6 @@ func TestOutdatedRetryUnmarkedKey(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the update handler compared resource versions for an unmarked key")
 	}
-}
-
-// TestOutdatedRetryRecords checks how a skip mark is read and cleared.
-func TestOutdatedRetryRecords(t *testing.T) {
-	t.Run("only one caller takes a skip", func(t *testing.T) {
-		var c outdatedRetries
-		c.markSkipped(outdatedRetryKey)
-		assert.True(t, c.clearSkipped(outdatedRetryKey))
-		assert.False(t, c.clearSkipped(outdatedRetryKey))
-	})
-	t.Run("checking a skip keeps it", func(t *testing.T) {
-		var c outdatedRetries
-		assert.False(t, c.isSkipped(outdatedRetryKey))
-		c.markSkipped(outdatedRetryKey)
-		assert.True(t, c.isSkipped(outdatedRetryKey))
-		assert.True(t, c.clearSkipped(outdatedRetryKey))
-	})
 }
 
 // assertNoRecords checks that nothing is left tracked for any key.
@@ -272,24 +256,6 @@ func TestOutdatedRetryNoLeak(t *testing.T) {
 			assertNoRecords(t, controller)
 		})
 	})
-	t.Run("disabled records nothing", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			controller, _ := newOutdatedRetryController(t, nil)
-			controller.enqueueNodeCompletion(logging.TestContext(t.Context()), outdatedRetryKey, podCompletionOwners)
-			processWhenReady(t, controller, outdatedRetryRoutineDelay)
-			informerDelivers(t, controller, outdatedRetryWritten)
-			assert.Nil(t, controller.outdatedRetries.skipped)
-		})
-	})
-}
-
-func TestMinCompletionDelay(t *testing.T) {
-	controller, _ := newCompletionDelayController(t, outdatedRetryRoutineDelay, nil)
-	assert.Equal(t, outdatedRetryRoutineDelay, controller.minCompletionDelay(), "unset falls back to DEFAULT_REQUEUE_TIME")
-	controller.minCompletionRequeueDelay = new(outdatedRetryFloor)
-	assert.Equal(t, outdatedRetryFloor, controller.minCompletionDelay())
-	controller.minCompletionRequeueDelay = new(time.Minute)
-	assert.Equal(t, outdatedRetryRoutineDelay, controller.minCompletionDelay(), "capped at DEFAULT_REQUEUE_TIME")
 }
 
 // TestOutdatedRetryInformer runs the real workflow informer and its

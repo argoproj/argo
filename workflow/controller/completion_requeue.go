@@ -63,7 +63,7 @@ func (wfc *WorkflowController) completionRequeueDelay(uid types.UID, now time.Ti
 	last := wfc.reconcileTimings[uid]
 	wfc.lastWrittenVersions.mutex.RUnlock()
 
-	floor := wfc.minCompletionDelay()
+	floor := min(*wfc.minCompletionRequeueDelay, wfc.requeueTime)
 	if last.lastEnd.IsZero() {
 		return floor
 	}
@@ -78,16 +78,6 @@ func (wfc *WorkflowController) completionRequeueDelay(uid types.UID, now time.Ti
 		return floor
 	}
 	return time.Duration(delay)
-}
-
-// minCompletionDelay is the shortest wait after a node completion:
-// COMPLETED_REQUEUE_TIME_MS, capped at DEFAULT_REQUEUE_TIME. If
-// COMPLETED_REQUEUE_TIME_MS is not set, it is DEFAULT_REQUEUE_TIME.
-func (wfc *WorkflowController) minCompletionDelay() time.Duration {
-	if wfc.minCompletionRequeueDelay == nil {
-		return wfc.requeueTime
-	}
-	return min(*wfc.minCompletionRequeueDelay, wfc.requeueTime)
 }
 
 // workflowOwnerUID returns the UID of the owning Workflow. Argo always sets this
@@ -112,7 +102,13 @@ func (wfc *WorkflowController) enqueueNodeCompletion(ctx context.Context, key st
 		wfc.wfQueue.AddRateLimited(key)
 		return
 	}
-	delay := wfc.completionRequeueDelay(workflowOwnerUID(owners), time.Now())
+	wfc.enqueueAfterCompletionDelay(ctx, key, workflowOwnerUID(owners))
+}
+
+// enqueueAfterCompletionDelay enqueues a key after the workflow's duty-cycled
+// completion delay and records that delay. The caller must have enabled the floor.
+func (wfc *WorkflowController) enqueueAfterCompletionDelay(ctx context.Context, key string, uid types.UID) {
+	delay := wfc.completionRequeueDelay(uid, time.Now())
 	wfc.metrics.RecordWorkflowCompletionRequeueDelay(ctx, delay.Seconds())
 	wfc.wfQueue.AddAfter(key, delay)
 }
