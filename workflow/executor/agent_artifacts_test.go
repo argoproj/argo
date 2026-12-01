@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -31,6 +32,7 @@ import (
 	"github.com/argoproj/argo-workflows/v4/util/logging"
 	artifactcommon "github.com/argoproj/argo-workflows/v4/workflow/artifacts/common"
 	"github.com/argoproj/argo-workflows/v4/workflow/artifacts/resource"
+	"github.com/argoproj/argo-workflows/v4/workflow/executor/tracing"
 )
 
 const testArchiveKey = "my-wf/my-wf-plugin-1234"
@@ -178,13 +180,17 @@ func (a testAgent) processTask(ctx context.Context, nodeID string, tmpl wfv1.Tem
 }
 
 func newArtifactAgent(t *testing.T, driver *bucketDriver, plugin executorplugins.TemplateExecutor) testAgent {
-	return artifactAgent(t.TempDir(), t.TempDir(), driver, plugin)
+	return artifactAgent(t, t.TempDir(), t.TempDir(), driver, plugin)
 }
 
 // artifactAgent returns an agent with the workspace and staging directory
 // given, as an agent that restarted has those of the agent before it.
-func artifactAgent(workspace, stagingDir string, driver *bucketDriver, plugin executorplugins.TemplateExecutor) testAgent {
+func artifactAgent(t *testing.T, workspace, stagingDir string, driver *bucketDriver, plugin executorplugins.TemplateExecutor) testAgent {
+	t.Helper()
+	tr, err := tracing.New(t.Context(), "argoexec")
+	require.NoError(t, err)
 	return testAgent{&Process{
+		Tracing:         tr,
 		newRuntime:      func(TaskPaths) ContainerRuntimeExecutor { return nil },
 		executorPlugins: []executorplugins.TemplateExecutor{plugin},
 		agentWorkspace:  workspace,
@@ -969,7 +975,7 @@ func TestAgentPluginRestartedAgentKeepsTasks(t *testing.T) {
 		wfv1.Artifacts{{Name: "input", Path: "/input.txt", ArtifactLocation: s3Key("input.txt")}},
 		wfv1.Artifacts{{Name: "output", Path: "/output.txt", Archive: archiveNone}},
 	)
-	agent := artifactAgent(workspace, stagingDir, driver, pluginFunc(func(tmpl *wfv1.Template) (executorplugins.ExecuteTemplateReply, error) {
+	agent := artifactAgent(t, workspace, stagingDir, driver, pluginFunc(func(tmpl *wfv1.Template) (executorplugins.ExecuteTemplateReply, error) {
 		return executorplugins.ExecuteTemplateReply{
 			Node:    &wfv1.NodeResult{Phase: wfv1.NodeRunning},
 			Requeue: &metav1.Duration{Duration: 1},
@@ -979,7 +985,7 @@ func TestAgentPluginRestartedAgentKeepsTasks(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, wfv1.NodeRunning, result.Phase, result.Message)
 
-	restarted := artifactAgent(workspace, stagingDir, driver, pluginFunc(func(tmpl *wfv1.Template) (executorplugins.ExecuteTemplateReply, error) {
+	restarted := artifactAgent(t, workspace, stagingDir, driver, pluginFunc(func(tmpl *wfv1.Template) (executorplugins.ExecuteTemplateReply, error) {
 		input, readErr := os.ReadFile(tmpl.Inputs.Artifacts[0].Path)
 		if readErr != nil {
 			return executorplugins.ExecuteTemplateReply{}, readErr
@@ -1022,14 +1028,13 @@ func TestAgentPluginArtifactPluginsUnsupported(t *testing.T) {
 	assert.Contains(t, result.Message, "artifact plugin my-artifact-plugin")
 }
 
-func TestAgentResources(t *testing.T) {
+func TestAgentSecret(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
 	secretDir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(secretDir, "mounted"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(secretDir, "mounted", "key"), []byte("from file"), 0o600))
 	clientSet := fake.NewClientset(
 		&apiv1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "unmounted", Namespace: "my-ns"}, Data: map[string][]byte{"key": []byte("from api")}},
-		&apiv1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "my-cm", Namespace: "my-ns"}, Data: map[string]string{"key": "value"}},
 	)
 	clientSet.PrependReactor("get", "secrets", func(action k8stesting.Action) (bool, kruntime.Object, error) {
 		if name := action.(k8stesting.GetAction).GetName(); name == "forbidden" {
@@ -1037,36 +1042,42 @@ func TestAgentResources(t *testing.T) {
 		}
 		return false, nil, nil
 	})
-	r := agentResources{
-		clientSet: clientSet,
-		namespace: "my-ns",
-		secretDir: secretDir,
+	get := func(name, key string) (string, error) {
+		return agentSecret(ctx, clientSet, "my-ns", secretDir, name, key)
 	}
 
-	val, err := r.GetSecret(ctx, "mounted", "key")
+	val, err := get("mounted", "key")
 	require.NoError(t, err)
 	assert.Equal(t, "from file", val)
 
-	val, err = r.GetSecret(ctx, "unmounted", "key")
+	val, err = get("unmounted", "key")
 	require.NoError(t, err)
 	assert.Equal(t, "from api", val)
 
-	_, err = r.GetSecret(ctx, "missing", "key")
+	_, err = get("missing", "key")
 	require.ErrorContains(t, err, `secret "missing" is not mounted in the agent pod`)
 
-	_, err = r.GetSecret(ctx, "forbidden", "key")
+	_, err = get("forbidden", "key")
 	require.ErrorContains(t, err, "grant it a Role allowing get on secrets in namespace my-ns")
 
-	_, err = r.GetSecret(ctx, "..", "mounted/key")
+	_, err = get("..", "mounted/key")
 	require.ErrorContains(t, err, "invalid secret name")
+}
 
-	val, err = r.GetConfigMapKey(ctx, "my-cm", "key")
+// Only the agent reads a secret that is not mounted from the Kubernetes API:
+// a pod's executor reads only the secrets mounted in its pod.
+func TestGetSecretFallsBackToTheAPIOnlyInTheAgent(t *testing.T) {
+	ctx := logging.TestContext(t.Context())
+	p := &Process{
+		ClientSet:  fake.NewClientset(&apiv1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "unmounted", Namespace: "my-ns"}, Data: map[string][]byte{"key": []byte("from api")}}),
+		Namespace:  "my-ns",
+		newRuntime: func(TaskPaths) ContainerRuntimeExecutor { return nil },
+	}
+
+	val, err := p.NewExecutor(Task{}, LayoutAgent, nil).GetSecret(ctx, "unmounted", "key")
 	require.NoError(t, err)
-	assert.Equal(t, "value", val)
+	assert.Equal(t, "from api", val)
 
-	_, err = r.GetConfigMapKey(ctx, "my-cm", "missing")
-	require.ErrorContains(t, err, "configmap 'my-cm' does not have the key 'missing'")
-
-	_, err = r.GetConfigMapKey(ctx, "missing", "key")
-	require.True(t, apierrors.IsNotFound(err), err)
+	_, err = p.NewExecutor(Task{}, LayoutLegacy, nil).GetSecret(ctx, "unmounted", "key")
+	require.ErrorIs(t, err, fs.ErrNotExist)
 }

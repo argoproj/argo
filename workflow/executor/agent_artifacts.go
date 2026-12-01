@@ -16,16 +16,12 @@ import (
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
 	argoerrs "github.com/argoproj/argo-workflows/v4/errors"
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	"github.com/argoproj/argo-workflows/v4/util"
 	"github.com/argoproj/argo-workflows/v4/util/logging"
-	"github.com/argoproj/argo-workflows/v4/workflow/artifacts"
-	artifactcommon "github.com/argoproj/argo-workflows/v4/workflow/artifacts/common"
-	"github.com/argoproj/argo-workflows/v4/workflow/common"
 )
 
 // Plugin templates declare input and output artifacts as container templates
@@ -141,7 +137,7 @@ func (we *WorkflowExecutor) setUpTask(ctx context.Context, nodeID string, tmpl *
 	}
 	defer dir.Close()
 	for i, art := range tmpl.Inputs.Artifacts {
-		if err = we.loadInputArtifact(ctx, dir, filepath.Join(staging, "inputs", strconv.Itoa(i)), tmpl.ArchiveLocation, art); err != nil {
+		if err = we.loadInputArtifact(ctx, dir, filepath.Join(staging, "inputs", strconv.Itoa(i)), art); err != nil {
 			return err
 		}
 	}
@@ -153,9 +149,10 @@ func (we *WorkflowExecutor) setUpTask(ctx context.Context, nodeID string, tmpl *
 	return nil
 }
 
-// loadInputArtifact loads an input artifact of a plugin task in staging, and
-// copies it to its path in the task's directory, dir.
-func (we *WorkflowExecutor) loadInputArtifact(ctx context.Context, dir *os.Root, staging string, archiveLocation *wfv1.ArtifactLocation, art wfv1.Artifact) error {
+// loadInputArtifact loads an input artifact of a plugin task in staging, as
+// loadArtifact does in a pod, and copies it to its path in the task's
+// directory, dir.
+func (we *WorkflowExecutor) loadInputArtifact(ctx context.Context, dir *os.Root, staging string, art wfv1.Artifact) error {
 	logger := logging.RequireLoggerFromContext(ctx).WithField("name", art.Name)
 	if !art.HasLocationOrKey() {
 		if art.Optional {
@@ -168,13 +165,9 @@ func (we *WorkflowExecutor) loadInputArtifact(ctx context.Context, dir *os.Root,
 	if name == "." {
 		return argoerrs.Errorf(argoerrs.CodeBadRequest, "input artifact '%s' cannot be loaded at %s, which is the whole task's directory", art.Name, art.Path)
 	}
-	driverArt := art.DeepCopy()
-	if err := driverArt.Relocate(archiveLocation); err != nil {
-		return fmt.Errorf("failed to load artifact '%s': %w", art.Name, err)
-	}
-	driver, err := we.artifactDriver(ctx, driverArt)
+	driverArt, err := we.newDriverArt(&art)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to load artifact '%s': %w", art.Name, err)
 	}
 	if err = os.MkdirAll(staging, 0o700); err != nil {
 		return err
@@ -185,20 +178,9 @@ func (we *WorkflowExecutor) loadInputArtifact(ctx context.Context, dir *os.Root,
 		}
 	}()
 	logger.WithField("path", art.Path).Info(ctx, "Downloading artifact")
-	tempArtPath := filepath.Join(staging, "artifact.tmp")
-	if err = driver.Load(ctx, driverArt, tempArtPath); err != nil {
-		if art.Optional && argoerrs.IsCode(argoerrs.CodeNotFound, err) {
-			logger.Info(ctx, "Skipping optional input artifact that was not found")
-			return nil
-		}
-		return fmt.Errorf("artifact %s failed to load: %w", art.Name, err)
-	}
-	isTar, isZip, err := artifactArchiveFormat(ctx, art, tempArtPath)
-	if err != nil {
-		return err
-	}
 	artPath := filepath.Join(staging, "artifact")
-	if err = unarchive(ctx, isTar, isZip, tempArtPath, artPath); err != nil {
+	loaded, err := we.fetchArtifact(ctx, art, driverArt, artPath)
+	if err != nil || !loaded {
 		return err
 	}
 	if err = mkdirAllShared(dir, filepath.Dir(name)); err != nil {
@@ -263,7 +245,7 @@ func (we *WorkflowExecutor) saveOutputArtifacts(ctx context.Context, nodeID stri
 			continue
 		}
 		mayBeMissing := art.Optional || result.Phase != wfv1.NodeSucceeded
-		ok, err := we.saveOutputArtifact(ctx, nodeID, filepath.Join(staging, strconv.Itoa(i)), tmpl.ArchiveLocation, &art, mayBeMissing)
+		ok, err := we.saveOutputArtifact(ctx, nodeID, filepath.Join(staging, strconv.Itoa(i)), &art, mayBeMissing)
 		if err != nil {
 			logger.WithField("name", art.Name).WithError(err).Error(ctx, "Failed to save output artifact")
 			errs = append(errs, err.Error())
@@ -291,10 +273,10 @@ func (we *WorkflowExecutor) saveOutputArtifacts(ctx context.Context, nodeID stri
 
 // saveOutputArtifact copies an output artifact from its path in a plugin
 // task's directory to staging, archives it there as its archive strategy
-// asks, and uploads it, keying it under the archive location unless it has a
-// key of its own. It reports whether it uploaded the artifact, which it does
-// not when the artifact is missing and allowed to be.
-func (we *WorkflowExecutor) saveOutputArtifact(ctx context.Context, nodeID, staging string, archiveLocation *wfv1.ArtifactLocation, art *wfv1.Artifact, mayBeMissing bool) (bool, error) {
+// asks, and uploads it as saveArtifactFromFile does in a pod. It reports
+// whether it uploaded the artifact, which it does not when the artifact is
+// missing and allowed to be.
+func (we *WorkflowExecutor) saveOutputArtifact(ctx context.Context, nodeID, staging string, art *wfv1.Artifact, mayBeMissing bool) (bool, error) {
 	logger := logging.RequireLoggerFromContext(ctx).WithField("name", art.Name)
 	name := taskPath(art.Path)
 	// the copy keeps the artifact's base name, which its archive records
@@ -322,21 +304,9 @@ func (we *WorkflowExecutor) saveOutputArtifact(ctx context.Context, nodeID, stag
 			logger.WithError(err).Warn(ctx, "Failed to remove the copied output artifact")
 		}
 	}
-	if err = keyArtifact(art, archiveLocation, fileName); err != nil {
-		return false, err
-	}
-	driverArt := art.DeepCopy()
-	if err = driverArt.Relocate(archiveLocation); err != nil {
-		return false, err
-	}
-	driver, err := we.artifactDriver(ctx, driverArt)
-	if err != nil {
-		return false, err
-	}
-	if err = driver.Save(ctx, localArtPath, driverArt); err != nil {
+	if err = we.saveArtifactFromFile(ctx, art, fileName, localArtPath); err != nil {
 		return false, fmt.Errorf("failed to save artifact '%s': %w", art.Name, err)
 	}
-	logger.Info(ctx, "Successfully saved artifact")
 	return true, nil
 }
 
@@ -383,21 +353,6 @@ func (we *WorkflowExecutor) removeTask(ctx context.Context, nodeID string) {
 	if err != nil {
 		logger.WithError(err).Warn(ctx, "Failed to remove the task's directory")
 	}
-}
-
-// artifactDriver returns the driver that loads and saves art, which cannot be
-// an artifact plugin.
-func (we *WorkflowExecutor) artifactDriver(ctx context.Context, art *wfv1.Artifact) (artifactcommon.ArtifactDriver, error) {
-	if art.Plugin != nil {
-		// artifact plugins run as sidecars of the pods that use them, and the
-		// agent pod has none
-		return nil, argoerrs.Errorf(argoerrs.CodeBadRequest, "artifact '%s' is stored by artifact plugin %s, which plugin templates cannot use", art.Name, art.Plugin.Name)
-	}
-	driver, err := we.newDriver(ctx, art, agentResources{clientSet: we.ClientSet, namespace: we.Namespace, secretDir: common.SecretVolMountPath})
-	if errors.Is(err, artifacts.ErrUnsupportedDriver) {
-		return nil, argoerrs.Errorf(argoerrs.CodeBadRequest, "Unsupported artifact driver for %s", art.Name)
-	}
-	return driver, err
 }
 
 // taskPath returns where an artifact path of a plugin task is, relative to the
@@ -630,51 +585,29 @@ func pluginPath(name string) string {
 	return "/" + filepath.ToSlash(name)
 }
 
-// agentResources gives artifact drivers secrets from where the controller
-// mounted them in the agent pod, which are the workflow's artifact
-// repository's, and any other secret, and configmaps, from the Kubernetes API.
-type agentResources struct {
-	clientSet kubernetes.Interface
-	namespace string
-	secretDir string
-}
-
-// GetSecret returns the value of key in the secret name: from the volume the
-// controller mounted the secret as, if it did, else from the Kubernetes API,
-// which needs a Role allowing the agent's service account to get it.
-func (r agentResources) GetSecret(ctx context.Context, name, key string) (string, error) {
+// agentSecret returns the value of key in the secret name, for the agent:
+// from secretDir, where the controller mounted the workflow's artifact
+// repository's secrets in the agent pod, else from the Kubernetes API, which
+// needs a Role allowing the agent's service account to get it.
+func agentSecret(ctx context.Context, clientSet kubernetes.Interface, namespace, secretDir, name, key string) (string, error) {
 	if !isPathElement(name) || !isPathElement(key) {
 		return "", argoerrs.Errorf(argoerrs.CodeBadRequest, "invalid secret name %q or key %q", name, key)
 	}
-	data, err := os.ReadFile(filepath.Join(r.secretDir, name, key))
+	data, err := os.ReadFile(filepath.Join(secretDir, name, key))
 	if err == nil {
 		return string(data), nil
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
-	secret, err := util.GetSecrets(ctx, r.clientSet, r.namespace, name, key)
+	secret, err := util.GetSecrets(ctx, clientSet, namespace, name, key)
 	switch {
 	case apierrors.IsForbidden(argoerrs.Cause(err)):
-		return "", fmt.Errorf("secret %q is not mounted in the agent pod, and the agent's service account may not get it from the Kubernetes API: grant it a Role allowing get on secrets in namespace %s: %w", name, r.namespace, err)
+		return "", fmt.Errorf("secret %q is not mounted in the agent pod, and the agent's service account may not get it from the Kubernetes API: grant it a Role allowing get on secrets in namespace %s: %w", name, namespace, err)
 	case err != nil:
 		return "", fmt.Errorf("secret %q is not mounted in the agent pod, and reading it from the Kubernetes API failed: %w", name, err)
 	}
 	return string(secret), nil
-}
-
-// GetConfigMapKey returns the value of key in the configmap name, from the
-// Kubernetes API.
-func (r agentResources) GetConfigMapKey(ctx context.Context, name, key string) (string, error) {
-	configMap, err := r.clientSet.CoreV1().ConfigMaps(r.namespace).Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return "", err
-	}
-	val, ok := configMap.Data[key]
-	if !ok {
-		return "", argoerrs.Errorf(argoerrs.CodeBadRequest, "configmap '%s' does not have the key '%s'", name, key)
-	}
-	return val, nil
 }
 
 // isPathElement reports whether s names a file in a directory, and nothing

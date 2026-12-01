@@ -116,8 +116,7 @@ type Process struct {
 	// are empty outside the agent.
 	agentWorkspace  string
 	agentStagingDir string
-	// newDriver builds the artifact drivers that load and save plugin
-	// tasks' artifacts.
+	// newDriver builds the artifact drivers InitDriver returns.
 	newDriver                  artifacts.NewDriverFunc
 	resourceStateCheckInterval time.Duration
 	// taskResultRetryTimeout limits the retries of the final task result
@@ -456,10 +455,6 @@ func (we *WorkflowExecutor) loadArtifact(ctx context.Context, pluginName wfv1.Ar
 		}
 	}
 
-	artDriver, err := we.InitDriver(ctx, driverArt)
-	if err != nil {
-		return err
-	}
 	// Determine the file path of where to load the artifact
 	var artPath string
 	mnt := common.FindOverlappingVolume(&we.Template, art.Path)
@@ -475,28 +470,8 @@ func (we *WorkflowExecutor) loadArtifact(ctx context.Context, pluginName wfv1.Ar
 		artPath = path.Join(we.paths.MainFS, art.Path)
 	}
 
-	// The artifact is downloaded to a temporary location, after which we determine if
-	// the file is a tarball or not. If it is, it is first extracted then renamed to
-	// the desired location. If not, it is simply renamed to the location.
-	tempArtPath := artPath + ".tmp"
-	// Ensure parent directory exist, create if missing
-	tempArtDir := filepath.Dir(tempArtPath)
-	if mkdirErr := os.MkdirAll(tempArtDir, 0o700); mkdirErr != nil {
-		return fmt.Errorf("failed to create artifact temporary parent directory %s: %w", tempArtDir, mkdirErr)
-	}
-	ctx, span := we.Tracing.StartLoadArtifact(ctx, artPath)
-	defer span.End()
-	err = artDriver.Load(ctx, driverArt, tempArtPath)
-	if err != nil {
-		if art.Optional && argoerrs.IsCode(argoerrs.CodeNotFound, err) {
-			logger.WithField("name", art.Name).Info(ctx, "Skipping optional input artifact that was not found")
-			return nil
-		}
-		return fmt.Errorf("artifact %s failed to load: %w", art.Name, err)
-	}
-
-	err = we.unarchiveArtifact(ctx, art, tempArtPath, artPath)
-	if err != nil {
+	loaded, err := we.fetchArtifact(ctx, art, driverArt, artPath)
+	if err != nil || !loaded {
 		return err
 	}
 
@@ -518,50 +493,74 @@ func (we *WorkflowExecutor) loadArtifact(ctx context.Context, pluginName wfv1.Ar
 	return nil
 }
 
-func (we *WorkflowExecutor) unarchiveArtifact(ctx context.Context, art wfv1.Artifact, tempArtPath, artPath string) error {
-	isTar, isZip, err := artifactArchiveFormat(ctx, art, tempArtPath)
+// fetchArtifact downloads the input artifact art, whose location driverArt
+// has, and puts it at artPath, extracted if it is archived. It reports
+// whether it did, which it does not for an optional artifact that is not
+// found.
+func (we *WorkflowExecutor) fetchArtifact(ctx context.Context, art wfv1.Artifact, driverArt *wfv1.Artifact, artPath string) (bool, error) {
+	artDriver, err := we.InitDriver(ctx, driverArt)
 	if err != nil {
-		return err
+		return false, err
+	}
+	// The artifact is downloaded to a temporary location, after which we determine if
+	// the file is a tarball or not. If it is, it is first extracted then renamed to
+	// the desired location. If not, it is simply renamed to the location.
+	tempArtPath := artPath + ".tmp"
+	// Ensure parent directory exist, create if missing
+	tempArtDir := filepath.Dir(tempArtPath)
+	if mkdirErr := os.MkdirAll(tempArtDir, 0o700); mkdirErr != nil {
+		return false, fmt.Errorf("failed to create artifact temporary parent directory %s: %w", tempArtDir, mkdirErr)
+	}
+	ctx, span := we.Tracing.StartLoadArtifact(ctx, artPath)
+	defer span.End()
+	err = artDriver.Load(ctx, driverArt, tempArtPath)
+	if err != nil {
+		if art.Optional && argoerrs.IsCode(argoerrs.CodeNotFound, err) {
+			logging.RequireLoggerFromContext(ctx).WithField("name", art.Name).Info(ctx, "Skipping optional input artifact that was not found")
+			return false, nil
+		}
+		return false, fmt.Errorf("artifact %s failed to load: %w", art.Name, err)
+	}
+	if err = we.unarchiveArtifact(ctx, art, tempArtPath, artPath); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (we *WorkflowExecutor) unarchiveArtifact(ctx context.Context, art wfv1.Artifact, tempArtPath, artPath string) error {
+	isTar := false
+	isZip := false
+	var err error
+
+	switch {
+	case art.GetArchive().None != nil:
+		// explicitly not a tar
+		isTar = false
+		isZip = false
+	case art.GetArchive().Tar != nil:
+		// explicitly a tar
+		isTar = true
+	case art.GetArchive().Zip != nil:
+		// explicitly a zip
+		isZip = true
+	default:
+		// auto-detect if tarball
+		// (don't try to autodetect zip files for backwards compatibility)
+		isTar, err = isTarball(ctx, tempArtPath)
+		if err != nil {
+			return err
+		}
 	}
 
 	unarchiveCtx, span := we.Tracing.StartUnarchiveArtifact(ctx, artifactArchiveWord(isZip, isTar))
 	defer span.End()
 
-	return unarchive(unarchiveCtx, isTar, isZip, tempArtPath, artPath)
-}
-
-// artifactArchiveFormat reports how the artifact downloaded to tempArtPath is
-// archived: as the artifact's archive strategy says, or, without one, as a
-// tarball if it is one.
-func artifactArchiveFormat(ctx context.Context, art wfv1.Artifact, tempArtPath string) (isTar, isZip bool, err error) {
-	switch {
-	case art.GetArchive().None != nil:
-		// explicitly not a tar
-		return false, false, nil
-	case art.GetArchive().Tar != nil:
-		// explicitly a tar
-		return true, false, nil
-	case art.GetArchive().Zip != nil:
-		// explicitly a zip
-		return false, true, nil
-	default:
-		// auto-detect if tarball
-		// (don't try to autodetect zip files for backwards compatibility)
-		isTar, err = isTarball(ctx, tempArtPath)
-		return isTar, false, err
-	}
-}
-
-// unarchive moves the artifact downloaded to tempArtPath to artPath,
-// extracting it on the way if it is a tarball or a zip file.
-func unarchive(ctx context.Context, isTar, isZip bool, tempArtPath, artPath string) error {
-	var err error
 	switch {
 	case isTar:
-		err = untar(ctx, tempArtPath, artPath)
+		err = untar(unarchiveCtx, tempArtPath, artPath)
 		_ = os.Remove(tempArtPath)
 	case isZip:
-		err = unzip(ctx, tempArtPath, artPath)
+		err = unzip(unarchiveCtx, tempArtPath, artPath)
 		_ = os.Remove(tempArtPath)
 	default:
 		err = os.Rename(tempArtPath, artPath)
@@ -681,8 +680,21 @@ func (we *WorkflowExecutor) saveArtifact(ctx context.Context, containerName stri
 
 // fileBase is probably path.Base(filePath), but can be something else
 func (we *WorkflowExecutor) saveArtifactFromFile(ctx context.Context, art *wfv1.Artifact, fileName, localArtPath string) error {
-	if err := keyArtifact(art, we.Template.ArchiveLocation, fileName); err != nil {
-		return err
+	if !art.HasKey() {
+		key, err := we.Template.ArchiveLocation.GetKey()
+		if err != nil {
+			return err
+		}
+		artLocation, err := we.Template.ArchiveLocation.Get()
+		if err != nil {
+			return err
+		}
+		if err = art.SetType(artLocation); err != nil {
+			return err
+		}
+		if err := art.SetKey(path.Join(key, fileName)); err != nil {
+			return err
+		}
 	}
 	driverArt, err := we.newDriverArt(art)
 	if err != nil {
@@ -699,26 +711,6 @@ func (we *WorkflowExecutor) saveArtifactFromFile(ctx context.Context, art *wfv1.
 	we.maybeDeleteLocalArtPath(ctx, localArtPath)
 	logging.RequireLoggerFromContext(ctx).WithField("path", localArtPath).Info(ctx, "Successfully saved file")
 	return nil
-}
-
-// keyArtifact gives an artifact that has no key of its own the key fileName
-// under the archive location, in the archive location's storage.
-func keyArtifact(art *wfv1.Artifact, archiveLocation *wfv1.ArtifactLocation, fileName string) error {
-	if art.HasKey() {
-		return nil
-	}
-	key, err := archiveLocation.GetKey()
-	if err != nil {
-		return err
-	}
-	artLocation, err := archiveLocation.Get()
-	if err != nil {
-		return err
-	}
-	if err = art.SetType(artLocation); err != nil {
-		return err
-	}
-	return art.SetKey(path.Join(key, fileName))
 }
 
 func (we *WorkflowExecutor) maybeDeleteLocalArtPath(ctx context.Context, localArtPath string) {
@@ -1052,8 +1044,13 @@ func (we *WorkflowExecutor) saveContainerLogs(ctx context.Context, tempLogsDir, 
 	return art, nil
 }
 
-// GetSecret will retrieve the Secrets from VolumeMount
+// GetSecret will retrieve the Secrets from VolumeMount. The agent's pod has
+// only the artifact repository's secrets mounted, so in the agent a secret
+// that is not mounted is read from the Kubernetes API (see agentSecret).
 func (we *WorkflowExecutor) GetSecret(ctx context.Context, accessKeyName string, accessKey string) (string, error) {
+	if we.layout == LayoutAgent {
+		return agentSecret(ctx, we.ClientSet, we.Namespace, common.SecretVolMountPath, accessKeyName, accessKey)
+	}
 	file, err := os.ReadFile(filepath.Clean(filepath.Join(common.SecretVolMountPath, accessKeyName, accessKey)))
 	if err != nil {
 		return "", err
@@ -1088,7 +1085,16 @@ func (we *WorkflowExecutor) newDriverArt(art *wfv1.Artifact) (*wfv1.Artifact, er
 
 // InitDriver initializes an instance of an artifact driver
 func (we *WorkflowExecutor) InitDriver(ctx context.Context, art *wfv1.Artifact) (artifactcommon.ArtifactDriver, error) {
-	driver, err := artifacts.NewDriver(ctx, art, we)
+	if we.layout == LayoutAgent && art.Plugin != nil {
+		// artifact plugins run as sidecars of the pods that use them, and the
+		// agent pod has none
+		return nil, argoerrs.Errorf(argoerrs.CodeBadRequest, "artifact '%s' is stored by artifact plugin %s, which plugin templates cannot use", art.Name, art.Plugin.Name)
+	}
+	newDriver := we.newDriver
+	if newDriver == nil {
+		newDriver = artifacts.NewDriver
+	}
+	driver, err := newDriver(ctx, art, we)
 	if errors.Is(err, artifacts.ErrUnsupportedDriver) {
 		return nil, argoerrs.Errorf(argoerrs.CodeBadRequest, "Unsupported artifact driver for %s", art.Name)
 	}
