@@ -201,9 +201,10 @@ This metric is calculable from `k8s_request_duration`, and it is suggested you j
 #### `locks_held`
 
 A gauge of the number of synchronization locks currently held.
-Reports, per lock, how many holders currently hold the lock right now. For a mutex this is
-`0` or `1`; for a semaphore it is between `0` and the semaphore limit. Sourced from the live
-lock state at scrape time, so it is correct across controller restarts and leader failover.
+Reports, per lock, how many holders currently hold the lock right now.
+For a mutex this is `0` or `1`; for a semaphore it is between `0` and the semaphore limit.
+An in-memory (`configmap`) lock that nothing holds or waits for has no series: the controller removes it from memory within about a minute and reports it again when a workflow next uses it.
+Sourced from the live lock state at scrape time, so it is correct across controller restarts and leader failover.
 
 |  attribute  |                                    explanation                                     |
 |-------------|------------------------------------------------------------------------------------|
@@ -218,6 +219,7 @@ A gauge of the number of pending synchronization lock requests.
 Reports, per lock, how many workflows are currently waiting to acquire the lock. A sustained
 non-zero value alongside a held lock is the clearest signal of lock contention or an
 unreleased lock blocking other workflows.
+As with `locks_held`, an idle in-memory lock has no series.
 
 |  attribute  |                                    explanation                                     |
 |-------------|------------------------------------------------------------------------------------|
