@@ -259,17 +259,7 @@ func TestTaskSetCompletionDutyCycle(t *testing.T) {
 				current := completionDelayTaskSet(tt.phase)
 				current.OwnerReferences = []metav1.OwnerReference{{APIVersion: tt.apiVersion, Kind: tt.kind, UID: tt.owner}}
 				controller.onWorkflowTaskSetUpdate(ctx, completionDelayTaskSet(), current)
-				attrs := attribute.NewSet()
-				data, err := exporter.GetFloat64HistogramData(ctx, telemetry.InstrumentWorkflowCompletionRequeueDelay.Name(), &attrs)
-				if tt.floor != nil && tt.phase == wfv1.NodeSucceeded {
-					require.NoError(t, err)
-					assert.Equal(t, uint64(1), data.Count)
-					assert.InDelta(t, tt.want.Seconds(), data.Sum, 0.000001)
-					assert.Zero(t, data.Attributes.Len())
-				} else {
-					require.Error(t, err, "routine and disabled enqueues do not emit a completion delay")
-				}
-				assertReadyAfter(t, controller.wfQueue, tt.want)
+				assertEnqueuedAfter(t, controller, exporter, tt.want, tt.floor != nil && tt.phase == wfv1.NodeSucceeded)
 			})
 		})
 	}

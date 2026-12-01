@@ -94,7 +94,7 @@ func (wfc *WorkflowController) onWorkflowTaskResultUpdate(ctx context.Context, o
 // the operator from completing the node without its outputs.
 // Adds and deletes, including the relist after a restart, have no oldPod and never count.
 func (wfc *WorkflowController) nodeCompletedByPodUpdate(oldPod, newPod *apiv1.Pod) bool {
-	if wfc.minCompletionRequeueDelay == nil || oldPod == nil || podFinished(oldPod) {
+	if oldPod == nil || podFinished(oldPod) {
 		return false
 	}
 	switch newPod.Status.Phase {
@@ -125,7 +125,7 @@ func (wfc *WorkflowController) podOutputsFinalized(pod *apiv1.Pod) bool {
 // finalized the outputs while the node's pod has already finished. If the pod is
 // gone (evicted, or deleted outside Argo) it returns false.
 func (wfc *WorkflowController) nodeCompletedByTaskResultUpdate(old, result *wfv1.WorkflowTaskResult) bool {
-	if wfc.minCompletionRequeueDelay == nil || wfc.PodController == nil {
+	if wfc.PodController == nil {
 		return false
 	}
 	justFinalized := !outputsFinalized(old) && outputsFinalized(result)

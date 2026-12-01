@@ -107,9 +107,10 @@ spec:
 This opt-in prototype sets the minimum delay before reconciling a workflow after a node completes.
 It applies to pod nodes, and to HTTP and executor-plugin nodes whose results arrive through a [WorkflowTaskSet](http-template.md#argo-agent-rbac).
 A pod node completes when its pod reaches `Failed`, or when its pod reaches `Succeeded` and its WorkflowTaskResult reports its outputs as complete.
-For a `Succeeded` pod these arrive as separate events, so only the second one uses the completion delay.
+For a `Succeeded` pod these arrive as separate events, so usually only the second one uses the completion delay.
+The controller only uses the completion delay for a change it sees happen. If it first sees the pod and its WorkflowTaskResult already finished, for example after the controller restarts, both events keep the normal delay.
 If the WorkflowTaskResult has not reached the controller yet, the `Succeeded` event keeps the normal delay, so the controller doesn't complete the node without its outputs.
-If the pod disappears before finishing, for example because it was deleted, the event keeps the normal delay.
+If the pod disappears before finishing, for example because someone deleted it, the event keeps the normal delay.
 Use it for short nodes that spend longer waiting for reconciliation than running.
 Specify a positive integer number of milliseconds: for example, `250` for 250 milliseconds or `1000` for one second.
 `DEFAULT_REQUEUE_TIME` caps the completion delay and remains the delay for all other updates, such as pods starting or progress reported before outputs are complete.
