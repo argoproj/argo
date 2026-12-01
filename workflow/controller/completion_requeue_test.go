@@ -269,13 +269,7 @@ func TestTaskSetCompletionDutyCycle(t *testing.T) {
 				} else {
 					require.Error(t, err, "routine and disabled enqueues do not emit a completion delay")
 				}
-				synctest.Wait()
-				time.Sleep(tt.want - time.Nanosecond)
-				synctest.Wait()
-				assert.Zero(t, controller.wfQueue.Len())
-				time.Sleep(time.Nanosecond)
-				synctest.Wait()
-				assert.Equal(t, 1, controller.wfQueue.Len())
+				assertReadyAfter(t, controller.wfQueue, tt.want)
 			})
 		})
 	}

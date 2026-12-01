@@ -1399,9 +1399,6 @@ func (wfc *WorkflowController) addWorkflowInformerHandlers(ctx context.Context) 
 						wfc.releaseAllWorkflowLocks(ctx, obj)
 						// no need to add to the queue - this workflow is done
 						wfc.throttler.Remove(key)
-						if wfc.minCompletionRequeueDelay != nil {
-							wfc.outdatedCompletionRetries.forget(key)
-						}
 					}
 					wfc.recordWorkflowCompleted(obj.(*unstructured.Unstructured))
 				},
