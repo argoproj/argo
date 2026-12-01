@@ -177,7 +177,7 @@ func GetTaskAncestry(ctx context.Context, dctx DagContext, taskName string) []st
 		for _, depTask := range dctx.GetTaskDependencies(ctx, currTask) {
 			getAncestry(depTask)
 		}
-		if currTask != taskName && !visited[currTask] {
+		if currTask != taskName {
 			visited[currTask] = true
 			ancestry = append(ancestry, currTask)
 		}
