@@ -5549,12 +5549,27 @@ func TestPodFailureWithContainerOOM(t *testing.T) {
 // A resource template pod has no wait container: argoexec runs as main and
 // writes the task result itself. If main is OOM-killed before that write, the
 // task result must still be marked complete or the workflow stays Running.
-func TestResourcePodMainOOMCompletesTaskResult(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(`
+// A clean exit 0 must not be marked complete: the task result may still arrive.
+func TestResourcePodMainExitTaskResult(t *testing.T) {
+	tests := []struct {
+		name           string
+		podPhase       apiv1.PodPhase
+		exitCode       int32
+		reason         string
+		wantComplete   bool
+		wantWfPhase    wfv1.WorkflowPhase
+		wantNodeFinish bool
+	}{
+		{"OOMKilled", apiv1.PodFailed, 137, "OOMKilled", true, wfv1.WorkflowFailed, true},
+		{"Completed", apiv1.PodSucceeded, 0, "Completed", false, wfv1.WorkflowRunning, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := wfv1.MustUnmarshalWorkflow(`
 apiVersion: argoproj.io/v1alpha1
 kind: Workflow
 metadata:
-  name: resource-main-oom
+  name: resource-main-exit
 spec:
   entrypoint: main
   templates:
@@ -5571,28 +5586,30 @@ spec:
         metadata:
           generateName: cm-
 `)
-	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
+			ctx := logging.TestContext(t.Context())
+			cancel, controller := newController(ctx, wf)
+			defer cancel()
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
-	injectPlaceholderTaskResult(ctx, t, woc, woc.wf.NodeID("resource-main-oom[0].create"))
-	makePodsPhase(ctx, woc, apiv1.PodFailed, func(pod *apiv1.Pod, _ *wfOperationCtx) {
-		require.Len(t, pod.Spec.Containers, 1)
-		pod.Status.ContainerStatuses = []apiv1.ContainerStatus{{
-			Name:  common.MainContainerName,
-			State: apiv1.ContainerState{Terminated: &apiv1.ContainerStateTerminated{ExitCode: 137, Reason: "OOMKilled", FinishedAt: metav1.Now()}},
-		}}
-	})
+			woc := newWorkflowOperationCtx(ctx, wf, controller)
+			woc.operate(ctx)
+			injectPlaceholderTaskResult(ctx, t, woc, woc.wf.NodeID("resource-main-exit[0].create"))
+			makePodsPhase(ctx, woc, tt.podPhase, func(pod *apiv1.Pod, _ *wfOperationCtx) {
+				require.Len(t, pod.Spec.Containers, 1)
+				pod.Status.ContainerStatuses = []apiv1.ContainerStatus{{
+					Name:  common.MainContainerName,
+					State: apiv1.ContainerState{Terminated: &apiv1.ContainerStateTerminated{ExitCode: tt.exitCode, Reason: tt.reason, FinishedAt: metav1.Now()}},
+				}}
+			})
 
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
-	assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
-	node := woc.wf.Status.Nodes.FindByDisplayName("create")
-	require.NotNil(t, node)
-	assert.False(t, woc.wf.Status.IsTaskResultIncomplete(node.ID))
-	assert.False(t, node.FinishedAt.IsZero())
+			woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
+			woc.operate(ctx)
+			assert.Equal(t, tt.wantWfPhase, woc.wf.Status.Phase)
+			node := woc.wf.Status.Nodes.FindByDisplayName("create")
+			require.NotNil(t, node)
+			assert.Equal(t, tt.wantComplete, !woc.wf.Status.IsTaskResultIncomplete(node.ID))
+			assert.Equal(t, tt.wantNodeFinish, !node.FinishedAt.IsZero())
+		})
+	}
 }
 
 // TestInferFailedReason_SupervisorPreMainFailure exercises the init-less mode failure path
