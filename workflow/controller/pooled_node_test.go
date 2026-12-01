@@ -309,8 +309,7 @@ func TestPooledNodeNotKilled(t *testing.T) {
 
 					woc.applyExecutionControl(ctx, pod, &sync.RWMutex{})
 
-					terminations := woc.controller.PodController.TestingQueueNumRequeues(pod.Namespace + "/" + pod.Name + "/terminateContainers")
-					assert.Equal(t, podNode, terminations > 0)
+					assert.Equal(t, podNode, woc.controller.PodController.TestingCleanupQueued(pod.Namespace+"/"+pod.Name+"/terminateContainers"))
 					want := wfv1.NodeRunning
 					if podNode {
 						want = wfv1.NodeFailed
@@ -342,8 +341,7 @@ func TestPooledNodeNotKilled(t *testing.T) {
 					require.NoError(t, err, "a pooled node's timeouts don't end a pod")
 				}
 
-				deletions := woc.controller.PodController.TestingQueueNumRequeues(pod.Namespace + "/" + pod.Name + "/deletePodByUID/" + string(pod.UID))
-				assert.Equal(t, podNode, deletions > 0)
+				assert.Equal(t, podNode, woc.controller.PodController.TestingCleanupQueued(pod.Namespace+"/"+pod.Name+"/deletePodByUID/"+string(pod.UID)))
 			})
 
 			t.Run("pod by node", func(t *testing.T) {
