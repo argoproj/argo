@@ -1837,3 +1837,28 @@ func TestUnusedLocksAreDroppedFromMap(t *testing.T) {
 		assert.Contains(t, syncManager.syncLockMap, mutexKey)
 	})
 }
+
+// lockStateErrLock fails the holder or pending read.
+type lockStateErrLock struct {
+	*poisonedLock
+	holdersErr, pendingErr error
+}
+
+func (l lockStateErrLock) getCurrentHolders(context.Context) ([]string, error) {
+	return nil, l.holdersErr
+}
+
+func (l lockStateErrLock) getCurrentPending(context.Context) ([]string, error) {
+	return nil, l.pendingErr
+}
+
+func TestLockStateReadErrors(t *testing.T) {
+	ctx := logging.TestContext(t.Context())
+	lock := newPoisonedLock("l", "test")
+
+	_, _, err := lockState(ctx, lockStateErrLock{poisonedLock: lock, pendingErr: assert.AnError})
+	require.ErrorContains(t, err, "failed to get current lock pending")
+
+	_, _, err = lockState(ctx, lockStateErrLock{poisonedLock: lock, holdersErr: assert.AnError})
+	require.ErrorContains(t, err, "failed to get current lock holders")
+}

@@ -168,11 +168,13 @@ func (sm *Manager) CheckWorkflowExistence(ctx context.Context) {
 
 // lockState reads the keys holding lock and the keys waiting for it.
 func lockState(ctx context.Context, lock semaphore) (holders, pending []string, err error) {
-	if holders, err = lock.getCurrentHolders(ctx); err != nil {
-		return nil, nil, fmt.Errorf("failed to get current lock holders: %w", err)
-	}
+	// Read pending first: a waiter promoted between the two reads then still
+	// shows up as a holder.
 	if pending, err = lock.getCurrentPending(ctx); err != nil {
 		return nil, nil, fmt.Errorf("failed to get current lock pending: %w", err)
+	}
+	if holders, err = lock.getCurrentHolders(ctx); err != nil {
+		return nil, nil, fmt.Errorf("failed to get current lock holders: %w", err)
 	}
 	return holders, pending, nil
 }
