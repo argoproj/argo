@@ -246,6 +246,23 @@ The protobuf wire encoding of existing messages is unchanged, but there are API-
   The `k8s.io/*` v0.36 modules remove these methods, so the tag has no effect there, and `pkg/apiclient` does not compile against `k8s.io/client-go` v0.36.
   The Go SDK guide describes these build requirements.
 
+### `templateDefaults` now apply to the agent pod
+
+The agent pod, which runs a workflow's `http` and `plugin` nodes, ignored `spec.templateDefaults` entirely ([#15869](https://github.com/argoproj/argo-workflows/issues/15869)).
+Scheduling and metadata defaults that every other pod in the workflow received were not applied to it.
+
+The agent pod now gets `templateDefaults`, including any set in `workflowDefaults` in the `workflow-controller-configmap`.
+Only `nodeSelector`, `affinity`, `tolerations`, `schedulerName`, `priorityClassName`, `hostAliases`, `securityContext` and `metadata` take effect, and the agent pod ignores every other default.
+The `container`, `script`, `http`, `plugin` and `resource` defaults are dropped, because one agent pod is shared by every `http` and `plugin` node in the workflow.
+
+Two of them are applied with a caveat, because the agent pod is not an ordinary workload pod:
+
+* `securityContext` is merged over the agent pod's own hardened default rather than replacing it. A default that sets only `fsGroup` therefore no longer takes `runAsNonRoot`, `runAsUser` or the `RuntimeDefault` seccomp profile away from the agent pod's executor plugin sidecars. Any field you set explicitly still wins, and `podSpecPatch` still overrides everything.
+* `metadata` labels and annotations whose values still contain an unresolved `{{...}}` are dropped. One agent pod serves every `http` and `plugin` node, so there is no node to resolve `{{pod.name}}` or `{{inputs.parameters.x}}` against. Workflow-scoped placeholders such as `{{workflow.name}}` are resolved before this point and are unaffected.
+
+If your `templateDefaults` carries scheduling constraints that only your workflow's other pods can satisfy, the agent pod is now subject to them too and may stay `Pending`.
+Move those constraints onto the templates that need them, or widen them so the agent pod can also be scheduled.
+
 ### Idle in-memory locks no longer report `locks_held` and `locks_pending`
 
 The controller now forgets a mutex or semaphore within about a minute of nothing holding it or waiting for it, and sets it up again when a workflow next uses it ([#17629](https://github.com/argoproj/argo-workflows/pull/17629)).
