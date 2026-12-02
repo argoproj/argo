@@ -65,6 +65,7 @@ func TestCompletionRequeueControllerConfiguration(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("COMPLETED_REQUEUE_TIME_MS", tt.floor)
 			t.Setenv("COMPLETED_REQUEUE_DUTY_CYCLE_PERCENT", tt.percent)
+			t.Setenv("MEMO_CACHE_GC_PERIOD_SECONDS", "2")
 			t.Setenv(common.EnvVarDefaultRequeueTime, "10s")
 			hook := logging.NewTestHook()
 			ctx, cancel := context.WithCancel(logging.WithLogger(t.Context(), logging.NewTestLogger(logging.Info, logging.Text, hook)))
@@ -81,6 +82,7 @@ func TestCompletionRequeueControllerConfiguration(t *testing.T) {
 			defer func() { assert.NoError(t, controller.ShutdownTracing(ctx)) }()
 			assert.Equal(t, tt.wantFloor, controller.minCompletionRequeueDelay)
 			assert.Equal(t, tt.wantPercent, controller.completionDutyCyclePercent)
+			assert.Equal(t, 2*time.Second, controller.memoCacheGCPeriod)
 			warnings := 0
 			for _, entry := range hook.AllEntries() {
 				if entry.Msg == "COMPLETED_REQUEUE_TIME_MS exceeds DEFAULT_REQUEUE_TIME; the completion delay is capped at DEFAULT_REQUEUE_TIME" {

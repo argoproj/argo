@@ -36,12 +36,16 @@ func TestUpdateConfig(t *testing.T) {
 	assert.False(t, memoBackend(t, c).IsEnabled())
 }
 
+type stubMemoizationSession struct{ db.Session }
+
+func (*stubMemoizationSession) Close() error { return nil }
+
 func stubMemoizationSetup(t *testing.T) {
 	t.Helper()
 	connect, migrate := memoSessionProxyFromConfig, memoizationMigrate
 	t.Cleanup(func() { memoSessionProxyFromConfig, memoizationMigrate = connect, migrate })
 	memoSessionProxyFromConfig = func(context.Context, kubernetes.Interface, string, *config.MemoizationConfig) (*sqldb.SessionProxy, error) {
-		return sqldb.NewSessionProxyFromSession(nil, &config.DBConfig{}, "user", "password"), nil
+		return sqldb.NewSessionProxyFromSession(&stubMemoizationSession{}, &config.DBConfig{}, "user", "password"), nil
 	}
 	memoizationMigrate = func(context.Context, *sqldb.SessionProxy, memodb.Config) error { return nil }
 }
@@ -108,7 +112,7 @@ func TestMemoizationInitializationErrors(t *testing.T) {
 			cancel, c := newController(ctx)
 			defer cancel()
 			c.Config.Memoization = &config.MemoizationConfig{}
-			candidate := sqldb.NewSessionProxyFromSession(nil, &config.DBConfig{}, "user", "password")
+			candidate := sqldb.NewSessionProxyFromSession(&stubMemoizationSession{}, &config.DBConfig{}, "user", "password")
 			memoSessionProxyFromConfig = func(context.Context, kubernetes.Interface, string, *config.MemoizationConfig) (*sqldb.SessionProxy, error) {
 				if stage == "connect" {
 					return nil, errors.New("offline")
