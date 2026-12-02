@@ -66,18 +66,29 @@ func (e *DAGEvaluator) evalBool(input string, env map[string]taskResult) (bool, 
 	return resultBool, nil
 }
 
+// dependencyMet reports whether a legacy dependency lets its dependants run:
+// it Succeeded, was Skipped or is Daemoned, or dep continues on its phase.
+// This is the expression common.ExpandDependency writes for a bare task
+// reference, decided directly.
+func dependencyMet(result taskResult, dep Task, phase wfv1.NodePhase) bool {
+	return result.Succeeded || result.Skipped || result.Daemoned || (dep != nil && dep.ContinuesOn(phase))
+}
+
 // evaluateDependsReadiness evaluates the depends expression for a task and
 // returns a readinessResult. The task waits while any dependency it references
 // is still pending; once every one has finished, the expression decides
 // whether it runs or is omitted: an expression is never evaluated against a
-// dependency that has not finished.
+// dependency that has not finished. A task with a legacy "dependencies" list
+// has no expression: it runs if every dependency is met (dependencyMet).
 func (e *DAGEvaluator) evaluateDependsReadiness(ctx context.Context, taskName string) (readinessResult, error) {
 	node := e.store.getNode(taskName)
 	if node != nil && node.Fulfilled() {
 		return ready, nil
 	}
 
+	logic := e.tasks.GetDependsLogic(ctx, taskName)
 	evalScope := make(map[string]taskResult)
+	allMet := true
 
 	deps, _ := e.tasks.GetDependencies(ctx, taskName)
 	for _, depName := range deps {
@@ -119,7 +130,7 @@ func (e *DAGEvaluator) evaluateDependsReadiness(ctx context.Context, taskName st
 			}
 		}
 
-		evalScope[normalizeTaskName(depName)] = taskResult{
+		result := taskResult{
 			Succeeded:    depNode.Phase == wfv1.NodeSucceeded,
 			Failed:       depNode.Phase == wfv1.NodeFailed,
 			Errored:      depNode.Phase == wfv1.NodeError,
@@ -129,11 +140,18 @@ func (e *DAGEvaluator) evaluateDependsReadiness(ctx context.Context, taskName st
 			AnySucceeded: anySucceeded,
 			AllFailed:    allFailed,
 		}
+		if logic == "" {
+			allMet = allMet && dependencyMet(result, e.tasks.GetTask(depName), depNode.Phase)
+			continue
+		}
+		evalScope[normalizeTaskName(depName)] = result
 	}
 
-	logic := e.tasks.GetDependsLogic(ctx, taskName)
 	if logic == "" {
-		return ready, nil
+		if allMet {
+			return ready, nil
+		}
+		return omit, nil
 	}
 
 	result, err := e.evalBool(logic, evalScope)
@@ -228,8 +246,8 @@ func (e *DAGEvaluator) GetTask(name string) Task {
 // ancestor, not just its direct dependencies (e.g., {{tasks.grandparent.ip}}).
 //
 // It does not use common.GetTaskAncestry, which works through a DagContext of
-// *wfv1.DAGTask and orders the ancestors by finish time: the evaluator also
-// holds Steps tasks, and the order of the ancestors changes no scope value
+// *wfv1.DAGTask: the evaluator also holds Steps tasks. The order of the
+// ancestors changes no scope value
 // (each ancestor adds only its own {{tasks.<name>}} / {{steps.<name>}} keys).
 func (e *DAGEvaluator) GetAncestors(ctx context.Context, taskName string) ([]Key, error) {
 	visited := make(map[Key]bool)

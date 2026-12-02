@@ -1441,10 +1441,6 @@ func (d *dagValidationContext) GetTaskDependenciesWithDependencyTypes(ctx contex
 	return d.dependencies[taskName]
 }
 
-func (d *dagValidationContext) GetTaskFinishedAtTime(ctx context.Context, taskName string) time.Time {
-	return time.Now()
-}
-
 func (tctx *templateValidationCtx) validateDAG(ctx context.Context, scope map[string]any, tmplCtx *templateresolution.TemplateContext, tmpl *wfv1.Template, workflowTemplateValidation bool) error {
 	err := validateNonLeaf(tmpl)
 	if err != nil {
