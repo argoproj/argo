@@ -347,11 +347,6 @@ func (woc *wfOperationCtx) operate(ctx context.Context) {
 		woc.computeMetrics(ctx, woc.execWf.Spec.Metrics.Prometheus, localScope, realTimeScope, true)
 	}
 
-	// failedAtDeadline records that this operation failed the workflow's nodes
-	// because its deadline had passed, so the checks below still let the workflow
-	// finish rather than deferring to a requeue that repeats forever.
-	failedAtDeadline := false
-
 	if woc.wf.Status.Phase == wfv1.WorkflowUnknown {
 		pdbErr := woc.createPDBResource(ctx)
 		if pdbErr != nil {
@@ -409,17 +404,13 @@ func (woc *wfOperationCtx) operate(ctx context.Context) {
 			// later operation returns at the completed-workflow guard.
 			woc.failNodesAfterDeadline(reconcileCtx)
 			woc.requeue()
-			failedAtDeadline = true
 		}
 	}
 
-	if woc.ShouldSuspend() && !woc.GetShutdownStrategy().Enabled() && !failedAtDeadline &&
-		!woc.finalizingAfterDeadline(reconcileCtx) {
-		// A workflow that was failed at its deadline must be allowed to finish:
-		// returning here requeues it forever, so the deadline fails the nodes but
-		// never the workflow. This is deliberately narrow — a suspended workflow
-		// whose nodes were not failed at its deadline still waits to be resumed,
-		// whether or not its deadline has passed.
+	if woc.ShouldSuspend() && !woc.GetShutdownStrategy().Enabled() {
+		// A suspended workflow waits to be resumed whether or not its deadline has
+		// passed, exactly as it did before: failNodesAfterDeadline has settled its
+		// nodes above, so it finishes as soon as it is resumed, like any other.
 		woc.log.Info(ctx, "workflow suspended")
 		return
 	}
@@ -1501,11 +1492,15 @@ func (woc *wfOperationCtx) shouldPrintPodSpec(node *wfv1.NodeStatus) bool {
 // Running, so the deadline is a bound rather than a switch a stuck task result
 // can turn off:
 //
-//   - unfinished nodes are failed, with the same message applyExecutionControl
-//     uses for a pod it terminates at the deadline. The pods themselves were
-//     already terminated in the podReconciliation pass that reported the
-//     incomplete task result: applyExecutionControl runs for every pod on every
-//     operation, deadline included, so this only has to settle the nodes;
+//   - the node with the stuck task result is failed — and only nodes that run
+//     a pod, plus anything else whose task result is incomplete. Boundary nodes
+//     (Steps/DAG/StepGroup) are deliberately left to reconcileTemplate below,
+//     which fails them off their failed child and so produces the same
+//     "child '<id>' failed" workflow message the ordinary deadline path does.
+//     The pods themselves were already terminated in the podReconciliation pass
+//     that reported the incomplete task result: applyExecutionControl runs for
+//     every pod on every operation, deadline included, so failing the node is
+//     all that is left;
 //   - a task result that can never arrive is force-marked complete, because a
 //     node whose task result is unsynced is not fulfilled and markWorkflowPhase
 //     would refuse to complete the workflow at all (checkTaskResultsInProgress);
@@ -1516,19 +1511,7 @@ func (woc *wfOperationCtx) shouldPrintPodSpec(node *wfv1.NodeStatus) bool {
 //
 // Exit-handler nodes are left alone, matching the deadline semantics everywhere
 // else.
-//
-// It also records the workflow with an annotation (see finalizingAfterDeadline)
-// so that a later operation may take a suspended workflow past the suspension
-// check while its exit handler finishes.
 func (woc *wfOperationCtx) failNodesAfterDeadline(ctx context.Context) {
-	if woc.wf.Annotations == nil {
-		woc.wf.Annotations = make(map[string]string)
-	}
-	if woc.wf.Annotations[common.AnnotationKeyDeadlineNodesFailed] != "true" {
-		woc.wf.Annotations[common.AnnotationKeyDeadlineNodesFailed] = "true"
-		woc.updated = true
-	}
-
 	nodes := woc.wf.Status.Nodes
 	// Stop daemons in their own pass before failing anything: killDaemonedChildren
 	// writes to this very map, so failing nodes while ranging over it would
@@ -1549,7 +1532,8 @@ func (woc *wfOperationCtx) failNodesAfterDeadline(ctx context.Context) {
 		if node.Fulfilled() {
 			continue
 		}
-		if woc.wf.Status.IsTaskResultIncomplete(node.ID) {
+		taskResultIncomplete := woc.wf.Status.IsTaskResultIncomplete(node.ID)
+		if taskResultIncomplete {
 			woc.log.WithField("nodeID", node.ID).Warn(ctx, "Marking task result as completed because the workflow exceeded its deadline while its task result was incomplete")
 			woc.wf.Status.MarkTaskResultComplete(ctx, node.ID)
 		}
@@ -1559,36 +1543,20 @@ func (woc *wfOperationCtx) failNodesAfterDeadline(ctx context.Context) {
 			// controller killed it, and markNodePhase would refuse the transition.
 			continue
 		}
+		if node.Type != wfv1.NodeTypePod && !taskResultIncomplete {
+			// A boundary node is left unfinished on purpose: reconcileTemplate
+			// below drives it to completion off its failed children, which
+			// yields the "child '<id>' failed" workflow message the ordinary
+			// deadline path produces, rather than the pod-level message. A
+			// pending or suspended node without a pod was already failed by
+			// failNodesWithoutCreatedPodsAfterDeadlineOrShutdown before this.
+			continue
+		}
 		woc.markNodePhase(ctx, node.Name, wfv1.NodeFailed, "Step exceeded its deadline")
 	}
 	if !woc.wf.Status.Phase.Completed() {
 		woc.eventRecorder.Event(woc.wf, apiv1.EventTypeWarning, "WorkflowTimedOut", "Workflow exceeded its deadline")
 	}
-}
-
-// finalizingAfterDeadline reports whether this workflow is finishing up after
-// its deadline passed: an exit handler is still unfinished, and a workflow only
-// starts one once its main body is over. It is read from the workflow's own
-// status and annotations rather than from the current operation, so it holds
-// across the several reconciliations an exit handler needs to complete, and it
-// retires by itself once the workflow is completed.
-//
-// The marker matters as much as the deadline: only a workflow whose nodes were
-// failed at its deadline by failNodesAfterDeadline may pass the suspension
-// check here. A suspended workflow that merely expired, or was suspended while
-// its exit handler was running, still waits to be resumed, exactly as it did
-// before this bypass existed.
-func (woc *wfOperationCtx) finalizingAfterDeadline(ctx context.Context) bool {
-	if !woc.workflowDeadlineExceeded() || woc.wf.Status.Phase.Completed() {
-		return false
-	}
-	if woc.wf.Annotations[common.AnnotationKeyDeadlineNodesFailed] != "true" {
-		return false
-	}
-	nodes := woc.wf.Status.Nodes
-	return nodes.Any(func(node wfv1.NodeStatus) bool {
-		return node.IsPartOfExitHandler(ctx, nodes) && !node.Fulfilled()
-	})
 }
 
 // failNodesWithoutCreatedPodsAfterDeadlineOrShutdown mark the nodes without created pods failed when shutting down or exceeding deadline.

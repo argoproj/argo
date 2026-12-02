@@ -5,6 +5,7 @@ package controller
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -613,7 +614,6 @@ func TestBug_WorkflowDeadlineWithUnreconcilableTaskResult(t *testing.T) {
 	woc = rewindDeadline(ctx, t, woc)
 
 	require.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase, "workflow must fail once its deadline has passed")
-	assert.Equal(t, "Step exceeded its deadline", woc.wf.Status.Message, "the workflow takes the entry node's message, as it does for any other deadline failure")
 	assert.Equal(t, "true", woc.wf.Labels[common.LabelKeyCompleted], "a failed workflow must be marked completed so it is archived and GC'd")
 
 	step1, err := woc.wf.GetNodeByName("stuck-task-result[0].step-1")
@@ -622,6 +622,8 @@ func TestBug_WorkflowDeadlineWithUnreconcilableTaskResult(t *testing.T) {
 
 	step2, err := woc.wf.GetNodeByName("stuck-task-result[1].step-2")
 	require.NoError(t, err)
+	assert.Equal(t, fmt.Sprintf("child '%s' failed", step2.ID), woc.wf.Status.Message,
+		"the workflow takes the failed child's message, exactly as the ordinary deadline path does (cf. TestRegressionR4_C75_StepsDeadlineMessage)")
 	assert.Equal(t, wfv1.NodeFailed, step2.Phase)
 	assert.Equal(t, "Step exceeded its deadline", step2.Message)
 	require.NotNil(t, step2.TaskResultSynced)
@@ -768,10 +770,11 @@ func TestBug_StuckTaskResultWithoutDeadlineKeepsRetrying(t *testing.T) {
 }
 
 // TestBug_DeadlineWithUnreconcilableTaskResultWhileSuspended covers the same
-// deadline path for a workflow the user has suspended after its step got stuck:
-// the suspension check in operate() must not defer a workflow whose nodes were
-// just failed at its deadline, or the deadline fails the nodes and then requeues
-// forever instead of ending the run.
+// deadline path for a workflow the user has suspended after its step got stuck.
+// The deadline still settles the workflow's nodes, but completion itself waits
+// for the resume, exactly as a suspended workflow always has: the fix must not
+// change what suspension means, and there is no way to end a suspended run on
+// its own.
 func TestBug_DeadlineWithUnreconcilableTaskResultWhileSuspended(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
 	woc := stuckTaskResultWorkflow(ctx, t, "  activeDeadlineSeconds: 300", "")
@@ -787,55 +790,24 @@ func TestBug_DeadlineWithUnreconcilableTaskResultWhileSuspended(t *testing.T) {
 	}
 
 	woc = rewindDeadline(ctx, t, woc)
+	require.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase, "the deadline settles the nodes, but a suspended workflow still waits to be resumed")
+	assert.NotEqual(t, "true", woc.wf.Labels[common.LabelKeyCompleted])
 
-	require.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase, "an expired workflow must be failed even while it is suspended")
-	assert.Equal(t, "true", woc.wf.Labels[common.LabelKeyCompleted])
-}
+	step2, err := woc.wf.GetNodeByName("stuck-task-result[1].step-2")
+	require.NoError(t, err)
+	assert.Equal(t, wfv1.NodeFailed, step2.Phase, "the deadline still fails the stuck step while the workflow is suspended")
+	assert.Equal(t, "Step exceeded its deadline", step2.Message)
+	require.NotNil(t, step2.TaskResultSynced)
+	assert.True(t, *step2.TaskResultSynced, "the unreconcilable task result is still force-completed, so a resume can finish the workflow")
 
-// TestBug_SuspendedDeadlineFinalizesAcrossReconciliations covers the same
-// deadline path for a suspended workflow with spec.onExit: the exit handler is
-// started by the first operation past the deadline and completes several
-// operations later, so the suspension bypass has to hold across
-// reconciliations rather than only in the operation that failed the nodes.
-func TestBug_SuspendedDeadlineFinalizesAcrossReconciliations(t *testing.T) {
-	ctx := logging.TestContext(t.Context())
-	woc := stuckTaskResultWorkflow(ctx, t, `  activeDeadlineSeconds: 300
-  onExit: exit-handler`, exitHandlerTemplate)
-
-	suspend := true
-	woc.wf.Spec.Suspend = &suspend
-
-	// The first operation past the deadline fails the step and starts the exit
-	// handler, which is then running while the workflow is still suspended.
-	woc = rewindDeadline(ctx, t, woc)
-	require.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase, "the workflow is not completed until its exit handler has run")
-	require.Equal(t, "true", woc.wf.Annotations[common.AnnotationKeyDeadlineNodesFailed],
-		"failNodesAfterDeadline must record the marker that the operations below rely on to bypass suspension")
-	onExit := woc.wf.Status.Nodes.FindByDisplayName("stuck-task-result.onExit")
-	require.NotNil(t, onExit, "the exit handler must have been started")
-
-	// Operations in which neither the exit handler nor the stuck task result
-	// changed must not lose the bypass: the workflow is still suspended, so
-	// without it the exit handler would never be allowed to finish.
-	for range 3 {
-		woc = newWorkflowOperationCtx(ctx, woc.wf, woc.controller)
-		woc.operate(ctx)
-		require.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
-	}
-
-	// The exit handler's pod then completes normally.
-	setPodPhasesForTest(ctx, t, woc.controller, woc, func(*wfv1.NodeStatus) apiv1.PodPhase { return apiv1.PodSucceeded })
-	woc.wf.Status.MarkTaskResultComplete(ctx, onExit.ID)
+	// Once resumed it completes as usual.
+	woc.wf.Spec.Suspend = nil
 	for range 3 {
 		woc = newWorkflowOperationCtx(ctx, woc.wf, woc.controller)
 		woc.operate(ctx)
 	}
-
-	require.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase, "the workflow must complete once its exit handler has finished")
+	require.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase, "a resumed workflow with a failed step must complete")
 	assert.Equal(t, "true", woc.wf.Labels[common.LabelKeyCompleted])
-	onExit = woc.wf.Status.Nodes.FindByDisplayName("stuck-task-result.onExit")
-	require.NotNil(t, onExit)
-	assert.Equal(t, wfv1.NodeSucceeded, onExit.Phase)
 }
 
 // TestBug_SuspendedWorkflowPastDeadlineStillWaits bounds the fix above: a
@@ -878,93 +850,6 @@ spec:
 
 	require.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase, "a suspended workflow whose pods reconciled is still waiting to be resumed")
 	assert.NotEqual(t, "true", woc.wf.Labels[common.LabelKeyCompleted], "suspension must still stop the workflow from completing")
-}
-
-// TestBug_ExpiredSuspendedExitHandlerWithoutDeadlineFailureStillWaits bounds the
-// suspension bypass from the other side: an unfinished exit handler after the
-// deadline is not enough on its own. A workflow that reached its exit handler,
-// was then suspended, and only later expired has never had its nodes failed by
-// failNodesAfterDeadline, so the marker is absent and it must still wait to be
-// resumed rather than finalizing.
-//
-// The exit handler has two steps so the suspension shows up as observable
-// progress: step-a has already finished, so without the marker gate the
-// bypassed operation would run the template engine past the suspension check
-// and start step-b while the workflow is suspended. With the gate it never
-// starts until the workflow is resumed.
-func TestBug_ExpiredSuspendedExitHandlerWithoutDeadlineFailureStillWaits(t *testing.T) {
-	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(`
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: susp-exit-waits
-  namespace: argo
-spec:
-  activeDeadlineSeconds: 300
-  entrypoint: main
-  onExit: exit-handler
-  templates:
-  - name: main
-    container:
-      image: argoproj/argosay:v2
-  - name: exit-handler
-    steps:
-    - - name: step-a
-        template: echo
-    - - name: step-b
-        template: echo
-  - name: echo
-    container:
-      image: argoproj/argosay:v2
-`)
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
-	// The step completes normally and its task result arrives, so pod
-	// reconciliation completes and the deadline branch never fires.
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-
-	// The exit handler starts while the workflow is not yet suspended, and its
-	// first step finishes too.
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
-	onExit := woc.wf.Status.Nodes.FindByDisplayName("susp-exit-waits.onExit")
-	require.NotNil(t, onExit, "the exit handler must have started before the workflow was suspended")
-	_, err := woc.wf.GetNodeByName("susp-exit-waits.onExit[0].step-a")
-	require.NoError(t, err, "the exit handler's first step must have started")
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-
-	// The workflow is then suspended and only afterwards expires. Its pods all
-	// reconciled, so failNodesAfterDeadline never ran and the marker is absent.
-	suspend := true
-	woc.wf.Spec.Suspend = &suspend
-	woc = rewindDeadline(ctx, t, woc)
-	require.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase,
-		"suspension still applies: this workflow's nodes were never failed at its deadline")
-	assert.NotEqual(t, "true", woc.wf.Annotations[common.AnnotationKeyDeadlineNodesFailed],
-		"no deadline failure occurred, so the marker that gates the bypass must be absent")
-	stepA, err := woc.wf.GetNodeByName("susp-exit-waits.onExit[0].step-a")
-	require.NoError(t, err)
-	assert.True(t, stepA.Fulfilled(), "the finished first step leaves only step-b to run, which is what the bypass would start")
-
-	// Without the marker gate this operation would have run past the
-	// suspension check and started the exit handler's second step.
-	_, err = woc.wf.GetNodeByName("susp-exit-waits.onExit[1].step-b")
-	require.Error(t, err, "a suspended workflow whose nodes were not failed at its deadline must not advance its exit handler")
-
-	// It keeps waiting across further reconciliations.
-	for range 2 {
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
-	}
-	require.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase,
-		"a suspended workflow whose nodes were not failed at its deadline still waits to be resumed")
-	assert.NotEqual(t, "true", woc.wf.Labels[common.LabelKeyCompleted], "suspension must still stop the workflow from completing")
-	_, err = woc.wf.GetNodeByName("susp-exit-waits.onExit[1].step-b")
-	require.Error(t, err, "the exit handler's second step must not start before the workflow is resumed")
 }
 
 // setPodPhasesForTest moves each workflow pod to the phase decide returns for its
