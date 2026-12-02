@@ -198,26 +198,18 @@ export function WorkflowDetails({history, location, match}: RouteComponentProps<
             .map(actionName => {
                 const workflowOperation = workflowOperationsMap[actionName];
                 const label = workflowOperation.title.charAt(0).toUpperCase() + workflowOperation.title.slice(1);
-                // ActionMenu (argo-ui) has no tooltip prop; put icon+label in the tooltip target.
+                // ActionMenu (argo-ui) has no tooltip prop; wrap only the label so icons stay in ActionMenu.
                 const title = workflowOperation.description ? (
-                    <Tooltip
-                        // Pass a node (not a string) so shared Tooltip skips ReactMarkdown + 50vw maxWidth,
-                        // which caused uneven padding and left-shift into the nav.
-                        content={<span className='workflow-action-tooltip'>{workflowOperation.description}</span>}
-                        theme='wf-action'
-                        arrow={true}
-                        placement='bottom'>
-                        <span>
-                            <i className={workflowOperation.iconClassName} style={{marginLeft: '-5px', marginRight: '5px'}} />
-                            {label}
-                        </span>
+                    // Span (not a string) avoids ReactMarkdown's <p> margins that pad the tippy box unevenly.
+                    <Tooltip content={<span>{workflowOperation.description}</span>} maxWidth={220}>
+                        <span>{label}</span>
                     </Tooltip>
                 ) : (
                     label
                 );
                 return {
                     title,
-                    iconClassName: workflowOperation.description ? undefined : workflowOperation.iconClassName,
+                    iconClassName: workflowOperation.iconClassName,
                     action: () => {
                         if (workflowOperation.title === 'DELETE') {
                             popup
