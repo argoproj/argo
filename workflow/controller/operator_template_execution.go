@@ -96,6 +96,7 @@ func (woc *wfOperationCtx) resolveTimeoutWithRetries(ctx context.Context, tmpl *
 		varkeys.RetriesLastStatus.Template():   "",
 		varkeys.RetriesLastDuration.Template(): "0",
 		varkeys.RetriesLastMessage.Template():  "",
+		varkeys.RetriesExitCodes.Template():    "",
 	}
 	globalParams := woc.globalParams()
 	allParams := make(map[string]string)

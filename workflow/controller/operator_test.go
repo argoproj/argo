@@ -5192,6 +5192,27 @@ spec:
       command: [sleep, "60"]
 `
 
+var retryTimeoutLastRetryExitCodesWf = `
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: retry-timeout-lastretry-exitcodes-
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    steps:
+    - - name: stuck
+        template: never-schedules
+  - name: never-schedules
+    retryStrategy:
+      limit: "2"
+    timeout: "{{=lastRetry.exitCodes == '' ? '30s' : '60s'}}"
+    container:
+      image: argoproj/argosay:v2
+      command: [sleep, "60"]
+`
+
 var retryTimeoutSpacesWf = `
 apiVersion: argoproj.io/v1alpha1
 kind: Workflow
@@ -5456,6 +5477,7 @@ func TestRetryTimeoutVariables(t *testing.T) {
 		{name: "MultipleSpaces", wf: retryTimeoutSpacesWf, wantActiveDeadline: 10},
 		{name: "Expression", wf: retryTimeoutExpressionWf, wantActiveDeadline: 10},
 		{name: "LastRetryExpression", wf: retryTimeoutLastRetryWf, wantActiveDeadline: 30},
+		{name: "LastRetryExitCodesExpression", wf: retryTimeoutLastRetryExitCodesWf, wantActiveDeadline: 30},
 		{name: "PendingTimeoutVariable", wf: retryPendingTimeoutVarWf, wantActiveDeadline: 10},
 	}
 	for _, tt := range tests {
