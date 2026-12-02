@@ -72,6 +72,7 @@ type span struct {
 	Parents       []string `json:"parents,omitempty"` // Required if not a root span or anyParent
 	DocsOnly      bool     `json:"docsOnly,omitempty"`
 	Deterministic bool     `json:"deterministic"`
+	Links         bool     `json:"links,omitempty"` // Links: the start function takes span links, for spans caused by work outside their own trace
 }
 
 type hasCommon interface {

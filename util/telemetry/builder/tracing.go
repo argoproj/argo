@@ -183,6 +183,11 @@ func generateStart(f io.Writer, s *span, attributes *attributesList) error {
 		}
 		baseParams = append(baseParams, "spanID trace.SpanID")
 	}
+	startOpts := spanKind(s.Kind)
+	if s.Links {
+		baseParams = append(baseParams, "links []trace.Link")
+		startOpts += ", trace.WithLinks(links...)"
+	}
 	params := buildParameterList(baseParams, &s.common, spanType, attributes)
 
 	runtimeParents := make([]string, len(s.Parents))
@@ -207,7 +212,7 @@ func generateStart(f io.Writer, s *span, attributes *attributesList) error {
 		DeterministicRoot: s.Deterministic && s.Root,
 		Deterministic:     s.Deterministic,
 		WithAttributes:    buildTracingWithAttributes(&s.Attributes, attributes),
-		ReturnCall:        buildTracingCall(methodCall, &s.common, spanKind(s.Kind)),
+		ReturnCall:        buildTracingCall(methodCall, &s.common, startOpts),
 	})
 }
 func buildTracingWithAttributes(allowed *allowedAttributeList, attributes *attributesList) string {
@@ -241,11 +246,11 @@ func buildTracingWithAttributes(allowed *allowedAttributeList, attributes *attri
 	return b.String()
 }
 
-func buildTracingCall(methodCall string, c *common, kind string) string {
+func buildTracingCall(methodCall string, c *common, startOpts string) string {
 	if len(getRequiredAttributes(&c.Attributes)) > 0 || hasOptionalAttributes(&c.Attributes) {
-		return fmt.Sprintf("\t%s, trace.WithAttributes(attribs...), %s)", methodCall, kind)
+		return fmt.Sprintf("\t%s, trace.WithAttributes(attribs...), %s)", methodCall, startOpts)
 	}
-	return fmt.Sprintf("\t%s, %s)", methodCall, kind)
+	return fmt.Sprintf("\t%s, %s)", methodCall, startOpts)
 }
 
 var spanOptionTmpl = template.Must(template.New("optionType").Parse(`// {{.OptionTypeName}} is a functional option for configuring optional attributes on {{.SpanName}}

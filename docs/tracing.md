@@ -18,10 +18,15 @@ There is ongoing work to define how to manage long-running spans like this.
 Tracing is configured via OpenTelemetry environment variables.
 See [Telemetry Configuration](telemetry-configuration.md#tracing) for setup details.
 
-## Continuing an existing trace
+## Starting a workflow from a traced application
 
-By default each workflow starts a new trace.
-To make a workflow part of an existing trace, for example the trace of the request that submitted it, set the [W3C trace context](https://www.w3.org/TR/trace-context/) as annotations on the workflow, one annotation per field, prefixed with `opentelemetry.io/`:
+> v4.2 and after
+
+By default each workflow is the root of its own trace.
+An application that submits a workflow can pass the [W3C trace context](https://www.w3.org/TR/trace-context/) of its current span to the workflow, in two annotations:
+
+- `otel.workflows.argoproj.io/traceparent`, required
+- `otel.workflows.argoproj.io/tracestate`, optional
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
@@ -29,26 +34,74 @@ kind: Workflow
 metadata:
   generateName: traced-
   annotations:
-    opentelemetry.io/traceparent: 00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01
+    otel.workflows.argoproj.io/traceparent: 00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01
+spec:
+  entrypoint: main
+  templates:
+    - name: main
+      container:
+        image: busybox
+        command: [echo, hello]
 ```
 
-When the workflow controller starts the `workflow` span, it reads `opentelemetry.io/traceparent`.
-If it is valid, the `workflow` span becomes a child of that span, and everything below it (nodes, pods, the executor) is in the caller's trace.
-If it is missing or malformed, the workflow starts a new trace as usual.
-A workflow queued by [controller-level parallelism](parallelism.md#controller-level) ignores the annotation.
+The application can produce these annotations with its OpenTelemetry SDK's trace context propagator, by injecting the current context into a map and prefixing each key with `otel.workflows.argoproj.io/`.
+The controller only reads `traceparent` and `tracestate`.
+It ignores any other field, such as the `baggage` that an SDK's default propagator also writes.
 
-`argo resubmit` copies every annotation to the new workflow, `opentelemetry.io/traceparent` included.
-The resubmitted workflow therefore joins the caller's trace too, as another child of the same span, however long after the original it runs.
+When the controller starts a workflow's `workflow` span, the `tracing.traceContext` setting in the `workflow-controller-configmap` decides what it does with a valid `traceparent`:
 
-The controller writes the workflow's trace ID to the `workflows.argoproj.io/trace-id` annotation, so the annotation shows the caller's trace ID.
+| `traceContext` | `workflow` span | Trace of the workflow's spans and pods | Sampling decision |
+|---|---|---|---|
+| `link` (default) | The root of the workflow's own trace, with a span link to the caller's span | The workflow's own | The controller's sampler |
+| `parent` | A child of the caller's span | The caller's | The caller's, from `traceparent` |
+| `off` | The root of the workflow's own trace | The workflow's own | The controller's sampler |
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: workflow-controller-configmap
+data:
+  tracing: |
+    traceContext: parent
+```
+
+If `traceparent` is missing or malformed, the `workflow` span is the root of the workflow's own trace in every mode.
+A workflow queued by [controller-level parallelism](parallelism.md#controller-level) ignores the annotations.
+The controller writes the trace ID of the workflow's spans to the `workflows.argoproj.io/trace-id` annotation on the workflow and its pods.
+
+`argo resubmit` copies every annotation to the new workflow, the trace context annotations included.
+In `link` mode the resubmitted workflow links to the same caller span, and in `parent` mode it becomes another child of that span, however long after the original it runs.
+
+### `link` mode
+
+In `link` mode the caller's trace doesn't contain the workflow.
+The link is on the `workflow` span, and points at the caller's span.
+To find the workflows a request started, search your tracing backend for spans linked to the request's trace, if it supports that.
+The caller's `tracestate` and sampling decision don't apply to the workflow's spans.
+
+### `parent` mode
+
+In `parent` mode the workflow is part of the caller's trace: the `workflow` span is a child of the caller's span, and the spans of the workflow's nodes, pods and executor are below it.
+
+Only use `parent` mode if you trust everyone who can create workflows.
+Whoever creates a workflow chooses its trace ID and sampling decision through the annotations, and can add the workflow's spans to another workflow's trace by putting that workflow's `workflows.argoproj.io/trace-id` in `traceparent`.
 
 Sampling follows the caller: if `traceparent` marks the trace as not sampled, the controller and the executor don't record the workflow's spans either.
-This is the default, parent-based behavior; if you set [`OTEL_TRACES_SAMPLER`](https://opentelemetry.io/docs/languages/sdk-configuration/general/#otel_traces_sampler) to a sampler that ignores the parent, such as `always_on`, that sampler decides instead.
+This is the default, parent-based behavior.
+If you set [`OTEL_TRACES_SAMPLER`](https://opentelemetry.io/docs/languages/sdk-configuration/general/#otel_traces_sampler) to a sampler that ignores the parent, such as `always_on`, that sampler decides instead.
+The controller and each workflow pod have their own tracer provider, so set `OTEL_TRACES_SAMPLER` on the workflow controller and in the workflow pods alike, as for [the endpoint](telemetry-configuration.md#opentelemetry).
 
-A submitting application can produce these annotations with its OpenTelemetry SDK's propagator, by injecting the current context into a map and prefixing each key with `opentelemetry.io/`.
+### Restarting the controller
 
-Every workflow pod gets a `TRACEPARENT` environment variable for its part of the trace.
-A step can pass it on as the `traceparent` HTTP header to the services it calls, or read it as the parent of its own spans, following the OpenTelemetry [environment variable carrier](https://opentelemetry.io/docs/specs/otel/context/env-carriers/) convention.
+The `workflow` span only exists in the controller's memory, see [Beta](#beta).
+If the controller restarts while a workflow runs, the spans it records for that workflow afterwards, and the pods it creates afterwards, are in new traces, not in the workflow's trace or the caller's.
+
+### Tracing the code in your containers
+
+Every container in a workflow pod gets a `TRACEPARENT` environment variable for its part of the workflow's trace.
+The agent pod that runs HTTP and plugin templates doesn't get one.
+The code in each container can pass `TRACEPARENT` on as the `traceparent` HTTP header to the services it calls, or read it as the parent of its own spans, following the OpenTelemetry [environment variable carrier](https://opentelemetry.io/docs/specs/otel/context/env-carriers/) convention.
 
 ## Spans
 
@@ -435,6 +488,9 @@ The trace of the lifetime of a workflow.
 |-------------|---------------------------------------|
 | `name`      | The name of the workflow              |
 | `namespace` | The namespace that the Workflow is in |
+
+In the default `link` mode, this span carries a link to the span in the workflow's trace context annotations, if they are valid.
+See [Starting a workflow from a traced application](#starting-a-workflow-from-a-traced-application).
 
 #### `workflow_phase`
 

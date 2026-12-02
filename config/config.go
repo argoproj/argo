@@ -65,6 +65,10 @@ type Config struct {
 	// as metrics by default, but can be overridden using this config.
 	TelemetryConfig MetricsConfig `json:"telemetryConfig,omitzero"`
 
+	// Tracing configures how the controller traces workflows.
+	// Tracing itself is turned on with OpenTelemetry environment variables, see [Telemetry Configuration](https://argo-workflows.readthedocs.io/en/latest/telemetry-configuration/#tracing).
+	Tracing TracingConfig `json:"tracing,omitzero"`
+
 	// Parallelism limits the max total parallel workflows that can execute at the same time
 	Parallelism int `json:"parallelism,omitempty"`
 
@@ -473,6 +477,47 @@ type MetricModifier struct {
 	// HistogramBuckets allow configuring of the buckets used in a histogram
 	// Has no effect on non-histogram buckets
 	HistogramBuckets []float64 `json:"histogramBuckets,omitempty"`
+}
+
+// TraceContextMode is what the controller does with the trace context annotations on a workflow
+type TraceContextMode string
+
+const (
+	// TraceContextModeLink starts the workflow span as the root of its own trace, with a link to the caller's span
+	TraceContextModeLink TraceContextMode = "link"
+	// TraceContextModeParent starts the workflow span as a child of the caller's span, in the caller's trace
+	TraceContextModeParent TraceContextMode = "parent"
+	// TraceContextModeOff ignores the trace context annotations
+	TraceContextModeOff TraceContextMode = "off"
+)
+
+// TracingConfig configures how the controller traces workflows
+type TracingConfig struct {
+	// TraceContext sets what the controller does with the `otel.workflows.argoproj.io/traceparent` and `otel.workflows.argoproj.io/tracestate` annotations on a workflow when it starts the workflow's `workflow` span.
+	// One of `link`, `parent` or `off`; the default is `link`.
+	// `link` starts the `workflow` span as the root of the workflow's own trace, with a span link to the span in the annotations.
+	// `parent` starts the `workflow` span as a child of the span in the annotations, so the workflow is part of the caller's trace and follows its sampling decision.
+	// Only use `parent` if you trust everyone who can create workflows, because they choose the trace and the sampling decision.
+	// `off` ignores the annotations.
+	// See [Starting a workflow from a traced application](https://argo-workflows.readthedocs.io/en/latest/tracing/#starting-a-workflow-from-a-traced-application).
+	TraceContext TraceContextMode `json:"traceContext,omitempty"`
+}
+
+// GetTraceContext returns the configured trace context mode, `link` if unset.
+func (c TracingConfig) GetTraceContext() TraceContextMode {
+	if c.TraceContext == "" {
+		return TraceContextModeLink
+	}
+	return c.TraceContext
+}
+
+// Validate returns an error if the trace context mode is unknown.
+func (c TracingConfig) Validate() error {
+	switch c.GetTraceContext() {
+	case TraceContextModeLink, TraceContextModeParent, TraceContextModeOff:
+		return nil
+	}
+	return fmt.Errorf("tracing.traceContext must be one of %q, %q or %q, not %q", TraceContextModeLink, TraceContextModeParent, TraceContextModeOff, c.TraceContext)
 }
 
 // MetricsTemporality defines the temporality of OpenTelemetry metrics
