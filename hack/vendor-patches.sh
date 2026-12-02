@@ -63,36 +63,36 @@ if ! grep -qF "$PATCHED_MARKER" "$FILE"; then
   trap - EXIT
 fi
 
-# Kubernetes mis-tags PodLogOptions.Stream (a *string) with the varint wire
-# type in its protobuf struct tag; the generated k8s marshaller correctly emits
-# it as a length-delimited string (wire type 2), so the tag is metadata-only —
-# but google.golang.org/protobuf's aberrant descriptor derivation (used for the
-# gateway's query-parameter population) trusts the tag and panics with
-# "invalid Go type string for field k8s_io.api.core.v1.PodLogOptions.stream"
-# on every ?podLogOptions.*= log request. Fix the tag to match reality.
-# (k8s has a few more type-vs-tag mismatches, e.g. *int32 fields tagged
-# "bytes", but none are reachable via query population and the marshal paths
-# use the generated gogo fast paths, so only this one needs patching.)
-FILE2="$REPO_ROOT/vendor/k8s.io/api/core/v1/types.go"
-BAD_TAG='Stream *string `json:"stream,omitempty" protobuf:"varint,10,opt,name=stream"`'
-GOOD_TAG='Stream *string `json:"stream,omitempty" protobuf:"bytes,10,opt,name=stream"`'
-
-if ! grep -qF "$GOOD_TAG" "$FILE2"; then
-  count=$(grep -cF "$BAD_TAG" "$FILE2" || true)
+# The gateway uses reflection to populate nested query fields. Match the
+# struct tags of string-valued fields to the wire type used by the generated
+# Kubernetes marshaller, including when a different field is being populated.
+patch_proto_tag() (
+  local file="$1" field="$2" bad="$3" good="$4"
+  if grep -qF "$good" "$file"; then
+    return 0
+  fi
+  local count tmp
+  count=$(grep -cF "$bad" "$file" || true)
   if [ "$count" != 1 ]; then
-    echo "vendor-patches: expected the mis-tagged PodLogOptions.Stream exactly once in $FILE2, found $count — has k8s.io/api changed (upstream fix?)? Update this script." >&2
+    echo "vendor-patches: expected the mis-tagged $field exactly once in $file, found $count" >&2
     exit 1
   fi
-  TMP2="$(mktemp "$FILE2.XXXXXX")"
-  trap 'rm -f "$TMP2"' EXIT
-  awk -v bad="$BAD_TAG" -v good="$GOOD_TAG" '
+  tmp="$(mktemp "$file.XXXXXX")"
+  trap 'rm -f "$tmp"' EXIT
+  awk -v bad="$bad" -v good="$good" '
     n = index($0, bad) {
       print substr($0, 1, n-1) good substr($0, n+length(bad))
       next
     }
     { print }
-  ' "$FILE2" > "$TMP2"
-  grep -qF "$GOOD_TAG" "$TMP2" || { echo "vendor-patches: PodLogOptions.Stream tag fix did not apply in $FILE2" >&2; exit 1; }
-  mv "$TMP2" "$FILE2"
-  trap - EXIT
-fi
+  ' "$file" > "$tmp"
+  grep -qF "$good" "$tmp" || { echo "vendor-patches: $field tag fix did not apply in $file" >&2; exit 1; }
+  mv "$tmp" "$file"
+)
+
+patch_proto_tag "$REPO_ROOT/vendor/k8s.io/api/core/v1/types.go" PodLogOptions.Stream \
+  'Stream *string `json:"stream,omitempty" protobuf:"varint,10,opt,name=stream"`' \
+  'Stream *string `json:"stream,omitempty" protobuf:"bytes,10,opt,name=stream"`'
+patch_proto_tag "$REPO_ROOT/vendor/k8s.io/apimachinery/pkg/apis/meta/v1/types.go" DeleteOptions.PropagationPolicy \
+  'PropagationPolicy *DeletionPropagation `json:"propagationPolicy,omitempty" protobuf:"varint,4,opt,name=propagationPolicy"`' \
+  'PropagationPolicy *DeletionPropagation `json:"propagationPolicy,omitempty" protobuf:"bytes,4,opt,name=propagationPolicy"`'
