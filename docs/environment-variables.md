@@ -114,7 +114,7 @@ If the WorkflowTaskResult has not reached the controller yet, the `Succeeded` ev
 If the pod disappears before finishing, for example because someone deleted it, the event keeps the normal delay.
 Use it for short nodes that spend longer waiting for reconciliation than running.
 Specify a positive integer number of milliseconds: for example, `250` for 250 milliseconds or `1000` for one second.
-`DEFAULT_REQUEUE_TIME` caps the completion delay and remains the delay for all other updates, such as pods starting or progress reported before outputs are complete.
+`DEFAULT_REQUEUE_TIME` caps the completion delay and remains the delay for all other updates, such as pods starting or progress reported before outputs are complete, except a reconcile retried after it was skipped as outdated, described below.
 Leave the setting unset or empty to keep normal rate limiting.
 The controller fails to start if the value is zero, negative, not an integer, or too large to represent as an internal duration.
 
@@ -132,7 +132,8 @@ env:
 
 This is a completion scheduling delay, not a minimum interval between all reconciliations: other events may enqueue a workflow sooner.
 The [per-workflow duty cycle](#completed_requeue_duty_cycle_percent) increases the delay for workflows with expensive reconciliations.
-Gains may vary under load: if the workflow informer is behind the controller's last write, the controller rejects the reconcile as outdated and waits the full `DEFAULT_REQUEUE_TIME` before retrying.
+If the workflow informer has not yet seen the controller's last write, the controller skips the reconcile as outdated, whatever event triggered it.
+When the informer catches up, the controller schedules the reconcile again after the same duty-cycled completion delay; the `DEFAULT_REQUEUE_TIME` retry queued at the skip still runs it if that comes first.
 
 ### COMPLETED_REQUEUE_DUTY_CYCLE_PERCENT
 

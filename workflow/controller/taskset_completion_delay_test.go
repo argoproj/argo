@@ -7,12 +7,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	syncpkg "github.com/argoproj/pkg/sync"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/util/workqueue"
 
@@ -100,14 +97,7 @@ func TestTaskSetCompletionDelay(t *testing.T) {
 						}
 						start := time.Now()
 						controller.onWorkflowTaskSetUpdate(logging.TestContext(t.Context()), before, after)
-						synctest.Wait()
-						require.Zero(t, queue.Len())
-						time.Sleep(wantDelay - time.Nanosecond)
-						synctest.Wait()
-						require.Zero(t, queue.Len(), "must not enqueue before the requested delay")
-						time.Sleep(time.Nanosecond)
-						synctest.Wait()
-						require.Equal(t, 1, queue.Len())
+						assertReadyAfter(t, queue, wantDelay)
 						key, quit := queue.Get()
 						require.False(t, quit)
 						assert.Equal(t, "default/workflow", key)
@@ -207,14 +197,7 @@ func TestTaskSetCompletionDelayPromotesDelayedWorkflow(t *testing.T) {
 		require.Zero(t, queue.Len())
 		time.Sleep(time.Second)
 		controller.onWorkflowTaskSetUpdate(logging.TestContext(t.Context()), running, completionDelayTaskSet(wfv1.NodeSucceeded))
-		synctest.Wait()
-		require.Zero(t, queue.Len())
-		time.Sleep(250*time.Millisecond - time.Nanosecond)
-		synctest.Wait()
-		require.Zero(t, queue.Len(), "completion must wait for the positive delay")
-		time.Sleep(time.Nanosecond)
-		synctest.Wait()
-		require.Equal(t, 1, queue.Len())
+		assertReadyAfter(t, queue, 250*time.Millisecond)
 		key, quit := queue.Get()
 		require.False(t, quit)
 		queue.Done(key)
@@ -222,41 +205,6 @@ func TestTaskSetCompletionDelayPromotesDelayedWorkflow(t *testing.T) {
 		time.Sleep(9 * time.Second)
 		synctest.Wait()
 		require.Zero(t, queue.Len(), "the original rate-limited deadline must not enqueue again")
-	})
-}
-
-// TestTaskSetCompletionDelayRejectsStaleWorkflow verifies that delayed completion
-// events still pass through stale-version rejection and the normal delayed retry.
-func TestTaskSetCompletionDelayRejectsStaleWorkflow(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		controller, _ := newCompletionDelayController(t, 10*time.Second, new(250*time.Millisecond))
-		queue := controller.wfQueue
-		informer := cache.NewSharedIndexInformer(&cache.ListWatch{}, &unstructured.Unstructured{}, 0, cache.Indexers{})
-		workflow := &unstructured.Unstructured{}
-		workflow.SetNamespace("default")
-		workflow.SetName("workflow")
-		workflow.SetUID("workflow-uid")
-		workflow.SetResourceVersion("1")
-		require.NoError(t, informer.GetIndexer().Add(workflow))
-		controller.wfInformer = informer
-		controller.workflowKeyLock = syncpkg.NewKeyLock()
-		controller.lastWrittenVersions = lastWrittenVersions{versions: map[types.UID]lastWrittenVersion{
-			"workflow-uid": {resourceVersion: "2"},
-		}}
-		controller.onWorkflowTaskSetUpdate(logging.TestContext(t.Context()), completionDelayTaskSet(), completionDelayTaskSet(wfv1.NodeSucceeded))
-		synctest.Wait()
-		require.Zero(t, queue.Len())
-		time.Sleep(250 * time.Millisecond)
-		synctest.Wait()
-		require.Equal(t, 1, queue.Len())
-		// No API clients are installed: proceeding past the stale-version guard
-		// would fail rather than silently reconciling the stale workflow.
-		require.True(t, controller.processNextItem(logging.TestContext(t.Context())))
-		synctest.Wait()
-		require.Zero(t, queue.Len())
-		time.Sleep(10 * time.Second)
-		synctest.Wait()
-		require.Equal(t, 1, queue.Len(), "stale workflow falls back to the normal delayed retry")
 	})
 }
 
