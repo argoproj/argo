@@ -22,9 +22,9 @@ import (
 
 // fakeServerBrowser stands in for the browser and the Argo Server: it runs the
 // server's half of the handoff and follows the redirect to the CLI.
-func fakeServerBrowser(t *testing.T, tamper func(url.Values)) func(context.Context, string) error {
+func fakeServerBrowser(t *testing.T, tamper func(url.Values)) func(context.Context, string) {
 	t.Helper()
-	return func(ctx context.Context, loginURL string) error {
+	return func(ctx context.Context, loginURL string) {
 		u, err := url.Parse(loginURL)
 		require.NoError(t, err)
 		assert.Equal(t, "/oauth2/redirect", u.Path)
@@ -58,11 +58,10 @@ func fakeServerBrowser(t *testing.T, tamper func(url.Values)) func(context.Conte
 				assert.Equal(t, http.StatusOK, resp.StatusCode)
 			}
 		}()
-		return nil
 	}
 }
 
-func stubBrowser(t *testing.T, f func(context.Context, string) error) {
+func stubBrowser(t *testing.T, f func(context.Context, string)) {
 	t.Helper()
 	original := openBrowser
 	openBrowser = f
@@ -89,7 +88,7 @@ func TestBrowserLoginIgnoresForgedCallback(t *testing.T) {
 }
 
 func TestBrowserLoginTimeout(t *testing.T) {
-	stubBrowser(t, func(context.Context, string) error { return nil })
+	stubBrowser(t, func(context.Context, string) {})
 	_, err := browserLogin(logging.TestContext(t.Context()), "https://argo.example.com", true, 50*time.Millisecond, &bytes.Buffer{})
 	require.ErrorContains(t, err, "--paste")
 }
@@ -98,9 +97,8 @@ func TestPasteLogin(t *testing.T) {
 	original := client.ArgoServerOpts
 	t.Cleanup(func() { client.ArgoServerOpts = original })
 	client.ArgoServerOpts.Path = "/argo/"
-	stubBrowser(t, func(context.Context, string) error {
+	stubBrowser(t, func(context.Context, string) {
 		t.Fatal("the browser must not open with --no-browser")
-		return nil
 	})
 
 	var stderr bytes.Buffer
@@ -162,9 +160,8 @@ func TestLoginTimeoutLimitedToLoginState(t *testing.T) {
 	original := client.ArgoServerOpts
 	t.Cleanup(func() { client.ArgoServerOpts = original })
 	client.ArgoServerOpts.URL = "argo.example.com:443"
-	stubBrowser(t, func(context.Context, string) error {
+	stubBrowser(t, func(context.Context, string) {
 		t.Fatal("the login must not start with an invalid --timeout")
-		return nil
 	})
 	for _, timeout := range []string{"0s", "-1m", "3m1s", "10m"} {
 		t.Run(timeout, func(t *testing.T) {

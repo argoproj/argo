@@ -10,13 +10,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/pkg/browser"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
@@ -33,21 +32,12 @@ const loginSuccessPage = `<!DOCTYPE html>
 </body></html>`
 
 // openBrowser is a variable so that tests can replace it.
-var openBrowser = func(ctx context.Context, u string) error {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.CommandContext(ctx, "open", u)
-	case "windows":
-		cmd = exec.CommandContext(ctx, "rundll32", "url.dll,FileProtocolHandler", u)
-	default:
-		cmd = exec.CommandContext(ctx, "xdg-open", u)
-	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	go func() { _ = cmd.Wait() }()
-	return nil
+var openBrowser = func(_ context.Context, u string) {
+	// Keep stdout for the login result: Chrome on Linux prints a message there.
+	browser.Stdout = os.Stderr
+	// OpenURL waits for the opener to exit, which xdg-open may not do until the
+	// browser closes.
+	go func() { _ = browser.OpenURL(u) }()
 }
 
 func NewLoginCommand() *cobra.Command {
@@ -164,10 +154,9 @@ func ssoUser(info *infopkg.GetUserInfoResponse) (string, error) {
 
 func showLoginURL(ctx context.Context, loginURL string, launch bool, stderr io.Writer) {
 	if launch {
-		if err := openBrowser(ctx, loginURL); err == nil {
-			_, _ = fmt.Fprintf(stderr, "Opened your browser. If it didn't open, visit this URL:\n\n  %s\n\n", loginURL)
-			return
-		}
+		openBrowser(ctx, loginURL)
+		_, _ = fmt.Fprintf(stderr, "Opening your browser. If it doesn't open, visit this URL:\n\n  %s\n\n", loginURL)
+		return
 	}
 	_, _ = fmt.Fprintf(stderr, "Visit this URL to log in:\n\n  %s\n\n", loginURL)
 }

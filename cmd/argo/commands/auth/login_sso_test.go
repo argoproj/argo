@@ -131,16 +131,16 @@ func newSSOArgoServer(t *testing.T, idp *fakeIDP) (*httptest.Server, sso.Interfa
 	return server, ssoIf
 }
 
-// browser follows redirects and keeps cookies, like a real browser.
-type browser struct {
+// fakeBrowser follows redirects and keeps cookies, like a real browser.
+type fakeBrowser struct {
 	*http.Client
 }
 
-func newBrowser(t *testing.T) *browser {
+func newFakeBrowser(t *testing.T) *fakeBrowser {
 	t.Helper()
 	jar, err := cookiejar.New(nil)
 	require.NoError(t, err)
-	return &browser{&http.Client{Jar: jar}}
+	return &fakeBrowser{&http.Client{Jar: jar}}
 }
 
 // page is where a browser visit ended.
@@ -150,7 +150,7 @@ type page struct {
 	Body   string
 }
 
-func (b *browser) visit(ctx context.Context, u string) (*page, error) {
+func (b *fakeBrowser) visit(ctx context.Context, u string) (*page, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
@@ -169,10 +169,10 @@ func TestSSOBrowserLoginEndToEnd(t *testing.T) {
 	idp := newFakeIDP(t)
 	argoServer, ssoIf := newSSOArgoServer(t, idp)
 
-	b := newBrowser(t)
+	b := newFakeBrowser(t)
 	done := make(chan struct{})
 	t.Cleanup(func() { <-done })
-	stubBrowser(t, func(ctx context.Context, loginURL string) error {
+	stubBrowser(t, func(ctx context.Context, loginURL string) {
 		go func() {
 			defer close(done)
 			p, err := b.visit(context.WithoutCancel(ctx), loginURL)
@@ -183,7 +183,6 @@ func TestSSOBrowserLoginEndToEnd(t *testing.T) {
 				assert.Contains(t, p.Body, "You're logged in")
 			}
 		}()
-		return nil
 	})
 
 	payload, err := browserLogin(ctx, argoServer.URL, true, 30*time.Second, io.Discard)
@@ -203,9 +202,9 @@ func TestSSOPasteLoginEndToEnd(t *testing.T) {
 	idp := newFakeIDP(t)
 	argoServer, ssoIf := newSSOArgoServer(t, idp)
 
-	b := newBrowser(t)
+	b := newFakeBrowser(t)
 	stdin, typist := io.Pipe()
-	stubBrowser(t, func(ctx context.Context, loginURL string) error {
+	stubBrowser(t, func(ctx context.Context, loginURL string) {
 		p, err := b.visit(ctx, loginURL)
 		require.NoError(t, err)
 		assert.Equal(t, "/userinfo", p.URL.Path, "the browser should end on the User Info page")
@@ -224,7 +223,6 @@ func TestSSOPasteLoginEndToEnd(t *testing.T) {
 			_, _ = io.WriteString(typist, "export ARGO_TOKEN='"+token+"'\n")
 			_ = typist.Close()
 		}()
-		return nil
 	})
 
 	payload, err := pasteLogin(ctx, argoServer.URL, true, stdin, io.Discard)
@@ -237,7 +235,7 @@ func TestSSOPasteLoginEndToEnd(t *testing.T) {
 func TestSSOUILoginUnchanged(t *testing.T) {
 	idp := newFakeIDP(t)
 	argoServer, ssoIf := newSSOArgoServer(t, idp)
-	b := newBrowser(t)
+	b := newFakeBrowser(t)
 
 	p, err := b.visit(t.Context(), argoServer.URL+"/oauth2/redirect?redirect=/workflows")
 	require.NoError(t, err)
@@ -271,7 +269,7 @@ func TestSSOLoginRefusesNonLoopbackRedirect(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			params.Set(clilogin.ParamRedirect, redirect)
-			b := newBrowser(t)
+			b := newFakeBrowser(t)
 			b.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 				t.Errorf("the Argo Server must not redirect anywhere, but redirected to %s", req.URL)
 				return http.ErrUseLastResponse
