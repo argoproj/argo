@@ -3601,7 +3601,11 @@ func (woc *wfOperationCtx) buildLocalScope(scope *wfScope, ref varkeys.NodeRefKe
 	if node.HostNodeName != "" {
 		ref.HostNodeName.Set(scope.scope, node.HostNodeName, name)
 	}
-	if node.Type == wfv1.NodeTypePod {
+	switch {
+	case node.MemoizationStatus != nil && node.MemoizationStatus.Hit:
+		// A cache hit runs no pod, so there is no pod name to give.
+		ref.PodName.Set(scope.scope, "", name)
+	case node.Type == wfv1.NodeTypePod:
 		ref.PodName.Set(scope.scope, woc.getPodName(node.Name, wfutil.GetTemplateFromNode(*node)), name)
 	}
 	woc.addNodeOutputsToLocalScope(ref, name, node.Outputs, scope)

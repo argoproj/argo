@@ -219,3 +219,85 @@ spec:
 	require.NoError(t, err)
 	assert.Empty(t, pods.Items, "no pod may run for a workflow that fails validation")
 }
+
+// TestNodeRefPodNameMemoHit checks that a step or task served from the
+// memoization cache has an empty podName, as no pod ran for it. Without a
+// retryStrategy its node is a Pod node with no pod behind it; with one it is
+// a Retry node with no children. Either way the consumer must get "", not the
+// name of a pod that never existed, and must not wait on a name that is never
+// set.
+func TestNodeRefPodNameMemoHit(t *testing.T) {
+	for _, kind := range []struct{ name, entry string }{
+		{"Steps", `
+    steps:
+    - - name: a
+        template: memo
+    - - name: c
+        template: consume
+        arguments:
+          parameters:
+          - name: x
+            value: '{{steps.a.podName}}'`},
+		{"DAG", `
+    dag:
+      tasks:
+      - name: a
+        template: memo
+      - name: c
+        depends: a
+        template: consume
+        arguments:
+          parameters:
+          - name: x
+            value: '{{tasks.a.podName}}'`},
+	} {
+		for _, retry := range []struct{ name, strategy string }{
+			{"NoRetry", ""},
+			{"Retry", `
+    retryStrategy:
+      limit: "2"`},
+		} {
+			t.Run(kind.name+"/"+retry.name, func(t *testing.T) {
+				name := strings.ToLower("pod-name-memo-" + kind.name + "-" + retry.name)
+				woc := r4MetricsRun(t, `
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: `+name+`
+  namespace: default
+spec:
+  entrypoint: entry
+  templates:
+  - name: entry`+kind.entry+`
+  - name: memo`+retry.strategy+`
+    memoize:
+      key: hit
+      cache:
+        configMap:
+          name: `+name+`
+    container:
+      image: alpine
+      command: [echo, hi]
+    outputs:
+      parameters:
+      - name: p
+        globalName: g
+        valueFrom:
+          path: /tmp/p
+`+r4GlobalTemplates, 0, r4MemoCache(t, name, "M"), nil)
+				assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
+				a := woc.wf.Status.Nodes.FindByDisplayName("a")
+				require.NotNil(t, a)
+				require.NotNil(t, a.MemoizationStatus)
+				require.True(t, a.MemoizationStatus.Hit, "a must be a cache hit")
+				assert.Empty(t, r4InputParam(woc.wf, "c"), "a cache hit ran no pod, so podName is empty")
+				c := woc.wf.Status.Nodes.FindByDisplayName("c")
+				require.NotNil(t, c)
+				pods, err := listPods(t.Context(), woc)
+				require.NoError(t, err)
+				require.Len(t, pods.Items, 1, "only c runs a pod")
+				assert.Equal(t, c.Name, pods.Items[0].Annotations[common.AnnotationKeyNodeName])
+			})
+		}
+	}
+}
