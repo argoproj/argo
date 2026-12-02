@@ -125,17 +125,17 @@ func (sm *Manager) CheckWorkflowExistence(ctx context.Context) {
 	defer sm.lock.Unlock()
 
 	sm.log.Debug(ctx, "Check the workflow existence")
-	for _, lock := range sm.syncLockMap {
-		holders, err := lock.getCurrentHolders(ctx)
-		if err != nil {
-			sm.log.WithError(err).Error(ctx, "failed to get current lock holders")
+	for lockName, lock := range sm.syncLockMap {
+		// Poisoned locks are kept until restart.
+		if _, poisoned := lock.(*poisonedLock); poisoned {
 			continue
 		}
-		pending, err := lock.getCurrentPending(ctx)
+		holders, pending, err := lockState(ctx, lock)
 		if err != nil {
-			sm.log.WithError(err).Error(ctx, "failed to get current lock pending")
+			sm.log.WithField("lockName", lockName).WithError(err).Error(ctx, "failed to read lock state")
 			continue
 		}
+		changed := false
 		keys := slices.Concat(holders, pending)
 		for _, holderKeys := range keys {
 			wfKey, err := sm.getWorkflowKey(holderKeys)
@@ -147,9 +147,34 @@ func (sm *Manager) CheckWorkflowExistence(ctx context.Context) {
 				if err := lock.removeFromQueue(ctx, holderKeys); err != nil {
 					sm.log.WithField("holderKeys", holderKeys).WithError(err).Warn(ctx, "failed to remove from queue")
 				}
+				changed = true
 			}
 		}
+		if changed {
+			var readErr error
+			if holders, pending, readErr = lockState(ctx, lock); readErr != nil {
+				sm.log.WithField("lockName", lockName).WithError(readErr).Error(ctx, "failed to read lock state")
+				continue
+			}
+		}
+		// Drop a lock that nothing holds or waits for, so the map does not keep
+		// an entry for every lock name ever used. The next TryAcquire for the
+		// name builds the lock again.
+		if len(holders) == 0 && len(pending) == 0 {
+			delete(sm.syncLockMap, lockName)
+		}
 	}
+}
+
+// lockState reads the keys holding lock and the keys waiting for it.
+func lockState(ctx context.Context, lock semaphore) (holders, pending []string, err error) {
+	if holders, err = lock.getCurrentHolders(ctx); err != nil {
+		return nil, nil, fmt.Errorf("failed to get current lock holders: %w", err)
+	}
+	if pending, err = lock.getCurrentPending(ctx); err != nil {
+		return nil, nil, fmt.Errorf("failed to get current lock pending: %w", err)
+	}
+	return holders, pending, nil
 }
 
 func getUpgradedKey(wf *wfv1.Workflow, key string, level LevelType) string {
@@ -718,17 +743,20 @@ func (sm *Manager) Release(ctx context.Context, wf *wfv1.Workflow, nodeName stri
 		if err != nil {
 			return
 		}
-		if syncLockHolder, ok := sm.syncLockMap[lockName.String(ctx)]; ok {
+		key := lockName.String(ctx)
+		if syncLockHolder, ok := sm.syncLockMap[key]; ok {
 			syncLockHolder.release(ctx, holderKey)
 			if err := syncLockHolder.removeFromQueue(ctx, holderKey); err != nil {
 				sm.log.WithField("holderKey", holderKey).WithError(err).Warn(ctx, "Error removing from queue")
 			}
-			lockKey := lockName
-			if wf.Status.Synchronization != nil {
-				s := wf.Status.Synchronization.GetStatus(syncItem.getType())
-				if s != nil {
-					s.LockReleased(holderKey, lockKey.String(ctx))
-				}
+		}
+		// Clear the status even when the lock is not in the map: the sweep in
+		// CheckWorkflowExistence drops idle locks, and a retried Release can come
+		// from a stale copy of the workflow that still lists the hold.
+		if wf.Status.Synchronization != nil {
+			s := wf.Status.Synchronization.GetStatus(syncItem.getType())
+			if s != nil {
+				s.LockReleased(holderKey, key)
 			}
 		}
 	}

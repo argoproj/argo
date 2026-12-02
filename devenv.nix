@@ -23,6 +23,7 @@ in
     go-swagger
     controller-tools
     k8sio-tools
+    openapi-gen
     goreman
     stern
     buf
@@ -90,7 +91,7 @@ in
         "sigs.k8s.io/controller-tools@v0.18.0"
         # renovate: datasource=go depName=k8s.io/code-generator
         "k8s.io/code-generator@v0.35.4"
-        "k8s.io/kube-openapi@424119656bbf"
+        "k8s.io/kube-openapi@v0.0.0-20260821135717-be32def86098"
       )
 
       export GOFLAGS="-mod=mod"
