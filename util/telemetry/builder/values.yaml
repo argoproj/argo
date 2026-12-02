@@ -240,9 +240,10 @@ metrics:
   - name: LocksHeld
     description: A gauge of the number of synchronization locks currently held
     extendedDescription: |
-      Reports, per lock, how many holders currently hold the lock right now. For a mutex this is
-      `0` or `1`; for a semaphore it is between `0` and the semaphore limit. Sourced from the live
-      lock state at scrape time, so it is correct across controller restarts and leader failover.
+      Reports, per lock, how many holders currently hold the lock right now.
+      For a mutex this is `0` or `1`; for a semaphore it is between `0` and the semaphore limit.
+      An in-memory (`configmap`) lock that nothing holds or waits for has no series: the controller removes it from memory within about a minute and reports it again when a workflow next uses it.
+      Sourced from the live lock state at scrape time, so it is correct across controller restarts and leader failover.
     attributes:
       - name: LockType
       - name: LockStorage
@@ -256,6 +257,7 @@ metrics:
       Reports, per lock, how many workflows are currently waiting to acquire the lock. A sustained
       non-zero value alongside a held lock is the clearest signal of lock contention or an
       unreleased lock blocking other workflows.
+      As with `locks_held`, an idle in-memory lock has no series.
     attributes:
       - name: LockType
       - name: LockStorage
@@ -509,6 +511,17 @@ metrics:
       - name: WorkerType
     unit: "{worker}"
     type: Int64UpDownCounter
+  - name: WorkflowCompletionRequeueDelay
+    description: A histogram of computed completion-triggered workflow requeue delays
+    extendedDescription: |
+      Records the delay requested for each completion-triggered enqueue, in seconds, when `COMPLETED_REQUEUE_TIME_MS` is enabled.
+      The delay includes the per-workflow duty-cycle gap and is bounded by `COMPLETED_REQUEUE_TIME_MS` and `DEFAULT_REQUEUE_TIME`.
+      If `DEFAULT_REQUEUE_TIME` is lower, it takes precedence.
+      This is not the actual queue wait: an earlier event can advance reconciliation, and busy workers can delay it.
+      Compare with `queue_latency`, `client_rate_limiter_latency` and `resource_rate_limiter_latency` to identify queueing and API throttling.
+    unit: s
+    type: Float64Histogram
+    defaultBuckets: [0.001, 0.01, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0]
   - name: WorkflowCondition
     description: A gauge of the number of workflows with different conditions
     extendedDescription: This will tell you the number of workflows with running pods.
@@ -517,6 +530,19 @@ metrics:
       - name: WorkflowStatus
     unit: "{workflow}"
     type: Int64ObservableGauge
+  - name: WorkflowReconcileUtilization
+    description: A histogram of per-workflow worker utilization between reconciliations
+    extendedDescription: |
+      Records a workflow's reconciliation duration divided by the elapsed time since its preceding reconciliation ended.
+      Reconciliation is measured from just after acquiring the workflow lock and reading the cached workflow until the controller has finished processing it, including conversion, copying and hydration.
+      Values are fractions between 0 and 1, not percentages.
+      Time waiting for the workflow lock is excluded from the reconciliation duration but included in the elapsed interval.
+      The first reconciliation has no preceding interval and produces no sample.
+      Samples are collected only when `COMPLETED_REQUEUE_TIME_MS` is enabled.
+      Workflow names and UIDs are not labels: this histogram aggregates per-workflow samples without creating a time series for every workflow.
+    unit: "1"
+    type: Float64Histogram
+    defaultBuckets: [0.01, 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 0.9, 1.0]
   - name: WorkflowtemplateRuntime
     description: A histogram of the runtime of workflows using `workflowTemplateRef` only
     extendedDescription: |
