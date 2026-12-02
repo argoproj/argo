@@ -174,9 +174,9 @@ type testAgent struct {
 }
 
 // processTask runs tmpl as the task of the node nodeID.
-func (a testAgent) processTask(ctx context.Context, nodeID string, tmpl wfv1.Template) (*wfv1.NodeResult, time.Duration, error) {
+func (a testAgent) processTask(ctx context.Context, nodeID string, tmpl wfv1.Template) (*wfv1.NodeResult, time.Duration) {
 	we := a.NewExecutor(Task{Config: TaskConfig{WorkflowName: "my-wf", NodeID: nodeID, Template: tmpl}}, LayoutAgent, nil)
-	return we.processTask(ctx, tmpl)
+	return we.processTask(ctx, ctx)
 }
 
 func newArtifactAgent(t *testing.T, driver *bucketDriver, plugin executorplugins.TemplateExecutor) testAgent {
@@ -262,12 +262,11 @@ func TestAgentPluginSavesOutputArtifacts(t *testing.T) {
 		return writeOutputs(tmpl)
 	}))
 
-	result, requeue, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, wfv1.Artifacts{
+	result, requeue := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, wfv1.Artifacts{
 		{Name: "tarred", Path: "/tmp/tarred.txt"},
 		{Name: "raw", Path: "/tmp/raw.txt", Archive: archiveNone},
 		{Name: "keyed", Path: "/keyed.txt", Archive: archiveNone, ArtifactLocation: s3Key("elsewhere/keyed.txt")},
 	}))
-	require.NoError(t, err)
 	assert.Zero(t, requeue)
 	assert.Equal(t, wfv1.NodeSucceeded, result.Phase)
 
@@ -310,10 +309,9 @@ func TestAgentPluginSavesDirectoryOutputArtifact(t *testing.T) {
 		return succeeded(nil), nil
 	}))
 
-	result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, wfv1.Artifacts{
+	result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, wfv1.Artifacts{
 		{Name: "dir", Path: "/out/dir", Archive: archiveNone},
 	}))
-	require.NoError(t, err)
 	assert.Equal(t, wfv1.NodeSucceeded, result.Phase)
 	data, err := os.ReadFile(filepath.Join(driver.dir, testArchiveKey, "dir", "sub", "file.txt"))
 	require.NoError(t, err)
@@ -363,12 +361,11 @@ func TestAgentPluginLoadsInputArtifacts(t *testing.T) {
 		return succeeded(nil), nil
 	}))
 
-	result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(wfv1.Artifacts{
+	result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(wfv1.Artifacts{
 		{Name: "plain", Path: "/in/plain.txt", ArtifactLocation: s3Key("inputs/plain.txt")},
 		{Name: "tarred", Path: "/in/tarred.txt", ArtifactLocation: s3Key("inputs/tarred.tgz")},
 		{Name: "optional", Path: "/in/optional.txt", Optional: true},
 	}, nil))
-	require.NoError(t, err)
 	assert.Equal(t, wfv1.NodeSucceeded, result.Phase, result.Message)
 	assert.Equal(t, []string{"plain", "tarred"}, read)
 	assert.NoDirExists(t, filepath.Join(ae.agentWorkspace, "my-wf-1"))
@@ -382,10 +379,9 @@ func TestAgentPluginRequiredInputArtifactMissing(t *testing.T) {
 		return succeeded(nil), nil
 	}))
 
-	result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(wfv1.Artifacts{
+	result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(wfv1.Artifacts{
 		{Name: "unsupplied", Path: "/in/unsupplied.txt"},
 	}, nil))
-	require.NoError(t, err)
 	assert.Equal(t, wfv1.NodeError, result.Phase)
 	assert.Contains(t, result.Message, "required artifact 'unsupplied' not supplied")
 	assert.False(t, called, "the plugin is not offered a task whose inputs failed to load")
@@ -412,10 +408,9 @@ func TestAgentPluginInputArtifactNotFound(t *testing.T) {
 				return succeeded(nil), nil
 			}))
 
-			result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(wfv1.Artifacts{
+			result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(wfv1.Artifacts{
 				{Name: "missing", Path: "/in/missing.txt", ArtifactLocation: s3Key("missing.txt"), Optional: tc.optional},
 			}, nil))
-			require.NoError(t, err)
 			assert.Equal(t, tc.expectPhase, result.Phase, result.Message)
 			assert.Equal(t, tc.optional, called, "the plugin is offered the task unless a required input artifact is missing")
 			if !tc.optional {
@@ -441,10 +436,9 @@ func TestAgentPluginInputArtifactAtTaskDirectory(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(driver.dir, "input.txt"), []byte("input"), 0o600))
 			ae := newArtifactAgent(t, driver, pluginFunc(writeOutputs))
 
-			result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(wfv1.Artifacts{
+			result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(wfv1.Artifacts{
 				{Name: "input", Path: tc.path, ArtifactLocation: s3Key("input.txt")},
 			}, nil))
-			require.NoError(t, err)
 			assert.Equal(t, wfv1.NodeError, result.Phase)
 			assert.Contains(t, result.Message, "input artifact 'input' cannot be loaded at "+tc.path+", which is the whole task's directory")
 			assert.Zero(t, driver.loads)
@@ -473,8 +467,7 @@ func TestAgentPluginOutputArtifactMissing(t *testing.T) {
 				return executorplugins.ExecuteTemplateReply{Node: &wfv1.NodeResult{Phase: tc.phase, Message: "plugin message"}}, nil
 			}))
 
-			result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, outputs))
-			require.NoError(t, err)
+			result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, outputs))
 			assert.Equal(t, tc.expectPhase, result.Phase)
 			assert.Contains(t, result.Message, tc.expectMessage)
 			assert.Nil(t, result.Outputs)
@@ -493,10 +486,9 @@ func TestAgentPluginFailedTaskSavesOutputArtifacts(t *testing.T) {
 		return executorplugins.ExecuteTemplateReply{Node: &wfv1.NodeResult{Phase: wfv1.NodeFailed, Message: "plugin message"}}, nil
 	}))
 
-	result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, wfv1.Artifacts{
+	result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, wfv1.Artifacts{
 		{Name: "debug", Path: "/out/debug.txt", Archive: archiveNone},
 	}))
-	require.NoError(t, err)
 	assert.Equal(t, wfv1.NodeFailed, result.Phase)
 	assert.Equal(t, "plugin message", result.Message)
 	require.NotNil(t, result.Outputs)
@@ -509,8 +501,7 @@ func TestAgentPluginOutputArtifactSaveFails(t *testing.T) {
 	driver := &bucketDriver{dir: t.TempDir(), saveErr: errors.New("the bucket is unavailable")}
 	ae := newArtifactAgent(t, driver, pluginFunc(writeOutputs))
 
-	result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, wfv1.Artifacts{{Name: "out", Path: "/out.txt"}}))
-	require.NoError(t, err)
+	result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, wfv1.Artifacts{{Name: "out", Path: "/out.txt"}}))
 	assert.Equal(t, wfv1.NodeError, result.Phase)
 	assert.Equal(t, "failed to save output artifacts: failed to save artifact 'out': the bucket is unavailable", result.Message)
 	assert.Nil(t, result.Outputs)
@@ -531,10 +522,9 @@ func TestAgentPluginReportedArtifacts(t *testing.T) {
 		}), nil
 	}))
 
-	result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, wfv1.Artifacts{
+	result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, wfv1.Artifacts{
 		{Name: "declared", Path: "/out/declared.txt"},
 	}))
-	require.NoError(t, err)
 	assert.Equal(t, wfv1.NodeSucceeded, result.Phase, result.Message)
 	require.NotNil(t, result.Outputs)
 	assert.Equal(t, reported, result.Outputs.Artifacts)
@@ -563,14 +553,12 @@ func TestAgentPluginRequeuedTask(t *testing.T) {
 	)
 	taskDir := filepath.Join(ae.agentWorkspace, "my-wf-1")
 
-	result, requeue, err := ae.processTask(ctx, "my-wf-1", tmpl)
-	require.NoError(t, err)
+	result, requeue := ae.processTask(ctx, "my-wf-1", tmpl)
 	assert.Equal(t, wfv1.NodeRunning, result.Phase)
 	assert.NotZero(t, requeue)
 	assert.FileExists(t, filepath.Join(taskDir, "input.txt"), "a running task keeps its directory")
 
-	result, _, err = ae.processTask(ctx, "my-wf-1", tmpl)
-	require.NoError(t, err)
+	result, _ = ae.processTask(ctx, "my-wf-1", tmpl)
 	assert.Equal(t, wfv1.NodeSucceeded, result.Phase, result.Message)
 	assert.Equal(t, 1, driver.loads, "input artifacts are loaded once")
 	require.NotNil(t, result.Outputs)
@@ -588,11 +576,10 @@ func TestAgentPluginErrorRemovesTask(t *testing.T) {
 		return executorplugins.ExecuteTemplateReply{}, errors.New("the plugin crashed")
 	}))
 
-	result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(
+	result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(
 		wfv1.Artifacts{{Name: "input", Path: "/input.txt", ArtifactLocation: s3Key("input.txt")}},
 		wfv1.Artifacts{{Name: "output", Path: "/output.txt"}},
 	))
-	require.NoError(t, err)
 	assert.Equal(t, wfv1.NodeFailed, result.Phase)
 	assert.Equal(t, "the plugin crashed", result.Message)
 	assert.Zero(t, driver.saves)
@@ -659,8 +646,7 @@ func TestAgentPluginArtifactsStayInTaskDirectory(t *testing.T) {
 				return succeeded(nil), nil
 			}))
 
-			result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, wfv1.Artifacts{tc.art}))
-			require.NoError(t, err)
+			result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, wfv1.Artifacts{tc.art}))
 			assert.Equal(t, wfv1.NodeError, result.Phase)
 			assert.Contains(t, result.Message, tc.expect)
 			assert.Zero(t, driver.saves)
@@ -706,8 +692,7 @@ func TestAgentPluginSavesOutputArtifactsOutOfPluginsReach(t *testing.T) {
 				require.NoError(t, os.Symlink(secret, out))
 			}
 
-			result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, wfv1.Artifacts{{Name: "out", Path: "/out.txt", Archive: tc.archive}}))
-			require.NoError(t, err)
+			result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, wfv1.Artifacts{{Name: "out", Path: "/out.txt", Archive: tc.archive}}))
 			assert.Equal(t, wfv1.NodeSucceeded, result.Phase, result.Message)
 			assert.Equal(t, "out", tc.stored(t, driver.dir))
 		})
@@ -795,8 +780,7 @@ func TestAgentPluginArchivesSymlinksAsSymlinks(t *testing.T) {
 		return succeeded(nil), os.Symlink(secret, filepath.Join(out, "link"))
 	}))
 
-	result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, wfv1.Artifacts{{Name: "out", Path: "/out"}}))
-	require.NoError(t, err)
+	result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, wfv1.Artifacts{{Name: "out", Path: "/out"}}))
 	require.Equal(t, wfv1.NodeSucceeded, result.Phase, result.Message)
 	f, err := os.Open(filepath.Join(driver.dir, testArchiveKey, "out.tgz"))
 	require.NoError(t, err)
@@ -845,10 +829,9 @@ func TestAgentPluginLoadsSymlinksAsSymlinks(t *testing.T) {
 		return succeeded(nil), err
 	}))
 
-	result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(wfv1.Artifacts{
+	result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(wfv1.Artifacts{
 		{Name: "in", Path: "/in", ArtifactLocation: s3Key("in.tgz")},
 	}, nil))
-	require.NoError(t, err)
 	assert.Equal(t, wfv1.NodeSucceeded, result.Phase, result.Message)
 	assert.Equal(t, "file.txt", target)
 	assert.Equal(t, "file", read)
@@ -877,10 +860,9 @@ func TestAgentPluginLoadsInputArtifactsOutOfPluginsReach(t *testing.T) {
 		require.NoError(t, os.Symlink(outside, filepath.Join(in, "input.txt.tmp")))
 	}
 
-	result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(wfv1.Artifacts{
+	result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(wfv1.Artifacts{
 		{Name: "input", Path: "/in/input.txt", ArtifactLocation: s3Key("input.txt")},
 	}, nil))
-	require.NoError(t, err)
 	assert.Equal(t, wfv1.NodeSucceeded, result.Phase, result.Message)
 	assert.Equal(t, "input", read)
 	data, err := os.ReadFile(outside)
@@ -903,10 +885,9 @@ func TestAgentPluginInputArtifactDirectoryIsSymlink(t *testing.T) {
 		require.NoError(t, os.Symlink(outside, filepath.Join(ae.agentWorkspace, "my-wf-1", "in")))
 	}
 
-	result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(wfv1.Artifacts{
+	result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(wfv1.Artifacts{
 		{Name: "input", Path: "/in/input.txt", ArtifactLocation: s3Key("input.txt")},
 	}, nil))
-	require.NoError(t, err)
 	assert.Equal(t, wfv1.NodeError, result.Phase)
 	assert.Contains(t, result.Message, "failed to prepare artifacts")
 	assert.False(t, called)
@@ -929,8 +910,7 @@ func TestAgentPluginTaskDirectoryIsSymlink(t *testing.T) {
 		ae := newArtifactAgent(t, driver, pluginFunc(writeOutputs))
 		require.NoError(t, os.Symlink(outside, filepath.Join(ae.agentWorkspace, "my-wf-1")))
 
-		result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, outputs))
-		require.NoError(t, err)
+		result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, outputs))
 		assert.Equal(t, wfv1.NodeSucceeded, result.Phase, result.Message)
 		data, err := os.ReadFile(filepath.Join(driver.dir, testArchiveKey, "out.txt"))
 		require.NoError(t, err)
@@ -955,8 +935,7 @@ func TestAgentPluginTaskDirectoryIsSymlink(t *testing.T) {
 			return succeeded(nil), os.Symlink(outside, dir)
 		}))
 
-		result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, outputs))
-		require.NoError(t, err)
+		result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, outputs))
 		assert.Equal(t, wfv1.NodeError, result.Phase)
 		assert.Contains(t, result.Message, "failed to read artifact 'out' at /out.txt")
 		assert.Zero(t, driver.saves)
@@ -981,8 +960,7 @@ func TestAgentPluginRestartedAgentKeepsTasks(t *testing.T) {
 			Requeue: &metav1.Duration{Duration: 1},
 		}, os.WriteFile(tmpl.Outputs.Artifacts[0].Path, []byte("half"), 0o644)
 	}))
-	result, _, err := agent.processTask(ctx, "my-wf-1", tmpl)
-	require.NoError(t, err)
+	result, _ := agent.processTask(ctx, "my-wf-1", tmpl)
 	require.Equal(t, wfv1.NodeRunning, result.Phase, result.Message)
 
 	restarted := artifactAgent(t, workspace, stagingDir, driver, pluginFunc(func(tmpl *wfv1.Template) (executorplugins.ExecuteTemplateReply, error) {
@@ -996,8 +974,7 @@ func TestAgentPluginRestartedAgentKeepsTasks(t *testing.T) {
 		}
 		return succeeded(nil), os.WriteFile(tmpl.Outputs.Artifacts[0].Path, append(output, input...), 0o644)
 	}))
-	result, _, err = restarted.processTask(ctx, "my-wf-1", tmpl)
-	require.NoError(t, err)
+	result, _ = restarted.processTask(ctx, "my-wf-1", tmpl)
 	assert.Equal(t, wfv1.NodeSucceeded, result.Phase, result.Message)
 	assert.Equal(t, 1, driver.loads, "input artifacts are loaded once")
 	data, err := os.ReadFile(filepath.Join(driver.dir, testArchiveKey, "output.txt"))
@@ -1009,11 +986,18 @@ func TestAgentPluginRestartedAgentKeepsTasks(t *testing.T) {
 
 func TestAgentPluginInvalidNodeID(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	ae := newArtifactAgent(t, &bucketDriver{dir: t.TempDir()}, pluginFunc(writeOutputs))
-	result, _, err := ae.processTask(ctx, "..", pluginTemplate(nil, wfv1.Artifacts{{Name: "out", Path: "/out.txt"}}))
-	require.NoError(t, err)
+	parent := t.TempDir()
+	workspace, stagingDir := filepath.Join(parent, "workspace"), filepath.Join(parent, "staging")
+	require.NoError(t, os.Mkdir(workspace, 0o755))
+	require.NoError(t, os.Mkdir(stagingDir, 0o755))
+	ae := artifactAgent(t, workspace, stagingDir, &bucketDriver{dir: t.TempDir()}, pluginFunc(writeOutputs))
+	result, _ := ae.processTask(ctx, "..", pluginTemplate(nil, wfv1.Artifacts{{Name: "out", Path: "/out.txt"}}))
 	assert.Equal(t, wfv1.NodeError, result.Phase)
 	assert.Contains(t, result.Message, `invalid node ID ".."`)
+	// the node's directories would be the workspace's and staging
+	// directory's parent, so nothing is removed for it
+	assert.DirExists(t, workspace)
+	assert.DirExists(t, stagingDir)
 }
 
 func TestAgentPluginArtifactPluginsUnsupported(t *testing.T) {
@@ -1022,8 +1006,7 @@ func TestAgentPluginArtifactPluginsUnsupported(t *testing.T) {
 	tmpl := pluginTemplate(nil, wfv1.Artifacts{{Name: "out", Path: "/out.txt"}})
 	tmpl.ArchiveLocation = &wfv1.ArtifactLocation{Plugin: &wfv1.PluginArtifact{Name: "my-artifact-plugin", Key: testArchiveKey}}
 
-	result, _, err := ae.processTask(ctx, "my-wf-1", tmpl)
-	require.NoError(t, err)
+	result, _ := ae.processTask(ctx, "my-wf-1", tmpl)
 	assert.Equal(t, wfv1.NodeError, result.Phase)
 	assert.Contains(t, result.Message, "artifact plugin my-artifact-plugin")
 }

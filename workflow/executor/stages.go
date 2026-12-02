@@ -45,6 +45,12 @@ var (
 	loadArtifacts = Stage{Name: "load-artifacts", Run: func(ctx context.Context, we *WorkflowExecutor) error {
 		return we.LoadArtifactsWithoutPlugins(ctx)
 	}}
+	// preparePluginTask gives an agent's plugin task with artifacts its own
+	// directory, with the input artifacts loaded into it, on the task's
+	// first run: the init container's job for a pod.
+	preparePluginTask = Stage{Name: "prepare-plugin-task", Run: func(ctx context.Context, we *WorkflowExecutor) error {
+		return we.preparePluginTask(ctx)
+	}}
 )
 
 // loadArtifactsFromPlugin loads the input artifacts served by one artifact
@@ -70,6 +76,12 @@ var (
 	}}
 	waitMain = Stage{Name: "wait", Run: func(ctx context.Context, we *WorkflowExecutor) error {
 		return we.Wait(ctx)
+	}}
+	// executeAgentTask runs an agent task's HTTP or plugin template, keeping
+	// its result for the agent to report: the agent's main.
+	executeAgentTask = Stage{Name: "execute-agent-task", Run: func(ctx context.Context, we *WorkflowExecutor) error {
+		we.executeAgentTask(ctx)
+		return nil
 	}}
 )
 
@@ -99,6 +111,19 @@ var (
 	// report-outputs would overwrite them with the template's empty values.
 	reportLogs = Stage{Name: "report-logs", Run: func(ctx context.Context, we *WorkflowExecutor) error {
 		return we.ReportOutputsLogs(ctx)
+	}}
+	// savePluginOutputs uploads the output artifacts an agent's plugin task
+	// left in its directory, once a plugin replied with a completed phase.
+	// Saving fails the task through its result, not with an error.
+	savePluginOutputs = Stage{Name: "save-plugin-outputs", Run: func(ctx context.Context, we *WorkflowExecutor) error {
+		we.savePluginOutputs(ctx)
+		return nil
+	}}
+	// removePluginTask removes an agent's plugin task's directories once the
+	// task is done, keeping them for a task a plugin asked to run again.
+	removePluginTask = Stage{Name: "remove-plugin-task", Run: func(ctx context.Context, we *WorkflowExecutor) error {
+		we.removePluginTask(ctx)
+		return nil
 	}}
 )
 

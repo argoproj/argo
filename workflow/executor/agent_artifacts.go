@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/kubernetes"
@@ -47,38 +46,38 @@ func hasArtifacts(tmpl *wfv1.Template) bool {
 	return len(tmpl.Inputs.Artifacts) > 0 || len(tmpl.Outputs.Artifacts) > 0
 }
 
-// executePluginTemplateWithArtifacts executes a plugin template with artifacts:
-// it sets the task up on its first run and offers the template to the
-// plugins, then saves the output artifacts once a plugin replies with a
-// completed phase. It removes the task's files once the task is fulfilled, or
-// fails.
-func (we *WorkflowExecutor) executePluginTemplateWithArtifacts(ctx context.Context, tmpl wfv1.Template, result *wfv1.NodeResult) (time.Duration, error) {
-	nodeID := we.nodeID
+// preparePluginTask sets a plugin task with artifacts up on its first run,
+// and gives the task the template to offer the plugins, whose artifact paths
+// point into its directory.
+func (we *WorkflowExecutor) preparePluginTask(ctx context.Context) error {
 	// the node ID names the task's directories
-	if !isPathElement(nodeID) {
-		result.Phase = wfv1.NodeError
-		result.Message = fmt.Sprintf("invalid node ID %q", nodeID)
-		return 0, nil
+	if !isPathElement(we.nodeID) {
+		return fmt.Errorf("invalid node ID %q", we.nodeID)
 	}
-	pluginTmpl, err := we.prepareTask(ctx, nodeID, &tmpl)
+	we.agent.hasDir = true
+	tmpl, err := we.prepareTask(ctx, we.nodeID, &we.Template)
 	if err != nil {
-		we.removeTask(ctx, nodeID)
-		result.Phase = wfv1.NodeError
-		result.Message = fmt.Sprintf("failed to prepare artifacts: %s", err)
-		return 0, nil
+		return fmt.Errorf("failed to prepare artifacts: %w", err)
 	}
-	requeue, err := we.callPlugins(ctx, *pluginTmpl, result)
-	switch {
-	case err != nil:
-		// processTask fails the task
-		we.removeTask(ctx, nodeID)
-	case result.Phase.Fulfilled(nil):
-		if result.Phase.Completed() {
-			we.saveOutputArtifacts(ctx, nodeID, &tmpl, result)
-		}
-		we.removeTask(ctx, nodeID)
+	we.agent.template = tmpl
+	return nil
+}
+
+// savePluginOutputs saves a plugin task's output artifacts once a plugin
+// replied with a completed phase.
+func (we *WorkflowExecutor) savePluginOutputs(ctx context.Context) {
+	if we.agent.executed && we.agent.result.Phase.Completed() {
+		we.saveOutputArtifacts(ctx, we.nodeID, &we.Template, we.agent.result)
 	}
-	return requeue, err
+}
+
+// removePluginTask removes a plugin task's directories once the task is
+// done: preparing or executing it failed, or a plugin replied with a
+// fulfilled phase. A task a plugin asked to run again keeps them.
+func (we *WorkflowExecutor) removePluginTask(ctx context.Context) {
+	if we.agent.hasDir && (!we.agent.executed || we.agent.result.Phase.Fulfilled(nil)) {
+		we.removeTask(ctx, we.nodeID)
+	}
 }
 
 // prepareTask sets a plugin task's directory up on the task's first run, and

@@ -217,13 +217,12 @@ func TestAgentPluginExecuteTaskSet(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := logging.TestContext(t.Context())
-			we := &WorkflowExecutor{
-				Process: &Process{executorPlugins: []executorplugins.TemplateExecutor{tc.plugin}},
+			p := &Process{
+				newRuntime:      func(TaskPaths) ContainerRuntimeExecutor { return nil },
+				executorPlugins: []executorplugins.TemplateExecutor{tc.plugin},
 			}
-			_, requeue, err := we.processTask(ctx, *tc.template)
-			if err != nil {
-				t.Errorf("expect nil, but got %v", err)
-			}
+			we := p.NewExecutor(Task{Config: TaskConfig{Template: *tc.template}}, LayoutAgent, nil)
+			_, requeue := we.processTask(ctx, ctx)
 			if requeue != tc.expectRequeue {
 				t.Errorf("expect requeue after %s, but got %v", tc.expectRequeue, requeue)
 			}

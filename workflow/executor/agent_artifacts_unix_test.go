@@ -28,8 +28,7 @@ func TestAgentPluginOutputArtifactNamedPipe(t *testing.T) {
 		return succeeded(nil), syscall.Mkfifo(tmpl.Outputs.Artifacts[0].Path, 0o644)
 	}))
 
-	result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, wfv1.Artifacts{{Name: "out", Path: "/out.txt"}}))
-	require.NoError(t, err)
+	result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(nil, wfv1.Artifacts{{Name: "out", Path: "/out.txt"}}))
 	assert.Equal(t, wfv1.NodeError, result.Phase)
 	assert.Contains(t, result.Message, "/out.txt is not a regular file, directory or symlink")
 	assert.Zero(t, driver.saves)
@@ -69,13 +68,12 @@ func TestAgentPluginInputArtifactModes(t *testing.T) {
 	}))
 	mode := func(m int32) *int32 { return &m }
 
-	result, _, err := ae.processTask(ctx, "my-wf-1", pluginTemplate(wfv1.Artifacts{
+	result, _ := ae.processTask(ctx, "my-wf-1", pluginTemplate(wfv1.Artifacts{
 		{Name: "shared", Path: "/in/shared", ArtifactLocation: s3Key("dir.tgz")},
 		{Name: "file", Path: "/in/file.txt", Mode: mode(0o440), ArtifactLocation: s3Key("file.txt")},
 		{Name: "dir", Path: "/in/dir", Mode: mode(0o750), ArtifactLocation: s3Key("dir.tgz")},
 		{Name: "recursed", Path: "/in/recursed", Mode: mode(0o750), RecurseMode: true, ArtifactLocation: s3Key("dir.tgz")},
 	}, nil))
-	require.NoError(t, err)
 	assert.Equal(t, wfv1.NodeSucceeded, result.Phase, result.Message)
 	assert.Equal(t, map[string]fs.FileMode{
 		// open to plugins running as any user

@@ -42,6 +42,22 @@ type AgentExecutor struct {
 
 type templateExecutor = func(ctx context.Context, tmpl wfv1.Template, result *wfv1.NodeResult) (time.Duration, error)
 
+// agentTask is what the stages of an agent task's plan share.
+type agentTask struct {
+	// template is the template prepare-plugin-task gave a plugin task with
+	// artifacts, whose artifact paths are in the task's directory. It is
+	// nil for any other task, which runs its own template.
+	template *wfv1.Template
+	// hasDir is set once the task may have directories of its own, which
+	// remove-plugin-task removes.
+	hasDir bool
+	// result is the task's result, and requeue when to run it again.
+	// executed is set when its template ran without error.
+	result   *wfv1.NodeResult
+	requeue  time.Duration
+	executed bool
+}
+
 // NewAgentExecutor instantiates a new agent executor, whose tasks run in
 // process. taskWorkers and requeueTime are parsed from the environment
 // (ARGO_AGENT_TASK_WORKERS, ARGO_AGENT_PATCH_RATE) at the composition root
@@ -243,21 +259,14 @@ func (ae *AgentExecutor) Agent(ctx context.Context) error {
 	}
 }
 
-// runAgentTask runs the task's HTTP or plugin template and reports its
-// result. A plugin may ask for the task to be run again later.
-func (we *WorkflowExecutor) runAgentTask(ctx context.Context) error {
+// runAgentTask runs the task's plan and reports its result. A plugin may ask
+// for the task to be run again later.
+func (we *WorkflowExecutor) runAgentTask(ctx, bgCtx context.Context) error {
 	ctx, logger := logging.RequireLoggerFromContext(ctx).WithField("nodeID", we.nodeID).InContext(ctx)
+	bgCtx, _ = logger.InContext(bgCtx)
 
 	logger.Info(ctx, "Processing task")
-	result, requeue, err := we.processTask(ctx, we.Template)
-	if err != nil {
-		logger.WithError(err).Error(ctx, "Error in agent task")
-		result = &wfv1.NodeResult{
-			Phase:   wfv1.NodeError,
-			Message: fmt.Sprintf("error processing task: %s", err),
-		}
-		// Do not return here, the "errored" result still needs to be reported below
-	}
+	result, requeue := we.processTask(ctx, bgCtx)
 
 	logger.
 		WithField("phase", result.Phase).
@@ -336,15 +345,41 @@ func (ae *AgentExecutor) patchWorker(ctx context.Context, taskSetInterface v1alp
 	}
 }
 
-func (we *WorkflowExecutor) processTask(ctx context.Context, tmpl wfv1.Template) (*wfv1.NodeResult, time.Duration, error) {
+// processTask runs the task's plan, Collect on bgCtx, and returns the task's
+// result and when to run it again. A task whose preparation fails errors,
+// and Collect still runs, to clean up after it.
+func (we *WorkflowExecutor) processTask(ctx, bgCtx context.Context) (*wfv1.NodeResult, time.Duration) {
+	plan := we.selectedPlan()
+	if err := we.Prepare(ctx); err != nil {
+		logging.RequireLoggerFromContext(ctx).WithError(err).Error(ctx, "Error in agent task")
+		we.agent.result = &wfv1.NodeResult{Phase: wfv1.NodeError, Message: err.Error()}
+	} else {
+		we.runRecording(ctx, plan.Run, true)
+	}
+	we.runRecording(bgCtx, plan.Collect, true)
+	return we.agent.result, we.agent.requeue
+}
+
+// executeAgentTask runs the task's HTTP or plugin template, with the
+// artifact paths prepare-plugin-task gave it if it has artifacts, and keeps
+// its result and when to run it again. A template the agent could not run
+// fails the task.
+func (we *WorkflowExecutor) executeAgentTask(ctx context.Context) {
+	tmpl := we.Template
+	if we.agent.template != nil {
+		tmpl = *we.agent.template
+	}
 	var executeTemplate templateExecutor
 	switch {
 	case tmpl.HTTP != nil:
 		executeTemplate = we.executeHTTPTemplate
 	case tmpl.Plugin != nil:
-		executeTemplate = we.executePluginTemplate
+		executeTemplate = we.callPlugins
 	default:
-		return nil, 0, fmt.Errorf("agent cannot execute: unknown task type: %v", tmpl.GetType())
+		err := fmt.Errorf("agent cannot execute: unknown task type: %v", tmpl.GetType())
+		logging.RequireLoggerFromContext(ctx).WithError(err).Error(ctx, "Error in agent task")
+		we.agent.result = &wfv1.NodeResult{Phase: wfv1.NodeError, Message: fmt.Sprintf("error processing task: %s", err)}
+		return
 	}
 	result := &wfv1.NodeResult{}
 	requeue, err := executeTemplate(ctx, tmpl, result)
@@ -352,7 +387,7 @@ func (we *WorkflowExecutor) processTask(ctx context.Context, tmpl wfv1.Template)
 		result.Phase = wfv1.NodeFailed
 		result.Message = err.Error()
 	}
-	return result, requeue, nil
+	we.agent.result, we.agent.requeue, we.agent.executed = result, requeue, err == nil
 }
 
 func (we *WorkflowExecutor) executeHTTPTemplate(ctx context.Context, tmpl wfv1.Template, result *wfv1.NodeResult) (time.Duration, error) {
@@ -467,13 +502,6 @@ func (we *WorkflowExecutor) executeHTTPTemplateRequest(ctx context.Context, http
 		return nil, err
 	}
 	return response, nil
-}
-
-func (we *WorkflowExecutor) executePluginTemplate(ctx context.Context, tmpl wfv1.Template, result *wfv1.NodeResult) (time.Duration, error) {
-	if hasArtifacts(&tmpl) {
-		return we.executePluginTemplateWithArtifacts(ctx, tmpl, result)
-	}
-	return we.callPlugins(ctx, tmpl, result)
 }
 
 // callPlugins offers the template to each plugin in turn, until one executes it.

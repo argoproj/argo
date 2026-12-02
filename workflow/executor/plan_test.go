@@ -157,6 +157,26 @@ func TestPlanFor_LegacyLayout(t *testing.T) {
 	assert.Equal(t, []string{"capture-script-result", "save-parameters", "save-artifacts", "save-logs", "report-outputs"}, stageNames(plan.Collect))
 }
 
+// The agent executes HTTP and plugin templates itself. A plugin template with
+// artifacts also has its directory prepared before, and its outputs saved
+// and directory removed after.
+func TestPlanFor_AgentLayout(t *testing.T) {
+	for name, tmpl := range map[string]*wfv1.Template{
+		"http":   {HTTP: &wfv1.HTTP{URL: "http://my-url"}},
+		"plugin": {Plugin: &wfv1.Plugin{}},
+	} {
+		plan := planFor(tmpl, LayoutAgent, nil)
+		assert.Empty(t, plan.Prepare, name)
+		assert.Equal(t, []string{"execute-agent-task"}, stageNames(plan.Run), name)
+		assert.Empty(t, plan.Collect, name)
+	}
+
+	plan := planFor(&wfv1.Template{Plugin: &wfv1.Plugin{}, Outputs: wfv1.Outputs{Artifacts: wfv1.Artifacts{{Name: "out", Path: "/out"}}}}, LayoutAgent, nil)
+	assert.Equal(t, []string{"prepare-plugin-task"}, stageNames(plan.Prepare))
+	assert.Equal(t, []string{"execute-agent-task"}, stageNames(plan.Run))
+	assert.Equal(t, []string{"save-plugin-outputs", "remove-plugin-task"}, stageNames(plan.Collect))
+}
+
 func TestPlanFor_ResourceTemplateCollectsLogsOnly(t *testing.T) {
 	for _, layout := range []Layout{LayoutLegacy, LayoutInitless} {
 		plan := planFor(&wfv1.Template{Resource: &wfv1.ResourceTemplate{Action: "get"}}, layout, nil)

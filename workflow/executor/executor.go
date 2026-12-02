@@ -160,6 +160,10 @@ type WorkflowExecutor struct {
 	// save-artifacts and save-logs stages across to report-outputs.
 	savedArtifacts []wfv1.Artifact
 
+	// agent carries an agent task's template and result across the stages
+	// of its plan.
+	agent agentTask
+
 	// outputs is the task's captured outputs: a copy of Template.Outputs
 	// that the capture stages (script result, output parameters, resource
 	// parameters, data) fill in, leaving Template itself untouched. Access
