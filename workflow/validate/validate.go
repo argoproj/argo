@@ -1107,8 +1107,7 @@ func (tctx *templateValidationCtx) validateSteps(ctx context.Context, scope map[
 			}
 
 			if step.HasExitHook() {
-				expanded := len(step.WithItems) > 0 || step.WithParam != "" || step.WithSequence != nil
-				tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.StepsNodeRef, varkeys.StepsAggregate, step.Name, scope, false, expanded, false)
+				tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.StepsNodeRef, varkeys.StepsAggregate, step.Name, scope, false, step.ShouldExpand(), false)
 			}
 			resolvedTemplates[step.Name] = resolvedTmpl
 
@@ -1137,9 +1136,8 @@ func (tctx *templateValidationCtx) validateSteps(ctx context.Context, scope map[
 			}
 
 			aggregate := len(step.WithItems) > 0 || step.WithParam != ""
-			expanded := aggregate || step.WithSequence != nil
 
-			tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.StepsNodeRef, varkeys.StepsAggregate, step.Name, scope, aggregate, expanded, false)
+			tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.StepsNodeRef, varkeys.StepsAggregate, step.Name, scope, aggregate, step.ShouldExpand(), false)
 
 			// Validate the template again with actual arguments.
 			_, err = tctx.validateTemplateHolder(ctx, &step, tmplCtx, &step.Arguments, workflowTemplateValidation)
@@ -1506,8 +1504,7 @@ func (tctx *templateValidationCtx) validateDAG(ctx context.Context, scope map[st
 		resolvedTemplates[task.Name] = resolvedTmpl
 
 		aggregate := len(task.WithItems) > 0 || task.WithParam != ""
-		expanded := aggregate || task.WithSequence != nil
-		tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.TasksNodeRef, varkeys.TasksAggregate, task.Name, scope, aggregate, expanded, false)
+		tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.TasksNodeRef, varkeys.TasksAggregate, task.Name, scope, aggregate, task.ShouldExpand(), false)
 
 		err = common.ValidateTaskResults(&task)
 		if err != nil {
@@ -1546,10 +1543,9 @@ func (tctx *templateValidationCtx) validateDAG(ctx context.Context, scope map[st
 		if task.Hooks != nil {
 			scope[varkeys.TasksNodeRef.Status.Concretize(task.Name)] = true
 		}
-		expanded := len(task.WithItems) > 0 || task.WithParam != "" || task.WithSequence != nil
-		tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.TasksNodeRef, varkeys.TasksAggregate, task.Name, scope, false, expanded, false)
+		tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.TasksNodeRef, varkeys.TasksAggregate, task.Name, scope, false, task.ShouldExpand(), false)
 		if task.HasExitHook() {
-			tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.TasksNodeRef, varkeys.TasksAggregate, task.Name, scope, false, expanded, false)
+			tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.TasksNodeRef, varkeys.TasksAggregate, task.Name, scope, false, task.ShouldExpand(), false)
 		}
 		taskBytes, err := json.Marshal(task)
 		if err != nil {
@@ -1562,8 +1558,7 @@ func (tctx *templateValidationCtx) validateDAG(ctx context.Context, scope map[st
 			ancestorTask := dagValidationCtx.GetTask(ctx, ancestor)
 			resolvedTmpl := resolvedTemplates[ancestor]
 			aggregate := len(ancestorTask.WithItems) > 0 || ancestorTask.WithParam != ""
-			expanded := aggregate || ancestorTask.WithSequence != nil
-			tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.TasksNodeRef, varkeys.TasksAggregate, ancestor, taskScope, aggregate, expanded, true)
+			tctx.addOutputsToScope(ctx, resolvedTmpl, varkeys.TasksNodeRef, varkeys.TasksAggregate, ancestor, taskScope, aggregate, ancestorTask.ShouldExpand(), true)
 		}
 		if i := task.Inline; i != nil {
 			for _, p := range i.Inputs.Parameters {
