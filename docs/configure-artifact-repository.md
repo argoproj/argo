@@ -26,9 +26,57 @@ The actual repository used by a workflow is chosen by the following rules:
 
 ## Security
 
-You should ensure that the credentials provided to your workflow limits access to the artifacts you wish users to be able to access.
+The credentials for an artifact repository are its access boundary.
+The artifact key, including any prefix from `keyFormat`, is not.
+Argo Workflows explicitly allows path traversal, where a key containing "../" may allow users to traverse up the "directory structure".
+This applies to every way an artifact is read or written, including downloads through the Argo Server UI and API.
+Anything those credentials can reach should be treated as reachable by anyone who can use them.
 
-Argo-workflows explicitly allows path traversal where a key containing "../" may allow users to traverse up the "directory structure".
+You should ensure that the credentials provided to your workflow limit access to the artifacts you wish users to be able to access.
+
+In `client` and `sso` [auth modes](argo-server-auth-mode.md), the Argo Server reads the artifact repository's Secret with the requesting user's own Kubernetes permissions.
+That is the user's bearer token in `client` mode, or the service account they are mapped to in `sso` mode.
+So a user who can download artifacts from a namespace can already read that namespace's artifact repository credentials.
+
+### Isolating Namespaces
+
+To keep namespaces apart, give each namespace its own artifact repository, with credentials that can't reach other namespaces' objects:
+
+1. Choose a bucket per namespace, or a key prefix per namespace in a shared bucket.
+1. Create credentials that can only access that bucket or prefix, and store them in a Secret in the namespace.
+1. Create an `artifact-repositories` ConfigMap in the namespace that uses those credentials, as described in [Artifact Repository Ref](artifact-repository-ref.md).
+   Add the `workflows.argoproj.io/default-artifact-repository` annotation so it is used by default.
+   If you use a shared bucket, set `keyFormat` so that keys start with the namespace's prefix.
+
+For example, this AWS S3 policy limits the `team-a` namespace's credentials to its own prefixes in `my-bucket`.
+See [AWS S3 IAM Access](#aws-s3-iam-access) for how to attach a policy.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+      "Resource": [
+        "arn:aws:s3:::my-bucket/team-a/*",
+        "arn:aws:s3:::my-bucket/uploads/team-a/*"
+      ]
+    },
+    {
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::my-bucket",
+      "Condition": {
+        "StringLike": { "s3:prefix": ["team-a/*", "uploads/team-a/*"] }
+      }
+    }
+  ]
+}
+```
+
+[Uploads from the UI](#abandoned-upload-cleanup) are written under `uploads/{namespace}/` regardless of `keyFormat`, so a prefix-scoped policy needs to allow that prefix too.
+A bucket per namespace avoids this.
 
 ### Abandoned Upload Cleanup
 
