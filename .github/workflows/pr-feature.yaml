@@ -21,7 +21,7 @@ jobs:
     steps:
       - name: Harden the runner (Audit all outbound calls)
         if: ${{ vars.disable_harden_runner != 'true' }}
-        uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
 
@@ -45,7 +45,7 @@ jobs:
         with:
           fetch-depth: 50
 
-      - name: Ensure ./.features/pending/*.md addition(s)
+      - name: Ensure ./.features/pending/*.md addition or update
         if: steps.check-type.outputs.is_feat == 'true'
         id: changed-files
         uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
@@ -53,17 +53,17 @@ jobs:
           files: |
             .features/pending/*.md
 
-      - name: No ./.features/*.md addition
-        if: steps.check-type.outputs.is_feat == 'true' && steps.changed-files.outputs.added_files_count == 0
+      - name: No ./.features/*.md addition or update
+        if: steps.check-type.outputs.is_feat == 'true' && steps.changed-files.outputs.any_changed != 'true'
         run: |
-          echo "No feature description was added to the ./.features/pending/ directory for this feature PR."
-          echo "Please add a .md file to the ./.features/pending/ directory."
+          echo "No feature description was added or updated in the ./.features/pending/ directory for this feature PR."
+          echo "Please add a .md file to the ./.features/pending/ directory, or update the pending file of the feature this PR extends."
           echo "See docs/pull-requests.md for more details."
           false
 
       - name: Validate ./.features/*.md changes
-        if: steps.check-type.outputs.is_feat == 'true' && steps.changed-files.outputs.added_files_count > 0
+        if: steps.check-type.outputs.is_feat == 'true' && steps.changed-files.outputs.any_changed == 'true'
         run: |
-          echo "A feature description was added to the ./.features/ directory."
+          echo "A feature description was added or updated in the ./.features/pending/ directory."
           make features-validate \
-            || { echo "New ./.features/*.md file failed validation."; exit 1; }
+            || { echo "./.features/*.md validation failed."; exit 1; }

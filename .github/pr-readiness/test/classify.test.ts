@@ -253,7 +253,7 @@ test('targetsDefaultBranch terminates on a cycle', () => {
 const featureSignal = {
   guidance: 'generic feature guidance',
   stepGuidance: {
-    'No ./.features/*.md addition': 'run make feature-new',
+    'No ./.features/*.md addition or update': 'run make feature-new',
     'Validate ./.features/*.md changes': 'run make features-validate',
   },
 };
@@ -261,7 +261,7 @@ const featureSignal = {
 test('pickStepGuidance returns the failing step guidance', () => {
   const steps = [
     { name: 'Check if feature PR', conclusion: 'success' },
-    { name: 'No ./.features/*.md addition', conclusion: 'failure' },
+    { name: 'No ./.features/*.md addition or update', conclusion: 'failure' },
   ];
   assert.equal(pickStepGuidance(featureSignal, steps), 'run make feature-new');
 });

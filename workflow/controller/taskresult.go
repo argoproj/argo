@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"time"
 
+	apiv1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/client-go/tools/cache"
@@ -55,20 +56,105 @@ func (wfc *WorkflowController) newWorkflowTaskResultInformer(ctx context.Context
 	//nolint:errcheck // the error only happens if the informer was already started, and it hasn't been
 	informer.SetTransform(informerutil.StripManagedFields)
 	//nolint:errcheck // the error only happens if the informer was stopped, and it hasn't even started (https://github.com/kubernetes/client-go/blob/46588f2726fa3e25b1704d6418190f424f95a990/tools/cache/shared_informer.go#L580)
-	informer.AddEventHandler(
-		cache.ResourceEventHandlerFuncs{
-			AddFunc: func(newObj any) {
-				result := newObj.(*wfv1.WorkflowTaskResult)
-				workflow := result.Labels[common.LabelKeyWorkflow]
-				wfc.wfQueue.AddRateLimited(result.Namespace + "/" + workflow)
-			},
-			UpdateFunc: func(old, newObj any) {
-				result := newObj.(*wfv1.WorkflowTaskResult)
-				workflow := result.Labels[common.LabelKeyWorkflow]
-				wfc.wfQueue.AddRateLimited(result.Namespace + "/" + workflow)
-			},
-		})
+	informer.AddEventHandler(wfc.taskResultEventHandlers(ctx))
 	return informer
+}
+
+// taskResultEventHandlers enqueues the result's workflow for every add and update.
+func (wfc *WorkflowController) taskResultEventHandlers(ctx context.Context) cache.ResourceEventHandlerFuncs {
+	return cache.ResourceEventHandlerFuncs{
+		AddFunc: func(newObj any) {
+			result := newObj.(*wfv1.WorkflowTaskResult)
+			workflow := result.Labels[common.LabelKeyWorkflow]
+			wfc.wfQueue.AddRateLimited(result.Namespace + "/" + workflow)
+		},
+		UpdateFunc: func(old, newObj any) {
+			wfc.onWorkflowTaskResultUpdate(ctx, old.(*wfv1.WorkflowTaskResult), newObj.(*wfv1.WorkflowTaskResult))
+		},
+	}
+}
+
+// onWorkflowTaskResultUpdate enqueues the result's workflow. If this update
+// finalizes the outputs and the node's pod has already finished, it uses the
+// completion delay; otherwise the normal rate-limited delay.
+func (wfc *WorkflowController) onWorkflowTaskResultUpdate(ctx context.Context, old, result *wfv1.WorkflowTaskResult) {
+	key := result.Namespace + "/" + result.Labels[common.LabelKeyWorkflow]
+	if wfc.nodeCompletedByTaskResultUpdate(old, result) {
+		wfc.enqueueNodeCompletion(ctx, key, result.OwnerReferences)
+		return
+	}
+	wfc.wfQueue.AddRateLimited(key)
+}
+
+// nodeCompletedByPodUpdate reports whether this pod update just finished the pod and
+// so completes its node, matching when the operator stops waiting: a Failed pod
+// completes the node at once, and a Succeeded pod only once its TaskResult has
+// its final outputs. Every pod writes a placeholder TaskResult before main runs, so
+// a missing one means the TaskResult informer is behind, and the normal delay keeps
+// the operator from completing the node without its outputs.
+// Adds and deletes, including the relist after a restart, have no oldPod and never count.
+func (wfc *WorkflowController) nodeCompletedByPodUpdate(oldPod, newPod *apiv1.Pod) bool {
+	if oldPod == nil || podFinished(oldPod) {
+		return false
+	}
+	switch newPod.Status.Phase {
+	case apiv1.PodFailed:
+		return true
+	case apiv1.PodSucceeded:
+		return wfc.podOutputsFinalized(newPod)
+	default:
+		return false
+	}
+}
+
+// podOutputsFinalized reports whether the pod's TaskResult, named after its node ID,
+// is in the informer cache with its final outputs.
+func (wfc *WorkflowController) podOutputsFinalized(pod *apiv1.Pod) bool {
+	nodeID := pod.Annotations[common.AnnotationKeyNodeID]
+	if nodeID == "" || wfc.taskResultInformer == nil {
+		return false
+	}
+	obj, exists, err := wfc.taskResultInformer.GetIndexer().GetByKey(pod.Namespace + "/" + nodeID)
+	if err != nil || !exists {
+		return false
+	}
+	return outputsFinalized(obj.(*wfv1.WorkflowTaskResult))
+}
+
+// nodeCompletedByTaskResultUpdate reports whether this TaskResult update just
+// finalized the outputs while the node's pod has already finished. If the pod is
+// gone (evicted, or deleted outside Argo) it returns false.
+func (wfc *WorkflowController) nodeCompletedByTaskResultUpdate(old, result *wfv1.WorkflowTaskResult) bool {
+	if wfc.PodController == nil {
+		return false
+	}
+	justFinalized := !outputsFinalized(old) && outputsFinalized(result)
+	if !justFinalized {
+		return false
+	}
+	// The TaskResult is named after the node ID.
+	objs, err := wfc.PodController.GetPodsByIndex(indexes.NodeIDIndex, result.Namespace+"/"+result.Name)
+	if err != nil {
+		return false
+	}
+	for _, obj := range objs {
+		if pod, ok := obj.(*apiv1.Pod); ok && podFinished(pod) {
+			return true
+		}
+	}
+	return false
+}
+
+// podFinished reports whether a pod reached Succeeded or Failed. A pod deleted
+// before finishing does not count.
+func podFinished(pod *apiv1.Pod) bool {
+	return pod.Status.Phase == apiv1.PodSucceeded || pod.Status.Phase == apiv1.PodFailed
+}
+
+// outputsFinalized reports whether the executor has written the TaskResult's final
+// outputs, after main exits, by setting report-outputs-completed to "true".
+func outputsFinalized(result *wfv1.WorkflowTaskResult) bool {
+	return result.Labels[common.LabelKeyReportOutputsCompleted] == "true"
 }
 
 func recentlyDeleted(ctx context.Context, node *wfv1.NodeStatus) bool {
