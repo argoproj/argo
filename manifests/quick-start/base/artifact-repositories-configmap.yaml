@@ -2,9 +2,23 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   # Deprecated in v4.2, use a WorkflowArtifactRepository instead.
-  # This config map is kept to test the deprecated artifactRepositoryRef.configMap and artifactRepositoryRef.key.
+  # This config map is kept to test the deprecated artifactRepositoryRef.configMap, artifactRepositoryRef.key and the default key annotation.
   name: artifact-repositories
+  annotations:
+    workflows.argoproj.io/default-artifact-repository: default-v1
 data:
+  default-v1: |
+    archiveLogs: true
+    s3:
+      bucket: my-bucket
+      endpoint: minio:9000
+      insecure: true
+      accessKeySecret:
+        name: my-minio-cred
+        key: accesskey
+      secretKeySecret:
+        name: my-minio-cred
+        key: secretkey
   my-key: |
     archiveLogs: true
     s3:

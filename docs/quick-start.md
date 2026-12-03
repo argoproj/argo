@@ -32,7 +32,12 @@ Then, copy the commands below to apply the quick-start manifest:
 ```bash
 kubectl create namespace argo
 kubectl apply --server-side -n argo -f "https://github.com/argoproj/argo-workflows/releases/download/${ARGO_WORKFLOWS_VERSION}/quick-start-minimal.yaml"
+kubectl wait --for=condition=Established crd/workflowartifactrepositories.argoproj.io --timeout=60s
+kubectl apply --server-side -n argo -f "https://github.com/argoproj/argo-workflows/releases/download/${ARGO_WORKFLOWS_VERSION}/quick-start-minimal.yaml"
 ```
+
+On a cluster without the CRDs, the first `kubectl apply` creates them and reports "no matches for kind" for the WorkflowArtifactRepositories.
+The second `kubectl apply` creates the WorkflowArtifactRepositories.
 
 ## Install the Argo Workflows CLI
 

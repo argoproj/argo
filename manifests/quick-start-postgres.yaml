@@ -87708,7 +87708,11 @@ spec:
       openAPIV3Schema:
         description: |-
           WorkflowArtifactRepository is an artifact repository that workflows can refer to by name.
-          One named "default" is used by workflows that do not set artifactRepositoryRef.
+          A workflow that does not set artifactRepositoryRef uses the first of these that exists:
+          a WorkflowArtifactRepository named "default" in the workflow's namespace,
+          the deprecated artifact repository config map in the workflow's namespace that has the default annotation,
+          a WorkflowArtifactRepository named "default" in the controller's namespace,
+          then the deprecated artifactRepository in the workflow-controller-configmap.
         properties:
           apiVersion:
             description: |-
@@ -87795,6 +87799,9 @@ spec:
                     type: object
                     x-kubernetes-map-type: atomic
                 type: object
+                x-kubernetes-validations:
+                - message: usernameSecret and passwordSecret are required
+                  rule: has(self.usernameSecret) && has(self.passwordSecret)
               azure:
                 description: Azure stores artifact in an Azure Storage account
                 properties:
@@ -87997,6 +88004,18 @@ spec:
                       a file. Can reference workflow variables
                     type: string
                 type: object
+                x-kubernetes-validations:
+                - message: krbConfigConfigMap, krbServicePrincipalName, krbUsername
+                    and krbRealm are required with krbKeytabSecret
+                  rule: '!has(self.krbKeytabSecret) || (has(self.krbConfigConfigMap)
+                    && has(self.krbServicePrincipalName) && size(self.krbServicePrincipalName)
+                    > 0 && has(self.krbUsername) && size(self.krbUsername) > 0 &&
+                    has(self.krbRealm) && size(self.krbRealm) > 0)'
+                - message: krbConfigConfigMap and krbServicePrincipalName are required
+                    with krbCCacheSecret
+                  rule: '!has(self.krbCCacheSecret) || (has(self.krbConfigConfigMap)
+                    && has(self.krbServicePrincipalName) && size(self.krbServicePrincipalName)
+                    > 0)'
               oss:
                 description: OSS stores artifact in a OSS-compliant object store
                 properties:
@@ -88089,6 +88108,11 @@ spec:
                       based on sdk defaults.
                     type: boolean
                 type: object
+                x-kubernetes-validations:
+                - message: secretKeySecret is required with accessKeySecret unless
+                    useSDKCreds is true
+                  rule: (has(self.useSDKCreds) && self.useSDKCreds) || !has(self.accessKeySecret)
+                    || size(self.accessKeySecret.name) == 0 || has(self.secretKeySecret)
               plugin:
                 description: Plugin stores artifact in a plugin-specific artifact
                   repository
@@ -88308,7 +88332,32 @@ spec:
                       based on sdk defaults.
                     type: boolean
                 type: object
+                x-kubernetes-validations:
+                - message: bucket and endpoint are required
+                  rule: has(self.bucket) && size(self.bucket) > 0 && has(self.endpoint)
+                    && size(self.endpoint) > 0
+                - message: secretKeySecret is required with accessKeySecret
+                  rule: '!has(self.accessKeySecret) || size(self.accessKeySecret.name)
+                    == 0 || has(self.secretKeySecret)'
+                - message: sessionTokenSecret requires accessKeySecret, otherwise
+                    it is ignored
+                  rule: '!has(self.sessionTokenSecret) || size(self.sessionTokenSecret.name)
+                    == 0 || (has(self.accessKeySecret) && size(self.accessKeySecret.name)
+                    > 0)'
+                - message: serverSideCustomerKeySecret and kmsKeyId cannot be set
+                    together
+                  rule: '!has(self.encryptionOptions) || !has(self.encryptionOptions.serverSideCustomerKeySecret)
+                    || !has(self.encryptionOptions.kmsKeyId) || size(self.encryptionOptions.kmsKeyId)
+                    == 0'
+                - message: serverSideCustomerKeySecret requires TLS, so insecure cannot
+                    be true
+                  rule: '!has(self.encryptionOptions) || !has(self.encryptionOptions.serverSideCustomerKeySecret)
+                    || !has(self.insecure) || !self.insecure'
             type: object
+            x-kubernetes-validations:
+            - message: one artifact repository type is required
+              rule: has(self.s3) || has(self.artifactory) || has(self.hdfs) || has(self.oss)
+                || has(self.gcs) || has(self.azure) || has(self.plugin)
         required:
         - metadata
         - spec
@@ -192958,7 +193007,6 @@ rules:
   - workflowtemplates
   - cronworkflows
   - clusterworkflowtemplates
-  - workflowartifactrepositories
   verbs:
   - create
   - get
@@ -192967,6 +193015,12 @@ rules:
   - update
   - patch
   - delete
+- apiGroups:
+  - argoproj.io
+  resources:
+  - workflowartifactrepositories
+  verbs:
+  - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -193214,6 +193268,18 @@ metadata:
 ---
 apiVersion: v1
 data:
+  default-v1: |
+    archiveLogs: true
+    s3:
+      bucket: my-bucket
+      endpoint: minio:9000
+      insecure: true
+      accessKeySecret:
+        name: my-minio-cred
+        key: accesskey
+      secretKeySecret:
+        name: my-minio-cred
+        key: secretkey
   empty: ""
   my-key: |
     archiveLogs: true
@@ -193229,6 +193295,8 @@ data:
         key: secretkey
 kind: ConfigMap
 metadata:
+  annotations:
+    workflows.argoproj.io/default-artifact-repository: default-v1
   name: artifact-repositories
 ---
 apiVersion: v1

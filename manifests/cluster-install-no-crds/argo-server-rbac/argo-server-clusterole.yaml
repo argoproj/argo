@@ -57,7 +57,6 @@ rules:
       - workflowtemplates
       - cronworkflows
       - clusterworkflowtemplates
-      - workflowartifactrepositories
     verbs:
       - create
       - get
@@ -66,3 +65,9 @@ rules:
       - update
       - patch
       - delete
+  - apiGroups:
+      - argoproj.io
+    resources:
+      - workflowartifactrepositories
+    verbs:
+      - get

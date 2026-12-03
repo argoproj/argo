@@ -44,7 +44,7 @@ spec:
     bucket: my-bucket
 ```
 
-and `artifactRepositoryRef` with `key: my-key` is replaced with `name: default`.
+and `artifactRepositoryRef` with `key: my-key` is replaced with `name: my-key`.
 See [Artifact Repository Ref](artifact-repository-ref.md).
 
 [`argo convert`](cli/argo_convert.md) converts artifact repository config maps and `artifactRepositoryRef` keys for you:

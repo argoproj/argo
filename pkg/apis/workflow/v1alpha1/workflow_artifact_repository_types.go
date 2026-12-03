@@ -5,7 +5,11 @@ import (
 )
 
 // WorkflowArtifactRepository is an artifact repository that workflows can refer to by name.
-// One named "default" is used by workflows that do not set artifactRepositoryRef.
+// A workflow that does not set artifactRepositoryRef uses the first of these that exists:
+// a WorkflowArtifactRepository named "default" in the workflow's namespace,
+// the deprecated artifact repository config map in the workflow's namespace that has the default annotation,
+// a WorkflowArtifactRepository named "default" in the controller's namespace,
+// then the deprecated artifactRepository in the workflow-controller-configmap.
 // +genclient
 // +kubebuilder:resource:shortName=wfar
 // +k8s:deepcopy-gen:interfaces=k8s.io/apimachinery/pkg/runtime.Object

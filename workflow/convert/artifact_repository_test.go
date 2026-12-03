@@ -21,6 +21,7 @@ func TestArtifactRepositoryConfigMap(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, out, 2)
 		assert.Equal(t, map[string]string{"parallelism": "10"}, out[0].(*corev1.ConfigMap).Data)
+		assert.Contains(t, cm.Data, "artifactRepository", "the input config map is not modified")
 		repo := out[1].(*wfv1.WorkflowArtifactRepository)
 		assert.Equal(t, "WorkflowArtifactRepository", repo.Kind)
 		assert.Equal(t, "argoproj.io/v1alpha1", repo.APIVersion)
@@ -59,6 +60,17 @@ func TestArtifactRepositoryConfigMap(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, out, 1)
 		assert.Equal(t, "a", out[0].(*wfv1.WorkflowArtifactRepository).Name)
+	})
+	t.Run("DefaultKeyMissing", func(t *testing.T) {
+		cm := &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:        "artifact-repositories",
+				Annotations: map[string]string{"workflows.argoproj.io/default-artifact-repository": "missing"},
+			},
+			Data: map[string]string{"a": "s3:\n  bucket: a\n"},
+		}
+		_, err := ArtifactRepositoryConfigMap(cm)
+		require.ErrorContains(t, err, `default artifact repository "missing" is not a key`)
 	})
 	t.Run("OtherConfigMap", func(t *testing.T) {
 		cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "other"}, Data: map[string]string{"a": "b"}}

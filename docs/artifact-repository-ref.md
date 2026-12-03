@@ -53,7 +53,8 @@ The controller stores the resolved repository in the workflow's `status.artifact
 
 The workflow controller and the Argo Server need `get` on `workflowartifactrepositories`.
 The install manifests grant it.
-If they don't have it, the controller skips WorkflowArtifactRepositories and uses the deprecated config maps instead.
+If they don't have it, a workflow without `artifactRepositoryRef` skips WorkflowArtifactRepositories and uses the deprecated config maps instead.
+A workflow with `artifactRepositoryRef.name` can't resolve its repository.
 
 ## Artifact Repository Config Maps (deprecated)
 

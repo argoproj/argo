@@ -27,12 +27,16 @@ func ArtifactRepositoryConfigMap(cm *corev1.ConfigMap) ([]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		delete(cm.Data, "artifactRepository")
-		return []any{cm, repo}, nil
+		out := cm.DeepCopy()
+		delete(out.Data, "artifactRepository")
+		return []any{out, repo}, nil
 	}
 	defaultKey, ok := cm.Annotations[defaultArtifactRepositoryAnnotation]
 	if !ok && cm.Name != "artifact-repositories" {
 		return []any{cm}, nil
+	}
+	if _, found := cm.Data[defaultKey]; defaultKey != "" && !found {
+		return nil, fmt.Errorf("default artifact repository %q is not a key of config map %q", defaultKey, cm.Name)
 	}
 	var out []any
 	for _, key := range slices.Sorted(maps.Keys(cm.Data)) {
