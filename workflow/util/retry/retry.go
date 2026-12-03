@@ -48,63 +48,37 @@ func RemoveDuplicates(strSlice []string) []string {
 // leaving the retry schedulable when no other host is available.
 const PreferredHostAntiAffinityWeight int32 = 100
 
-// AddHostnamesToPreferredAffinity will add unique hostNames to an existing preferred
-// scheduling term in targetAffinity with key hostSelector, or insert a new one with operator
-// NotIn. Unlike AddHostnamesToAffinity the resulting term is only a preference, so a retry
-// remains schedulable once every eligible host has been tried.
+// AddHostnamesToPreferredAffinity appends a preferred scheduling term that steers the pod away
+// from hostNames. It never merges into a term the user wrote, which would lend that term's other
+// expressions the anti-affinity weight; the scheduler sums separate terms, so nothing is lost.
+// Unlike AddHostnamesToAffinity the term is only a preference, so a retry remains schedulable
+// once every eligible host has been tried.
 func AddHostnamesToPreferredAffinity(hostSelector string, hostNames []string, targetAffinity *apiv1.Affinity) *apiv1.Affinity {
 	if len(hostNames) == 0 {
 		return targetAffinity
 	}
 
-	nodeSelectorRequirement := apiv1.NodeSelectorRequirement{
-		Key:      hostSelector,
-		Operator: apiv1.NodeSelectorOpNotIn,
-		Values:   hostNames,
-	}
-
-	preferredTerm := apiv1.PreferredSchedulingTerm{
-		Weight: PreferredHostAntiAffinityWeight,
-		Preference: apiv1.NodeSelectorTerm{
-			MatchExpressions: []apiv1.NodeSelectorRequirement{nodeSelectorRequirement},
-		},
-	}
-
 	if targetAffinity == nil {
-		return &apiv1.Affinity{
-			NodeAffinity: &apiv1.NodeAffinity{
-				PreferredDuringSchedulingIgnoredDuringExecution: []apiv1.PreferredSchedulingTerm{preferredTerm},
-			},
-		}
+		targetAffinity = &apiv1.Affinity{}
 	}
-
 	if targetAffinity.NodeAffinity == nil {
-		targetAffinity.NodeAffinity = &apiv1.NodeAffinity{
-			PreferredDuringSchedulingIgnoredDuringExecution: []apiv1.PreferredSchedulingTerm{preferredTerm},
-		}
-		return targetAffinity
+		targetAffinity.NodeAffinity = &apiv1.NodeAffinity{}
 	}
 
-	targetTerms := targetAffinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution
-
-	// find an existing term for the same host selector and merge into it
-	for i := range targetTerms {
-		for j := range targetTerms[i].Preference.MatchExpressions {
-			matchExpression := &targetTerms[i].Preference.MatchExpressions[j]
-			if matchExpression.Key == hostSelector && matchExpression.Operator == apiv1.NodeSelectorOpNotIn {
-				matchExpression.Values = RemoveDuplicates(append(matchExpression.Values, hostNames...))
-				// the retry hostnames now ride on this term, so it has to carry the
-				// anti-affinity weight rather than whatever lower weight it was declared with
-				if targetTerms[i].Weight < PreferredHostAntiAffinityWeight {
-					targetTerms[i].Weight = PreferredHostAntiAffinityWeight
-				}
-				return targetAffinity
-			}
-		}
-	}
-
-	targetTerms = append(targetTerms, preferredTerm)
-	targetAffinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution = targetTerms
+	nodeAffinity := targetAffinity.NodeAffinity
+	nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution = append(
+		nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution,
+		apiv1.PreferredSchedulingTerm{
+			Weight: PreferredHostAntiAffinityWeight,
+			Preference: apiv1.NodeSelectorTerm{
+				MatchExpressions: []apiv1.NodeSelectorRequirement{{
+					Key:      hostSelector,
+					Operator: apiv1.NodeSelectorOpNotIn,
+					Values:   hostNames,
+				}},
+			},
+		},
+	)
 
 	return targetAffinity
 }

@@ -442,76 +442,36 @@ func TestAddHostnamesToPreferredAffinity(t *testing.T) {
 		require.Len(t, preferred, 1)
 		assert.Equal(t, expectedRequirement, preferred[0].Preference.MatchExpressions[0])
 	})
-	t.Run("MergesIntoExistingTermForSameSelector", func(t *testing.T) {
-		existingAffinity := &apiv1.Affinity{
-			NodeAffinity: &apiv1.NodeAffinity{
-				PreferredDuringSchedulingIgnoredDuringExecution: []apiv1.PreferredSchedulingTerm{
+	t.Run("KeepsUserTermForSameSelectorSeparate", func(t *testing.T) {
+		userTerm := apiv1.PreferredSchedulingTerm{
+			Weight: 10,
+			Preference: apiv1.NodeSelectorTerm{
+				MatchExpressions: []apiv1.NodeSelectorRequirement{
 					{
-						Weight: PreferredHostAntiAffinityWeight,
-						Preference: apiv1.NodeSelectorTerm{
-							MatchExpressions: []apiv1.NodeSelectorRequirement{
-								{
-									Key:      hostSelector,
-									Operator: apiv1.NodeSelectorOpNotIn,
-									Values:   []string{"hostname1", "hostnameA"},
-								},
-							},
-						},
+						Key:      hostSelector,
+						Operator: apiv1.NodeSelectorOpNotIn,
+						Values:   []string{"hostname1"},
+					},
+					{
+						Key:      "topology.kubernetes.io/zone",
+						Operator: apiv1.NodeSelectorOpIn,
+						Values:   []string{"zone-a"},
 					},
 				},
 			},
 		}
-		targetAffinity := AddHostnamesToPreferredAffinity(hostSelector, hostNames, existingAffinity)
-		preferred := targetAffinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution
-		require.Len(t, preferred, 1, "an existing term for the same selector must be reused")
-		assert.Equal(t,
-			[]string{"hostname1", "hostnameA", "hostnameB", "hostnameC"},
-			preferred[0].Preference.MatchExpressions[0].Values,
-			"hostnameA was already present and must not be duplicated")
-		assert.Equal(t, PreferredHostAntiAffinityWeight, preferred[0].Weight)
-	})
-	t.Run("RaisesWeightOfExistingLowerWeightedTerm", func(t *testing.T) {
 		existingAffinity := &apiv1.Affinity{
 			NodeAffinity: &apiv1.NodeAffinity{
-				PreferredDuringSchedulingIgnoredDuringExecution: []apiv1.PreferredSchedulingTerm{
-					{
-						Weight: 1,
-						Preference: apiv1.NodeSelectorTerm{
-							MatchExpressions: []apiv1.NodeSelectorRequirement{
-								{
-									Key:      hostSelector,
-									Operator: apiv1.NodeSelectorOpNotIn,
-									Values:   []string{"hostname1"},
-								},
-							},
-						},
-					},
-					{
-						Weight: 50,
-						Preference: apiv1.NodeSelectorTerm{
-							MatchExpressions: []apiv1.NodeSelectorRequirement{
-								{
-									Key:      "topology.kubernetes.io/zone",
-									Operator: apiv1.NodeSelectorOpIn,
-									Values:   []string{"zone-a"},
-								},
-							},
-						},
-					},
-				},
+				PreferredDuringSchedulingIgnoredDuringExecution: []apiv1.PreferredSchedulingTerm{*userTerm.DeepCopy()},
 			},
 		}
 		targetAffinity := AddHostnamesToPreferredAffinity(hostSelector, hostNames, existingAffinity)
 		preferred := targetAffinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution
 		require.Len(t, preferred, 2)
-		// merging into a term declared at weight 1 must not leave the retry hostnames
-		// ranked below the user's unrelated weight-50 preference
-		assert.Equal(t, PreferredHostAntiAffinityWeight, preferred[0].Weight,
-			"the merged term must carry the anti-affinity weight, not the weight it was declared with")
-		assert.Equal(t,
-			[]string{"hostname1", "hostnameA", "hostnameB", "hostnameC"},
-			preferred[0].Preference.MatchExpressions[0].Values)
-		assert.Equal(t, int32(50), preferred[1].Weight, "an unrelated preference must keep its own weight")
+		// merging would lend the zone expression the anti-affinity weight
+		assert.Equal(t, userTerm, preferred[0], "the user's term must keep its weight and expressions")
+		assert.Equal(t, PreferredHostAntiAffinityWeight, preferred[1].Weight)
+		assert.Equal(t, []apiv1.NodeSelectorRequirement{expectedRequirement}, preferred[1].Preference.MatchExpressions)
 	})
 	t.Run("AppendsAlongsideUnrelatedTerm", func(t *testing.T) {
 		unrelatedTerm := apiv1.PreferredSchedulingTerm{
