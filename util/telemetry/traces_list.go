@@ -739,14 +739,14 @@ var SpanWorkflow = Span{
 }
 
 // StartWorkflow starts a workflow span
-func (t *Tracing) StartWorkflow(ctx context.Context, traceID trace.TraceID, spanID trace.SpanID, workflowName string, workflowNamespace string) (context.Context, trace.Span) {
+func (t *Tracing) StartWorkflow(ctx context.Context, traceID trace.TraceID, spanID trace.SpanID, links []trace.Link, workflowName string, workflowNamespace string) (context.Context, trace.Span) {
 	ctx = WithTraceID(ctx, traceID)
 	ctx = WithSpanID(ctx, spanID)
 	attribs := []attribute.KeyValue{
 		attribute.String(AttribWorkflowName, workflowName),
 		attribute.String(AttribWorkflowNamespace, workflowNamespace),
 	}
-	return t.tracer.Start(ctx, "workflow", trace.WithAttributes(attribs...), trace.WithSpanKind(trace.SpanKindInternal))
+	return t.tracer.Start(ctx, "workflow", trace.WithAttributes(attribs...), trace.WithSpanKind(trace.SpanKindInternal), trace.WithLinks(links...))
 }
 
 var SpanWorkflowPhase = Span{

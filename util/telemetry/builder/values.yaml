@@ -734,6 +734,10 @@ spans:
       - name: WorkflowNamespace
     root: true
     deterministic: true
+    links: true
+    notes: |
+      In the default `link` mode, this span carries a link to the span in the workflow's trace context annotations, if they are valid.
+      See [Starting a workflow from a traced application](#starting-a-workflow-from-a-traced-application).
   - name: WorkflowPhase
     description: One phase of the lifetime of a workflow
     attributes:

@@ -264,6 +264,13 @@ data:
     port: 8080
     secure: true  # Use a self-signed cert for TLS, default false
 
+  # tracing configures how the controller traces workflows. Tracing itself is turned on with OpenTelemetry environment variables.
+  tracing: |
+    # What the controller does with the otel.workflows.argoproj.io/traceparent and otel.workflows.argoproj.io/tracestate
+    # annotations on a workflow: link (default), parent or off.
+    # See https://argo-workflows.readthedocs.io/en/latest/tracing/#starting-a-workflow-from-a-traced-application
+    traceContext: link
+
   # enable persistence using postgres
   persistence: |
     # Timeout in seconds for establishing a database connection. Default 5s.

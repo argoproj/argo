@@ -6,12 +6,15 @@ import (
 	"strings"
 
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/argoproj/argo-workflows/v4/config"
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	"github.com/argoproj/argo-workflows/v4/util/logging"
 	"github.com/argoproj/argo-workflows/v4/util/telemetry"
 	"github.com/argoproj/argo-workflows/v4/util/wfcontext"
+	"github.com/argoproj/argo-workflows/v4/workflow/common"
 )
 
 func workflowID(name, namespace string) string {
@@ -84,7 +87,32 @@ func (wfs *workflowSpans) deleteNode(id string) {
 	delete(wfs.nodes, id)
 }
 
-func (trc *Tracing) RecordStartWorkflow(ctx context.Context, name, namespace string) context.Context {
+// callerSpanContext returns the span context in the workflow's trace context annotations.
+// It is invalid if the traceparent annotation is missing or malformed.
+// It extracts into a fresh context, so the span active in the controller never leaks in.
+func callerSpanContext(annotations map[string]string) trace.SpanContext {
+	carrier := propagation.MapCarrier{
+		"traceparent": annotations[common.AnnotationKeyTraceParent],
+		"tracestate":  annotations[common.AnnotationKeyTraceState],
+	}
+	return trace.SpanContextFromContext(propagation.TraceContext{}.Extract(context.Background(), carrier))
+}
+
+// childSpanID derives the span ID of a span below the workflow span from the workflow's
+// identity and parts. Two workflows can share a trace in parent mode, so their spans
+// must not get the same IDs just because they have the same name or node IDs.
+func childSpanID(ctx context.Context, parts ...string) trace.SpanID {
+	return telemetry.DeterministicSpanID(append(wfcontext.UIDList(ctx), parts...)...)
+}
+
+// RecordStartWorkflow starts the workflow span. What it does with a valid caller span
+// context in the annotations depends on mode:
+//   - link: the span is a new root with a link to the caller's span
+//   - parent: the span is a child of the caller's span, in the caller's trace
+//   - off: the annotations are ignored
+//
+// Without one, or in off mode, the span is a new root.
+func (trc *Tracing) RecordStartWorkflow(ctx context.Context, name, namespace string, annotations map[string]string, mode config.TraceContextMode) context.Context {
 	logger := logging.RequireLoggerFromContext(ctx)
 	id := workflowID(name, namespace)
 	spans, err := trc.createWorkflow(id)
@@ -92,16 +120,31 @@ func (trc *Tracing) RecordStartWorkflow(ctx context.Context, name, namespace str
 		logger.WithError(err).Error(ctx, "tracing create workflow for start workflow failed")
 		return ctx
 	}
-	var ts trace.TraceState
+	var parent trace.SpanContext
+	var links []trace.Link
+	if mode != config.TraceContextModeOff {
+		if caller := callerSpanContext(annotations); caller.IsValid() {
+			if mode == config.TraceContextModeParent {
+				parent = caller
+			} else {
+				links = []trace.Link{{SpanContext: caller}}
+			}
+		}
+	}
 
-	if ts, err = ts.Insert("workflow", id); err != nil {
+	ts, err := parent.TraceState().Insert("workflow", id)
+	if err != nil {
 		logger.WithError(err).Error(ctx, "tracing StartWorkflow failed")
 		return ctx
 	}
-	traceID := telemetry.DeterministicTraceID(wfcontext.UIDList(ctx)...)
+	// A child of the caller keeps the caller's trace ID; only a new root gets a deterministic one
+	var traceID trace.TraceID
+	if !parent.IsValid() {
+		traceID = telemetry.DeterministicTraceID(wfcontext.UIDList(ctx)...)
+	}
 	spanID := telemetry.DeterministicSpanID(wfcontext.UIDList(ctx)...)
-	ctx = trace.ContextWithRemoteSpanContext(ctx, trace.SpanContext{}.WithTraceState(ts))
-	ctx, span := trc.StartWorkflow(ctx, traceID, spanID, name, namespace)
+	ctx = trace.ContextWithRemoteSpanContext(ctx, parent.WithTraceState(ts))
+	ctx, span := trc.StartWorkflow(ctx, traceID, spanID, links, name, namespace)
 
 	spans.workflow = &span
 	trc.updateWorkflow(id, spans)
@@ -119,7 +162,7 @@ func (trc *Tracing) ChangeWorkflowPhase(ctx context.Context, name, namespace str
 	if wf.phase != nil {
 		(*wf.phase).End()
 	}
-	spanID := telemetry.DeterministicSpanID(name, namespace, string(phase))
+	spanID := childSpanID(ctx, string(phase))
 	_, newSpan := trc.StartWorkflowPhase(ctx, spanID, string(phase))
 	wf.phase = &newSpan
 	trc.updateWorkflow(id, wf)
@@ -215,7 +258,7 @@ func (trc *Tracing) RecordStartNode(ctx context.Context, name, namespace string,
 		logger.WithError(err).Error(ctx, "tracing create node failed")
 		return ctx
 	}
-	spanID := telemetry.DeterministicSpanID(nodeID)
+	spanID := childSpanID(ctx, nodeID)
 	nodeCtx, span := trc.StartNode(ctx, spanID, nodeID, name, namespace, nodeType)
 	node.node = &span
 	wf.updateNode(nodeID, &node)
@@ -260,7 +303,7 @@ func (trc *Tracing) ChangeNodePhase(ctx context.Context, wfID string, nodeID str
 	if phase.Fulfilled(nil) {
 		trc.EndNode(ctx, wfID, nodeID, phase)
 	} else {
-		spanID := telemetry.DeterministicSpanID(nodeID, string(phase))
+		spanID := childSpanID(ctx, nodeID, string(phase))
 		_, span := trc.StartNodePhase(ctx, spanID, nodeID, string(phase), spanOpts...)
 		node.phase = &span
 		wfs.updateNode(nodeID, node)

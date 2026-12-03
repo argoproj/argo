@@ -73,6 +73,10 @@ const (
 	AnnotationKeyTraceID = workflow.WorkflowFullName + "/trace-id"
 	// AnnotationKeySpanID is added as an annotation to workflows and pods for their span-id
 	AnnotationKeySpanID = workflow.WorkflowFullName + "/span-id"
+	// AnnotationKeyTraceParent is set on a workflow by its submitter to the W3C traceparent of the span that started it
+	AnnotationKeyTraceParent = "otel." + workflow.WorkflowFullName + "/traceparent"
+	// AnnotationKeyTraceState is set on a workflow by its submitter to the W3C tracestate that goes with AnnotationKeyTraceParent
+	AnnotationKeyTraceState = "otel." + workflow.WorkflowFullName + "/tracestate"
 
 	// LabelKeyControllerInstanceID is the label the controller will carry forward to workflows/pod labels
 	// for the purposes of workflow segregation

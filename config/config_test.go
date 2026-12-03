@@ -40,3 +40,14 @@ func TestSanitize(t *testing.T) {
 		}
 	}
 }
+
+func TestTracingConfigTraceContext(t *testing.T) {
+	assert.Equal(t, TraceContextModeLink, TracingConfig{}.GetTraceContext(), "link is the default")
+	for _, mode := range []TraceContextMode{"", TraceContextModeLink, TraceContextModeParent, TraceContextModeOff} {
+		require.NoError(t, TracingConfig{TraceContext: mode}.Validate(), mode)
+		if mode != "" {
+			assert.Equal(t, mode, TracingConfig{TraceContext: mode}.GetTraceContext())
+		}
+	}
+	require.Error(t, TracingConfig{TraceContext: "Parent"}.Validate())
+}
