@@ -235,52 +235,63 @@ func TestGatewayRoundtrip_NonSSEStream(t *testing.T) {
 	assert.Equal(t, 2, strings.Count(s, `"message":"message-`))
 }
 
-// The gateway populates ?logOptions.*= query parameters into the embedded
-// k8sproto.PodLogOptions via protoreflect, which derives descriptors from its
-// struct tags. Kubernetes mis-tags the `stream` field (varint for a *string);
-// k8sproto.PodLogOptions corrects the tag. Before that, every log request with
-// logOptions parameters panicked the handler.
-func TestGatewayRoundtrip_LogQueryParamsPopulateK8sOptions(t *testing.T) {
-	server := newGatewayServer(t)
+// The gateway populates ?logOptions.*=, ?listOptions.*= and ?deleteOptions.*=
+// query parameters into the embedded k8sproto wrappers via protoreflect, which
+// derives descriptors from their struct tags.
+func TestGatewayRoundtrip_QueryParamsPopulateK8sOptions(t *testing.T) {
+	tests := []struct {
+		name       string
+		method     string
+		path       string
+		wantStatus int
+		wantBody   string
+	}{
+		{
+			// Kubernetes mis-tags the `stream` field (varint for a *string);
+			// k8sproto.PodLogOptions corrects the tag. Before that, every log
+			// request with logOptions parameters panicked the handler.
+			name:       "log options",
+			method:     http.MethodGet,
+			path:       "/api/v1/workflows/argo/my-wf/log?logOptions.container=main&logOptions.follow=true&logOptions.stream=All",
+			wantStatus: http.StatusOK,
+			wantBody:   "container=main follow=true",
+		},
+		{
+			name:       "list options",
+			method:     http.MethodGet,
+			path:       "/api/v1/workflows/argo?listOptions.labelSelector=a%3Db&listOptions.limit=3&listOptions.resourceVersionMatch=Exact",
+			wantStatus: http.StatusOK,
+			wantBody:   "selector=a=b limit=3 match=Exact",
+		},
+		{
+			// The DeleteOptions then travel over gRPC. Kubernetes tags the
+			// propagationPolicy field (a string type) as varint;
+			// k8sproto.DeleteOptions corrects the tag. Before that, any non-nil
+			// DeleteOptions panicked the protobuf runtime. The fake answers
+			// FailedPrecondition with the options it received.
+			name:       "delete options",
+			method:     http.MethodDelete,
+			path:       "/api/v1/workflows/argo/my-wf?deleteOptions.propagationPolicy=Background",
+			wantStatus: http.StatusBadRequest,
+			wantBody:   "propagationPolicy=Background gracePeriodSeconds=unset",
+		},
+		{
+			// A zero grace period must arrive as set-to-zero, not as unset.
+			name:       "delete options with zero grace period",
+			method:     http.MethodDelete,
+			path:       "/api/v1/workflows/argo/my-wf?deleteOptions.propagationPolicy=Foreground&deleteOptions.gracePeriodSeconds=0",
+			wantStatus: http.StatusBadRequest,
+			wantBody:   "propagationPolicy=Foreground gracePeriodSeconds=0",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := newGatewayServer(t)
 
-	status, _, s := get(t, server, "/api/v1/workflows/argo/my-wf/log?logOptions.container=main&logOptions.follow=true&logOptions.stream=All", false)
+			status, _, body := do(t, server, tt.method, tt.path, false)
 
-	require.Equal(t, http.StatusOK, status, "body: %s", s)
-	assert.Contains(t, s, "container=main follow=true")
-}
-
-// The gateway populates ?listOptions.*= into the embedded k8sproto.ListOptions
-// via protoreflect.
-func TestGatewayRoundtrip_ListQueryParamsPopulateK8sOptions(t *testing.T) {
-	server := newGatewayServer(t)
-
-	status, _, body := get(t, server, "/api/v1/workflows/argo?listOptions.labelSelector=a%3Db&listOptions.limit=3&listOptions.resourceVersionMatch=Exact", false)
-
-	require.Equal(t, http.StatusOK, status, "body: %s", body)
-	assert.Contains(t, body, "selector=a=b limit=3 match=Exact")
-}
-
-// DELETE requests populate ?deleteOptions.*= query parameters into the
-// embedded k8sproto.DeleteOptions, which then travels over gRPC. Kubernetes
-// tags the propagationPolicy field (a string type) as varint;
-// k8sproto.DeleteOptions corrects the tag. Before that, any non-nil
-// DeleteOptions panicked the protobuf runtime.
-func TestGatewayRoundtrip_DeleteQueryParamsPopulateK8sOptions(t *testing.T) {
-	server := newGatewayServer(t)
-
-	status, _, body := do(t, server, http.MethodDelete, "/api/v1/workflows/argo/my-wf?deleteOptions.propagationPolicy=Background", false)
-
-	// The fake answers FailedPrecondition with the options it received.
-	require.Equal(t, http.StatusBadRequest, status, "body: %s", body)
-	assert.Contains(t, body, "propagationPolicy=Background gracePeriodSeconds=unset")
-}
-
-// A zero grace period must arrive as set-to-zero, not as unset.
-func TestGatewayRoundtrip_DeleteQueryParamsZeroGracePeriod(t *testing.T) {
-	server := newGatewayServer(t)
-
-	status, _, body := do(t, server, http.MethodDelete, "/api/v1/workflows/argo/my-wf?deleteOptions.propagationPolicy=Foreground&deleteOptions.gracePeriodSeconds=0", false)
-
-	require.Equal(t, http.StatusBadRequest, status, "body: %s", body)
-	assert.Contains(t, body, "propagationPolicy=Foreground gracePeriodSeconds=0")
+			require.Equal(t, tt.wantStatus, status, "body: %s", body)
+			assert.Contains(t, body, tt.wantBody)
+		})
+	}
 }
