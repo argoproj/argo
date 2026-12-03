@@ -333,19 +333,25 @@ func (s *PooledTaskStatus) State() PooledTaskState {
 // ClaimedAt is the current claim's creation time, on the API server's clock,
 // or nil if no worker holds the task.
 func (s *PooledTaskStatus) ClaimedAt() *metav1.Time {
-	if c := meta.FindStatusCondition(s.Conditions, PooledTaskConditionClaimed); c != nil && c.Status == metav1.ConditionTrue {
-		return &c.LastTransitionTime
-	}
-	return nil
+	return s.trueSince(PooledTaskConditionClaimed)
 }
 
 // InterruptedAt is when the controller interrupted the task, or nil if it
 // hasn't.
 func (s *PooledTaskStatus) InterruptedAt() *metav1.Time {
-	if c := meta.FindStatusCondition(s.Conditions, PooledTaskConditionInterrupted); c != nil && c.Status == metav1.ConditionTrue {
-		return &c.LastTransitionTime
+	return s.trueSince(PooledTaskConditionInterrupted)
+}
+
+// trueSince is a copy of the transition time of the condition of type t, or
+// nil unless it is true. It is a copy because the condition is an element of
+// s.Conditions, which a later transition overwrites in place.
+func (s *PooledTaskStatus) trueSince(t string) *metav1.Time {
+	c := meta.FindStatusCondition(s.Conditions, t)
+	if c == nil || c.Status != metav1.ConditionTrue {
+		return nil
 	}
-	return nil
+	at := c.LastTransitionTime
+	return &at
 }
 
 // Released reports whether a worker released the task and none has claimed

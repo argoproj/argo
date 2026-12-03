@@ -196,8 +196,10 @@ func TestPooledTaskConditions(t *testing.T) {
 	claimed := task.DeepCopy()
 	assert.False(t, task.Enqueue(releasedAt), "a claimed task can't be enqueued")
 	assert.Equal(t, claimed, task, "and keeps its claimant")
+	heldClaimedAt := task.ClaimedAt()
 
 	require.True(t, task.Release(releasedAt))
+	assert.Equal(t, &claimedAt, heldClaimedAt, "a claim time already returned is a copy a release doesn't change")
 	assert.Equal(t, PooledTaskEnqueued, task.State())
 	assert.True(t, task.Released())
 	assert.Nil(t, task.ClaimedAt())
