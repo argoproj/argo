@@ -7,7 +7,9 @@ import (
 	"github.com/argoproj/pkg/stats"
 	"k8s.io/client-go/tools/clientcmd"
 
+	"github.com/argoproj/argo-workflows/v4/util/env"
 	"github.com/argoproj/argo-workflows/v4/util/logging"
+	pprofutil "github.com/argoproj/argo-workflows/v4/util/pprof"
 	"github.com/argoproj/argo-workflows/v4/workflow/executor"
 	"github.com/argoproj/argo-workflows/v4/workflow/executor/tracing"
 )
@@ -56,6 +58,10 @@ func RunHarness(ctx context.Context, clientConfig clientcmd.ClientConfig, varRun
 	}()
 	stats.StartStatsTicker(5 * time.Minute)
 	defer stats.LogStats()
+	// Off unless ARGO_PPROF is set. The aux container outlives the main one,
+	// so a leak here shows up as the container being OOMKilled after the step
+	// has already succeeded, with no in-process evidence of what grew.
+	_ = startPprof(ctx)
 	h := &executor.Harness{
 		Process: process,
 		Source:  &PodSource{VarRunArgo: varRunArgo},
@@ -63,4 +69,24 @@ func RunHarness(ctx context.Context, clientConfig clientcmd.ClientConfig, varRun
 		Role:    role,
 	}
 	return h.Run(ctx)
+}
+
+// startPprof serves the pprof endpoints when ARGO_PPROF is set, and returns
+// the address it bound, or "" when they are off or the port could not be
+// taken. Every init, wait and supervisor container calls it, so when they are
+// off it does nothing and logs nothing.
+func startPprof(ctx context.Context) string {
+	if !pprofutil.Enabled() {
+		return ""
+	}
+	pprofutil.Init(ctx)
+	return pprofutil.ListenLoopback(ctx, pprofPort())
+}
+
+// pprofPort is the port ListenLoopback binds when ARGO_PPROF is set. It is
+// configurable because this process shares a network namespace with the user's
+// own containers and kubelet starts it first, so binding the default here can
+// take it away from one of theirs.
+func pprofPort() string {
+	return env.LookupEnvStringOr("ARGO_PPROF_PORT", "6060")
 }
