@@ -560,7 +560,7 @@ spec:
 	woc.wf.Status.MarkTaskResultComplete(ctx, step1.ID)
 	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
 	woc.operate(ctx)
-	require.Equal(t, wfv1.NodeSucceeded, nodePhase(t, woc.wf, step1.Name), "step-1 completes normally before step-2 gets stuck")
+	require.Equal(t, wfv1.NodeSucceeded, r4NodePhase(woc, step1.Name), "step-1 completes normally before step-2 gets stuck")
 
 	step2, err := woc.wf.GetNodeByName("stuck-task-result[1].step-2")
 	require.NoError(t, err)
@@ -578,7 +578,7 @@ spec:
 	})
 	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
 	woc.operate(ctx)
-	require.Equal(t, wfv1.NodeRunning, nodePhase(t, woc.wf, step2.Name), "the step must be running before it completes")
+	require.Equal(t, wfv1.NodeRunning, r4NodePhase(woc, step2.Name), "the step must be running before it completes")
 
 	// The pod then completed successfully, so the only thing missing is its task result.
 	setPodPhases(ctx, woc, func(n *wfv1.NodeStatus) apiv1.PodPhase {
@@ -682,7 +682,7 @@ spec:
 	setPodPhases(ctx, woc, func(*wfv1.NodeStatus) apiv1.PodPhase { return apiv1.PodRunning }, r4WithReady)
 	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
 	woc.operate(ctx)
-	require.Equal(t, wfv1.NodeRunning, nodePhase(t, woc.wf, daemonStep.Name))
+	require.Equal(t, wfv1.NodeRunning, r4NodePhase(woc, daemonStep.Name))
 	daemonNode, err := woc.wf.GetNodeByName(daemonStep.Name)
 	require.NoError(t, err)
 	require.True(t, daemonNode.IsDaemoned(), "the daemon step must be recorded daemoned before the deadline")
@@ -860,12 +860,4 @@ func rewindDeadline(ctx context.Context, t *testing.T, woc *wfOperationCtx) *wfO
 	fresh := newWorkflowOperationCtx(ctx, woc.wf, woc.controller)
 	fresh.operate(ctx)
 	return fresh
-}
-
-// nodePhase returns the recorded phase of the named node.
-func nodePhase(t *testing.T, wf *wfv1.Workflow, name string) wfv1.NodePhase {
-	t.Helper()
-	node, err := wf.GetNodeByName(name)
-	require.NoError(t, err)
-	return node.Phase
 }
