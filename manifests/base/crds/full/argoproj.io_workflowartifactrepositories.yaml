@@ -113,6 +113,8 @@ spec:
                 x-kubernetes-validations:
                 - message: usernameSecret and passwordSecret are required
                   rule: has(self.usernameSecret) && has(self.passwordSecret)
+                - message: repoURL is required
+                  rule: has(self.repoURL) && size(self.repoURL) > 0
               azure:
                 description: Azure stores artifact in an Azure Storage account
                 properties:
@@ -197,6 +199,9 @@ spec:
                     type: object
                     x-kubernetes-map-type: atomic
                 type: object
+                x-kubernetes-validations:
+                - message: bucket is required
+                  rule: has(self.bucket) && size(self.bucket) > 0
               hdfs:
                 description: HDFS stores artifacts in HDFS
                 properties:
@@ -316,6 +321,8 @@ spec:
                     type: string
                 type: object
                 x-kubernetes-validations:
+                - message: addresses is required
+                  rule: has(self.addresses) && size(self.addresses) > 0
                 - message: krbConfigConfigMap, krbServicePrincipalName, krbUsername
                     and krbRealm are required with krbKeytabSecret
                   rule: '!has(self.krbKeytabSecret) || (has(self.krbConfigConfigMap)
@@ -420,10 +427,11 @@ spec:
                     type: boolean
                 type: object
                 x-kubernetes-validations:
-                - message: secretKeySecret is required with accessKeySecret unless
-                    useSDKCreds is true
+                - message: secretKeySecret with a name is required with accessKeySecret
+                    unless useSDKCreds is true
                   rule: (has(self.useSDKCreds) && self.useSDKCreds) || !has(self.accessKeySecret)
-                    || size(self.accessKeySecret.name) == 0 || has(self.secretKeySecret)
+                    || size(self.accessKeySecret.name) == 0 || (has(self.secretKeySecret)
+                    && size(self.secretKeySecret.name) > 0)
               plugin:
                 description: Plugin stores artifact in a plugin-specific artifact
                   repository
@@ -647,9 +655,10 @@ spec:
                 - message: bucket and endpoint are required
                   rule: has(self.bucket) && size(self.bucket) > 0 && has(self.endpoint)
                     && size(self.endpoint) > 0
-                - message: secretKeySecret is required with accessKeySecret
+                - message: secretKeySecret with a name is required with accessKeySecret
                   rule: '!has(self.accessKeySecret) || size(self.accessKeySecret.name)
-                    == 0 || has(self.secretKeySecret)'
+                    == 0 || (has(self.secretKeySecret) && size(self.secretKeySecret.name)
+                    > 0)'
                 - message: sessionTokenSecret requires accessKeySecret, otherwise
                     it is ignored
                   rule: '!has(self.sessionTokenSecret) || size(self.sessionTokenSecret.name)

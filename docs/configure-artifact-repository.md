@@ -19,7 +19,7 @@ Subsequent sections will show how to use it.
 | S3 | Yes | Yes | Yes |
 
 A workflow uses the WorkflowArtifactRepository named in `artifactRepositoryRef.name`.
-A workflow with the deprecated `artifactRepositoryRef.configMap` or `artifactRepositoryRef.key` uses that entry of the config map instead.
+A workflow with the deprecated `artifactRepositoryRef.configMap` or `artifactRepositoryRef.key` and no `artifactRepositoryRef.name` uses that entry of the config map instead.
 A workflow without `artifactRepositoryRef` uses the [default artifact repository](artifact-repository-ref.md#default-artifact-repository).
 
 ## Security
