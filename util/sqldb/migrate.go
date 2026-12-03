@@ -52,46 +52,38 @@ func Migrate(ctx context.Context, session db.Session, dbType DBType, versionTabl
 			dbIdentifierColumn = "table_catalog"
 		}
 
-		// Check if primary key exists
-		rows, err := session.SQL().Query(
-			fmt.Sprintf("select 1 from information_schema.table_constraints where constraint_type = 'PRIMARY KEY' and table_name = '%s' and %s = ?",
+		// QueryRow.Scan closes the cursor before another statement needs the pool connection.
+		row, err := session.SQL().QueryRow(
+			fmt.Sprintf("select count(*) from information_schema.table_constraints where constraint_type = 'PRIMARY KEY' and table_name = '%s' and %s = ?",
 				versionTableName, dbIdentifierColumn),
 			session.Name())
 		if err != nil {
 			return err
 		}
-		defer func() {
-			tmpErr := rows.Close()
-			if err == nil {
-				err = tmpErr
-			}
-		}()
-		if !rows.Next() {
+		var primaryKeys int
+		if err = row.Scan(&primaryKeys); err != nil {
+			return err
+		}
+		if primaryKeys == 0 {
 			_, alterErr := session.SQL().Exec(fmt.Sprintf("alter table %s add primary key(schema_version)", versionTableName))
 			if alterErr != nil {
 				return alterErr
 			}
-		} else if rowsErr := rows.Err(); rowsErr != nil {
-			return rowsErr
 		}
 
-		rs, err := session.SQL().Query(fmt.Sprintf("select schema_version from %s", versionTableName))
+		row, err = session.SQL().QueryRow(fmt.Sprintf("select count(*) from %s", versionTableName))
 		if err != nil {
 			return err
 		}
-		defer func() {
-			tmpErr := rs.Close()
-			if err == nil {
-				err = tmpErr
-			}
-		}()
-		if !rs.Next() {
+		var versions int
+		if err = row.Scan(&versions); err != nil {
+			return err
+		}
+		if versions == 0 {
 			_, err := session.SQL().Exec(fmt.Sprintf("insert into %s values(-1)", versionTableName))
 			if err != nil {
 				return err
 			}
-		} else if err := rs.Err(); err != nil {
-			return err
 		}
 	}
 

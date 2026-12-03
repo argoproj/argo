@@ -53,8 +53,8 @@ func MySQL(ctx context.Context, t *testing.T, v sqldb.MySQLVariant, args ...stri
 func start(ctx context.Context, t *testing.T, req testcontainers.ContainerRequest) config.DatabaseConfig {
 	t.Helper()
 	c, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{ContainerRequest: req, Started: true})
+	testcontainers.CleanupContainer(t, c)
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, testcontainers.TerminateContainer(c)) })
 	endpoint, err := c.Endpoint(ctx, "")
 	require.NoError(t, err)
 	host, port, err := net.SplitHostPort(endpoint)

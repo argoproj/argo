@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/suite"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
@@ -151,7 +152,7 @@ func (s *SQLDBMemoizeSuite) assertDBCacheEntry(ctx context.Context, key, maxAge 
 // assertNoConfigMap verifies the controller did NOT fall back to creating a ConfigMap cache.
 func (s *SQLDBMemoizeSuite) assertNoConfigMap(ctx context.Context, name string) {
 	_, err := s.KubeClient.CoreV1().ConfigMaps(fixtures.Namespace).Get(ctx, name, metav1.GetOptions{})
-	s.Error(err, "ConfigMap %q should not exist when SQL memoization is configured", name)
+	s.True(apierrors.IsNotFound(err), "expected ConfigMap %q to be absent when SQL memoization is configured, got: %v", name, err)
 }
 
 func TestSQLDBMemoizeSuite(t *testing.T) {
