@@ -76,6 +76,10 @@ type loopConfig struct {
 	// Namespace is the pool pod's namespace, an attribute of each task's
 	// span. Empty if unknown.
 	Namespace string
+	// WorkingDir is main's own working directory, its container's
+	// workingDir, which every task's command runs in, as a pod's main
+	// container runs there. Empty to inherit main's.
+	WorkingDir string
 }
 
 // runLoopCommand is `emissary --loop`: runLoop, configured from the
@@ -95,6 +99,10 @@ func runLoopCommand(ctx context.Context) error {
 		}
 	}()
 	namespace, _ := os.ReadFile("/var/run/secrets/kubernetes.io/serviceaccount/namespace")
+	workingDir, wdErr := os.Getwd()
+	if wdErr != nil {
+		return fmt.Errorf("get the working directory: %w", wdErr)
+	}
 	return runLoop(ctx, loopConfig{
 		Base:           wfexecutor.PodPaths(),
 		ReleaseReserve: reserve,
@@ -103,6 +111,7 @@ func runLoopCommand(ctx context.Context) error {
 		Sweep:          poolpod.Sweep,
 		Tracer:         tracer,
 		Namespace:      string(namespace),
+		WorkingDir:     workingDir,
 	})
 }
 
@@ -249,6 +258,15 @@ func (cfg loopConfig) runTask(ctx context.Context, run *poolpod.Run) (code int, 
 	if err = poolpod.MakeSharedDir(workDir); err != nil {
 		return failed(fmt.Errorf("create %s: %w", workDir, err))
 	}
+	// The worker empties main's emptyDir volumes between tasks, and keeps a
+	// template's workingDir, but can't know an image's WORKDIR: one beneath
+	// an emptyDir's mount point is gone, and is made again, empty, as the
+	// container runtime makes it for a pod.
+	if cfg.WorkingDir != "" {
+		if err = os.MkdirAll(cfg.WorkingDir, 0o755); err != nil {
+			return failed(fmt.Errorf("create the working directory %s: %w", cfg.WorkingDir, err))
+		}
+	}
 
 	iso := poolpod.NewIsolation(cfg.volumes(spec.Template))
 	// After the command's processes are gone and its outputs are staged:
@@ -286,6 +304,7 @@ func (cfg loopConfig) runTask(ctx context.Context, run *poolpod.Run) (code int, 
 		Command:             command,
 		Env:                 env,
 		IncludeScriptOutput: spec.IncludeScriptOutput,
+		Dir:                 cfg.WorkingDir,
 		WorkDir:             workDir,
 		OnStart: func(int) {
 			stopWatch = cfg.watchStop(ctx, run)

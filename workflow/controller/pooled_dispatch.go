@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"go.opentelemetry.io/otel/propagation"
@@ -304,6 +305,7 @@ func (pb *podBuilder) buildPooledTask(ctx context.Context, workflowTemplateName 
 	if err = applyMainContainerDefaults(mainCtrs, tmpl, in.mainContainerDefaults); err != nil {
 		return nil, err
 	}
+	withDefaultCommand(tmpl, mainCtrs[0])
 	if debugPauseRequested(mainCtrs) {
 		activeDeadlineSeconds = nil
 	}
@@ -382,6 +384,29 @@ func (pb *podBuilder) buildPooledTask(ctx context.Context, workflowTemplateName 
 		Pool:         *spec,
 		Dispatch:     d,
 	}, nil
+}
+
+// withDefaultCommand gives tmpl's main container the command and arguments
+// of c, the same container with the controller's main container defaults
+// merged in, where it has none of its own: the worker runs the command and
+// arguments of the template it is given, and a pod's main container gets
+// them from the defaults. A script with a source keeps its own arguments, as
+// a pod's main container always has the script's path among them, so the
+// defaults' never apply.
+func withDefaultCommand(tmpl *wfv1.Template, c apiv1.Container) {
+	tc := tmpl.Container
+	if tmpl.Script != nil {
+		tc = &tmpl.Script.Container
+	}
+	if tc == nil {
+		return
+	}
+	if len(tc.Command) == 0 {
+		tc.Command = slices.Clone(c.Command)
+	}
+	if len(tc.Args) == 0 && (tmpl.Script == nil || tmpl.Script.Source == "") {
+		tc.Args = slices.Clone(c.Args)
+	}
 }
 
 // pooledCommand is the command a pooled task's main container c, with the
