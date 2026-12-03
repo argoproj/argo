@@ -62,6 +62,7 @@ The file name isn't used by the tooling, it just needs to be unique to avoid col
 Edit the file to describe your feature: the issue number is required, and the `Component` field must match one of the components in `hack/featuregen/components.go`.
 Validate the file with `make features-validate` (also run by `pre-commit`), and preview its release notes entry with `make features-preview`.
 Include the file in your PR.
+If your PR extends a feature that has not been released yet, update that feature's existing file in `.features/pending/` instead of adding a new one, so the release notes get a single entry.
 
 ## Opening the PR
 
