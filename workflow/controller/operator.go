@@ -386,13 +386,31 @@ func (woc *wfOperationCtx) operate(ctx context.Context) {
 		}
 
 		if !podReconciliationCompleted {
-			woc.log.WithField("workflow", woc.wf.ObjectMeta.Name).Info(reconcileCtx, "pod reconciliation didn't complete, will retry")
+			if !woc.workflowDeadlineExceeded() {
+				// A task result that is merely slow is still retried: only an
+				// expired deadline fails the workflow.
+				woc.log.WithField("workflow", woc.wf.ObjectMeta.Name).Info(reconcileCtx, "pod reconciliation didn't complete, will retry")
+				woc.requeue()
+				return
+			}
+			// A deadline that a task result which can never arrive is able to
+			// switch off is not a bound (#17380): fail the workflow at its
+			// deadline instead of retrying it forever.
+			//
+			// This only fails the nodes, and then deliberately carries on to the
+			// normal tail below: it finalizes the boundaries, runs the exit
+			// handlers, deletes the PVCs and only then marks the workflow failed.
+			// Completing the workflow here would skip all of that, because every
+			// later operation returns at the completed-workflow guard.
+			woc.failNodesAfterDeadline(reconcileCtx)
 			woc.requeue()
-			return
 		}
 	}
 
 	if woc.ShouldSuspend() && !woc.GetShutdownStrategy().Enabled() {
+		// A suspended workflow waits to be resumed whether or not its deadline has
+		// passed, exactly as it did before: failNodesAfterDeadline has settled its
+		// nodes above, so it finishes as soon as it is resumed, like any other.
 		woc.log.Info(ctx, "workflow suspended")
 		return
 	}
@@ -687,6 +705,12 @@ func (woc *wfOperationCtx) getWorkflowDeadline() *time.Time {
 	startedAt := woc.wf.Status.StartedAt.Truncate(time.Second)
 	deadline := startedAt.Add(time.Duration(*woc.execWf.Spec.ActiveDeadlineSeconds) * time.Second).UTC()
 	return &deadline
+}
+
+// workflowDeadlineExceeded reports whether the workflow's activeDeadlineSeconds
+// has elapsed, i.e. whether the workflow should already have been terminated.
+func (woc *wfOperationCtx) workflowDeadlineExceeded() bool {
+	return woc.workflowDeadline != nil && time.Now().UTC().After(*woc.workflowDeadline)
 }
 
 // setGlobalParameters sets the globalParam map with global parameters
@@ -1106,7 +1130,7 @@ func (woc *wfOperationCtx) processNodeRetries(ctx context.Context, node *wfv1.No
 		return woc.markNodePhase(ctx, node.Name, wfv1.NodeSucceeded), true, nil
 	}
 
-	if woc.GetShutdownStrategy().Enabled() || (woc.workflowDeadline != nil && time.Now().UTC().After(*woc.workflowDeadline)) {
+	if woc.GetShutdownStrategy().Enabled() || woc.workflowDeadlineExceeded() {
 		var message string
 		if woc.GetShutdownStrategy().Enabled() {
 			message = fmt.Sprintf("Stopped with strategy '%s'", woc.GetShutdownStrategy())
@@ -1454,6 +1478,87 @@ func (woc *wfOperationCtx) shouldPrintPodSpec(node *wfv1.NodeStatus) bool {
 		(woc.controller.Config.PodSpecLogStrategy.FailedPod && node.FailedOrError())
 }
 
+// failNodesAfterDeadline fails every unfinished node of a workflow whose deadline
+// has passed while its pods could not be reconciled, which happens when a task
+// result can never arrive: the pod's aux container reported a non-retryable
+// failure to the API server and gave up, so podReconciliation reports an
+// incomplete task result on every operation and the
+// `pod reconciliation didn't complete, will retry` path requeues the workflow
+// forever (#17380).
+//
+// It does not complete the workflow itself, so that the exit handlers still run
+// and the PVCs are still deleted by the normal tail of operate(); see the call
+// site. Three things are undone here that would otherwise keep the workflow
+// Running, so the deadline is a bound rather than a switch a stuck task result
+// can turn off:
+//
+//   - the node with the stuck task result is failed — and only nodes that run
+//     a pod, plus anything else whose task result is incomplete. Boundary nodes
+//     (Steps/DAG/StepGroup) are deliberately left to reconcileTemplate below,
+//     which fails them off their failed child and so produces the same
+//     "child '<id>' failed" workflow message the ordinary deadline path does.
+//     The pods themselves were already terminated in the podReconciliation pass
+//     that reported the incomplete task result: applyExecutionControl runs for
+//     every pod on every operation, deadline included, so failing the node is
+//     all that is left;
+//   - a task result that can never arrive is force-marked complete, because a
+//     node whose task result is unsynced is not fulfilled and markWorkflowPhase
+//     would refuse to complete the workflow at all (checkTaskResultsInProgress);
+//   - daemoned children are stopped from their boundary, because a daemon counts
+//     as fulfilled while it runs and so is skipped here, while markWorkflowPhase
+//     refuses to complete a workflow that still has daemon nodes and its
+//     root-level fallback cannot reach a daemon nested under a Steps or DAG node.
+//
+// Exit-handler nodes are left alone, matching the deadline semantics everywhere
+// else.
+func (woc *wfOperationCtx) failNodesAfterDeadline(ctx context.Context) {
+	nodes := woc.wf.Status.Nodes
+	// Stop daemons in their own pass before failing anything: killDaemonedChildren
+	// writes to this very map, so failing nodes while ranging over it would
+	// observe those writes in map order — a daemon could be failed while it is
+	// still running (visited before the boundary that stops it), or be failed
+	// again after it was recorded Succeeded (a transition markNodePhase refuses
+	// and logs as an error).
+	for _, node := range nodes {
+		if node.IsPartOfExitHandler(ctx, nodes) {
+			continue
+		}
+		woc.killDaemonedChildren(ctx, node.ID)
+	}
+	for _, node := range nodes {
+		if node.IsPartOfExitHandler(ctx, nodes) {
+			continue
+		}
+		if node.Fulfilled() {
+			continue
+		}
+		taskResultIncomplete := woc.wf.Status.IsTaskResultIncomplete(node.ID)
+		if taskResultIncomplete {
+			woc.log.WithField("nodeID", node.ID).Warn(ctx, "Marking task result as completed because the workflow exceeded its deadline while its task result was incomplete")
+			woc.wf.Status.MarkTaskResultComplete(ctx, node.ID)
+		}
+		if node.Succeeded() {
+			// A daemon stopped above completes Succeeded, as killDaemonedChildren
+			// records it: its exit code carries no failure meaning because the
+			// controller killed it, and markNodePhase would refuse the transition.
+			continue
+		}
+		if node.Type != wfv1.NodeTypePod && !taskResultIncomplete {
+			// A boundary node is left unfinished on purpose: reconcileTemplate
+			// below drives it to completion off its failed children, which
+			// yields the "child '<id>' failed" workflow message the ordinary
+			// deadline path produces, rather than the pod-level message. A
+			// pending or suspended node without a pod was already failed by
+			// failNodesWithoutCreatedPodsAfterDeadlineOrShutdown before this.
+			continue
+		}
+		woc.markNodePhase(ctx, node.Name, wfv1.NodeFailed, "Step exceeded its deadline")
+	}
+	if !woc.wf.Status.Phase.Completed() {
+		woc.eventRecorder.Event(woc.wf, apiv1.EventTypeWarning, "WorkflowTimedOut", "Workflow exceeded its deadline")
+	}
+}
+
 // failNodesWithoutCreatedPodsAfterDeadlineOrShutdown mark the nodes without created pods failed when shutting down or exceeding deadline.
 func (woc *wfOperationCtx) failNodesWithoutCreatedPodsAfterDeadlineOrShutdown(ctx context.Context) {
 	nodes := woc.wf.Status.Nodes
@@ -1491,8 +1596,7 @@ func (woc *wfOperationCtx) failNodesWithoutCreatedPodsAfterDeadlineOrShutdown(ct
 		}
 
 		// fail pending and suspended nodes that are not part of exit handler when exceeding deadline
-		deadlineExceeded := woc.workflowDeadline != nil && time.Now().UTC().After(*woc.workflowDeadline)
-		if deadlineExceeded && !node.IsPartOfExitHandler(ctx, nodes) && (node.Phase == wfv1.NodePending || node.IsActiveSuspendNode()) {
+		if woc.workflowDeadlineExceeded() && !node.IsPartOfExitHandler(ctx, nodes) && (node.Phase == wfv1.NodePending || node.IsActiveSuspendNode()) {
 			message := "Step exceeded its deadline"
 			woc.markNodePhase(ctx, node.Name, wfv1.NodeFailed, message)
 			continue

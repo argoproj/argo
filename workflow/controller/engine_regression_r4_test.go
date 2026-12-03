@@ -76,9 +76,18 @@ func r4PodForNode(nodeName string) func(*apiv1.Pod) bool {
 // r4WithReady marks every container of the pod Ready and Running, as a
 // kubelet report for a live container would; this is what makes
 // assessNodeStatus mark a daemon node Daemoned.
+//
+// The aux containers (wait/supervisor/init) are skipped, because a running one
+// keeps a completed pod's node out of a terminal phase: tests that need a pod
+// to complete — a deadline test whose step's task result never arrives
+// (#17380), or one that stops a daemon — must not report them as running.
 func r4WithReady(pod *apiv1.Pod, _ *wfOperationCtx) {
 	pod.Status.ContainerStatuses = nil
 	for _, c := range pod.Spec.Containers {
+		switch c.Name {
+		case common.WaitContainerName, common.SupervisorContainerName, common.InitContainerName:
+			continue
+		}
 		pod.Status.ContainerStatuses = append(pod.Status.ContainerStatuses, apiv1.ContainerStatus{
 			Name:  c.Name,
 			Ready: true,
