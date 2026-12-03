@@ -38,8 +38,14 @@ The telemetry quick-start manifest installs Argo Workflows together with an Open
 
 ```bash
 kubectl create namespace argo
-kubectl apply -n argo --server-side -f https://raw.githubusercontent.com/argoproj/argo-workflows/main/manifests/quick-start-telemetry.yaml
+kubectl apply -n argo --server-side -f https://raw.githubusercontent.com/argoproj/argo-workflows/main/manifests/quick-start-telemetry.yaml || {
+  kubectl wait --for=condition=Established crd/workflowartifactrepositories.argoproj.io --timeout=60s
+  kubectl apply -n argo --server-side -f https://raw.githubusercontent.com/argoproj/argo-workflows/main/manifests/quick-start-telemetry.yaml
+}
 ```
+
+On a cluster without the CRDs, the first `kubectl apply` creates them and reports "no matches for kind" for the WorkflowArtifactRepositories.
+When the first `kubectl apply` fails, the commands wait for the WorkflowArtifactRepository CRD and apply the manifest again, which creates the WorkflowArtifactRepositories.
 
 Wait for all pods to be ready:
 
