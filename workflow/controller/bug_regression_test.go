@@ -679,7 +679,7 @@ spec:
 	daemonStep, err := woc.wf.GetNodeByName("stuck-with-daemon[0].daemon-step")
 	require.NoError(t, err)
 	injectPlaceholderTaskResult(ctx, t, woc, daemonStep.ID)
-	setPodPhases(ctx, woc, func(*wfv1.NodeStatus) apiv1.PodPhase { return apiv1.PodRunning }, withReadyContainers())
+	setPodPhases(ctx, woc, func(*wfv1.NodeStatus) apiv1.PodPhase { return apiv1.PodRunning }, r4WithReady)
 	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
 	woc.operate(ctx)
 	require.Equal(t, wfv1.NodeRunning, nodePhase(t, woc.wf, daemonStep.Name))
@@ -850,35 +850,6 @@ spec:
 
 	require.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase, "a suspended workflow whose pods reconciled is still waiting to be resumed")
 	assert.NotEqual(t, "true", woc.wf.Labels[common.LabelKeyCompleted], "suspension must still stop the workflow from completing")
-}
-
-// withReadyContainers synthesizes what a kubelet reports for a running pod, so
-// that assessNodeStatus records a daemon template's node as daemoned: a node
-// becomes daemoned only once every container of its pod is ready. Only the main
-// containers are reported — a running aux (wait/supervisor) container keeps a
-// completed pod's node out of a terminal phase, which is a different scenario
-// from the one these tests build.
-//
-// It is a `with` for setPodPhases. Note that setPodPhases marks the task result
-// complete for a pod it moves to Succeeded, but that does not undo the stuck
-// state these tests build: the placeholder from injectPlaceholderTaskResult is
-// still labelled report-outputs-completed=false, so taskResultReconciliation
-// marks the result incomplete again on the next operate (#17380).
-func withReadyContainers() with {
-	return func(pod *apiv1.Pod, _ *wfOperationCtx) {
-		pod.Status.ContainerStatuses = nil
-		for _, ctr := range pod.Spec.Containers {
-			switch ctr.Name {
-			case common.WaitContainerName, common.SupervisorContainerName, common.InitContainerName:
-				continue
-			}
-			pod.Status.ContainerStatuses = append(pod.Status.ContainerStatuses, apiv1.ContainerStatus{
-				Name:  ctr.Name,
-				Ready: true,
-				State: apiv1.ContainerState{Running: &apiv1.ContainerStateRunning{}},
-			})
-		}
-	}
 }
 
 // rewindDeadline moves the workflow's start far enough into the past that its
