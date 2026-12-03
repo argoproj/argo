@@ -198,7 +198,7 @@ jobs:
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
-          cosign-release: 'v2.6.5'
+          cosign-release: 'v2.6.6'
 
       - name: Push Multiarch Image
         env:
@@ -437,7 +437,7 @@ jobs:
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
-          cosign-release: 'v2.6.5'
+          cosign-release: 'v2.6.6'
       # https://stackoverflow.com/questions/58033366/how-to-get-current-branch-within-github-actions
       - run: |
           if [ ${GITHUB_REF##*/} = main ]; then
