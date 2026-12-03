@@ -47,9 +47,9 @@
       "id": "features",
       "match": { "check": "feature-pr-handling" },
       "title": "Feature description (.features/)",
-      "guidance": "Feature PRs need a valid `.features/pending/*.md` file. Run `make feature-new` to create one, edit it, then check it with `make features-validate`.",
+      "guidance": "Feature PRs need a valid `.features/pending/*.md` file. Run `make feature-new` to create one, or update the existing pending file of the unreleased feature this PR extends, then check it with `make features-validate`.",
       "stepGuidance": {
-        "No ./.features/*.md addition": "This is a `feat:` PR but no feature description file was added. Run `make feature-new` and edit the generated file under `.features/pending/`.",
+        "No ./.features/*.md addition or update": "This is a `feat:` PR but no feature description file was added or updated. If this PR extends an unreleased feature, update its existing file under `.features/pending/`; otherwise run `make feature-new` and edit the generated file.",
         "Validate ./.features/*.md changes": "Your `.features/pending/*.md` file failed validation. Run `make features-validate` locally and fix the reported problems."
       }
     },
