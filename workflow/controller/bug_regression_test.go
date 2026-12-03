@@ -551,7 +551,7 @@ spec:
 
 	// step-1 finishes normally: its pod succeeds and its task result arrives, so
 	// the node is fulfilled and the workflow moves on to step-2.
-	setPodPhasesForTest(ctx, t, controller, woc, func(n *wfv1.NodeStatus) apiv1.PodPhase {
+	setPodPhases(ctx, woc, func(n *wfv1.NodeStatus) apiv1.PodPhase {
 		if strings.Contains(n.Name, "step-1") {
 			return apiv1.PodSucceeded
 		}
@@ -570,7 +570,7 @@ spec:
 	injectPlaceholderTaskResult(ctx, t, woc, step2.ID)
 
 	// The step runs, so its node is recorded Running.
-	setPodPhasesForTest(ctx, t, controller, woc, func(n *wfv1.NodeStatus) apiv1.PodPhase {
+	setPodPhases(ctx, woc, func(n *wfv1.NodeStatus) apiv1.PodPhase {
 		if strings.Contains(n.Name, "step-2") {
 			return apiv1.PodRunning
 		}
@@ -581,7 +581,7 @@ spec:
 	require.Equal(t, wfv1.NodeRunning, nodePhase(t, woc.wf, step2.Name), "the step must be running before it completes")
 
 	// The pod then completed successfully, so the only thing missing is its task result.
-	setPodPhasesForTest(ctx, t, controller, woc, func(n *wfv1.NodeStatus) apiv1.PodPhase {
+	setPodPhases(ctx, woc, func(n *wfv1.NodeStatus) apiv1.PodPhase {
 		if strings.Contains(n.Name, "step-2") {
 			return apiv1.PodSucceeded
 		}
@@ -679,7 +679,7 @@ spec:
 	daemonStep, err := woc.wf.GetNodeByName("stuck-with-daemon[0].daemon-step")
 	require.NoError(t, err)
 	injectPlaceholderTaskResult(ctx, t, woc, daemonStep.ID)
-	setPodPhasesForTest(ctx, t, controller, woc, func(*wfv1.NodeStatus) apiv1.PodPhase { return apiv1.PodRunning }, withReadyContainers())
+	setPodPhases(ctx, woc, func(*wfv1.NodeStatus) apiv1.PodPhase { return apiv1.PodRunning }, withReadyContainers())
 	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
 	woc.operate(ctx)
 	require.Equal(t, wfv1.NodeRunning, nodePhase(t, woc.wf, daemonStep.Name))
@@ -688,7 +688,7 @@ spec:
 	require.True(t, daemonNode.IsDaemoned(), "the daemon step must be recorded daemoned before the deadline")
 
 	// Only the stuck step's pod completes; the daemon keeps running.
-	setPodPhasesForTest(ctx, t, controller, woc, func(n *wfv1.NodeStatus) apiv1.PodPhase {
+	setPodPhases(ctx, woc, func(n *wfv1.NodeStatus) apiv1.PodPhase {
 		if strings.Contains(n.Name, "stuck-step") {
 			return apiv1.PodSucceeded
 		}
@@ -736,7 +736,7 @@ func TestBug_DeadlineRunsExitHandlerWithUnreconcilableTaskResult(t *testing.T) {
 	require.NotNil(t, onExit, "the exit handler must have been started by the deadline path")
 
 	// The exit handler's pod completes normally.
-	setPodPhasesForTest(ctx, t, woc.controller, woc, func(*wfv1.NodeStatus) apiv1.PodPhase { return apiv1.PodSucceeded })
+	setPodPhases(ctx, woc, func(*wfv1.NodeStatus) apiv1.PodPhase { return apiv1.PodSucceeded })
 	woc.wf.Status.MarkTaskResultComplete(ctx, onExit.ID)
 	for range 3 {
 		woc = newWorkflowOperationCtx(ctx, woc.wf, woc.controller)
@@ -812,8 +812,8 @@ func TestBug_DeadlineWithUnreconcilableTaskResultWhileSuspended(t *testing.T) {
 
 // TestBug_SuspendedWorkflowPastDeadlineStillWaits bounds the fix above: a
 // suspended workflow whose pods reconciled normally must still wait to be
-// resumed, even once its deadline has passed. Only a workflow whose nodes were
-// failed at its deadline is allowed past the suspension check.
+// resumed, even once its deadline has passed. Suspension is not weakened for an
+// expired workflow: it completes when it is resumed, like any other.
 func TestBug_SuspendedWorkflowPastDeadlineStillWaits(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
 	wf := wfv1.MustUnmarshalWorkflow(`
@@ -852,46 +852,20 @@ spec:
 	assert.NotEqual(t, "true", woc.wf.Labels[common.LabelKeyCompleted], "suspension must still stop the workflow from completing")
 }
 
-// setPodPhasesForTest moves each workflow pod to the phase decide returns for its
-// node, like a pod controller would, and waits for the pod informer to catch up
-// so the next operate sees it. An empty phase leaves the pod alone. It never
-// touches task results: unlike setPodPhases it lets a test leave a pod that
-// succeeded with its task result permanently incomplete (#17380).
-func setPodPhasesForTest(ctx context.Context, t *testing.T, controller *WorkflowController, woc *wfOperationCtx, decide func(node *wfv1.NodeStatus) apiv1.PodPhase, opts ...func(pod *apiv1.Pod)) {
-	t.Helper()
-	pods, err := listPods(ctx, woc)
-	require.NoError(t, err)
-	require.NotEmpty(t, pods.Items)
-	for i := range pods.Items {
-		pod := pods.Items[i]
-		node, ok := woc.wf.Status.Nodes[woc.nodeID(&pod)]
-		if !ok {
-			continue
-		}
-		phase := decide(&node)
-		if phase == "" || pod.Status.Phase == phase {
-			continue
-		}
-		pod.Status.Phase = phase
-		for _, opt := range opts {
-			opt(&pod)
-		}
-		updated, err := controller.kubeclientset.CoreV1().Pods(pod.Namespace).Update(ctx, &pod, metav1.UpdateOptions{})
-		require.NoError(t, err)
-		waitForInformer(ctx, controller.PodController.TestingPodInformer(), updated, func(obj any) bool {
-			return obj.(*apiv1.Pod).Status.Phase == phase
-		})
-	}
-}
-
 // withReadyContainers synthesizes what a kubelet reports for a running pod, so
 // that assessNodeStatus records a daemon template's node as daemoned: a node
 // becomes daemoned only once every container of its pod is ready. Only the main
 // containers are reported — a running aux (wait/supervisor) container keeps a
 // completed pod's node out of a terminal phase, which is a different scenario
 // from the one these tests build.
-func withReadyContainers() func(pod *apiv1.Pod) {
-	return func(pod *apiv1.Pod) {
+//
+// It is a `with` for setPodPhases. Note that setPodPhases marks the task result
+// complete for a pod it moves to Succeeded, but that does not undo the stuck
+// state these tests build: the placeholder from injectPlaceholderTaskResult is
+// still labelled report-outputs-completed=false, so taskResultReconciliation
+// marks the result incomplete again on the next operate (#17380).
+func withReadyContainers() with {
+	return func(pod *apiv1.Pod, _ *wfOperationCtx) {
 		pod.Status.ContainerStatuses = nil
 		for _, ctr := range pod.Spec.Containers {
 			switch ctr.Name {

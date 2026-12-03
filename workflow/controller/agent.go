@@ -74,7 +74,7 @@ func (woc *wfOperationCtx) canRecreateAgentPod() bool {
 	return !woc.controller.Config.DisableAgentPodCreation &&
 		!woc.wf.Status.Fulfilled() &&
 		!woc.GetShutdownStrategy().Enabled() &&
-		(woc.workflowDeadline == nil || time.Now().UTC().Before(*woc.workflowDeadline))
+		!woc.workflowDeadlineExceeded()
 }
 
 // recreateAgentPod deletes a Failed agent pod, once agentPodRecreationDelay
