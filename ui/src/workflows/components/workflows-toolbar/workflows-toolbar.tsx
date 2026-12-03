@@ -70,27 +70,7 @@ export function WorkflowsToolbar(props: WorkflowsToolbarProps) {
         const promises: Promise<any>[] = [];
         props.selectedWorkflows.forEach((wf: Workflow) => {
             if (title === 'DELETE') {
-                // The ones without archivalStatus label or with 'Archived' labels are the live workflows.
-                if (isWorkflowInCluster(wf)) {
-                    promises.push(
-                        services.workflows.delete(wf.metadata.name, wf.metadata.namespace).catch(reason =>
-                            notifications.show({
-                                content: `Unable to delete workflow ${wf.metadata.name} in the cluster: ${reason.toString()}`,
-                                type: NotificationType.Error
-                            })
-                        )
-                    );
-                }
-                if (deleteArchived && isArchivedWorkflow(wf)) {
-                    promises.push(
-                        services.workflows.deleteArchived(wf.metadata.uid, wf.metadata.namespace).catch(reason =>
-                            notifications.show({
-                                content: `Unable to delete workflow ${wf.metadata.name} in database: ${reason.toString()}`,
-                                type: NotificationType.Error
-                            })
-                        )
-                    );
-                }
+                promises.push(deleteWorkflow(wf, deleteArchived));
             } else {
                 promises.push(
                     action(wf).catch(reason => {
@@ -103,6 +83,49 @@ export function WorkflowsToolbar(props: WorkflowsToolbarProps) {
             }
         });
         return Promise.all(promises);
+    }
+
+    async function deleteWorkflow(wf: Workflow, deleteArchived: boolean): Promise<any> {
+        const promises: Promise<any>[] = [];
+        if (await isStillInCluster(wf)) {
+            promises.push(
+                services.workflows.delete(wf.metadata.name, wf.metadata.namespace).catch(reason =>
+                    notifications.show({
+                        content: `Unable to delete workflow ${wf.metadata.name} in the cluster: ${reason.toString()}`,
+                        type: NotificationType.Error
+                    })
+                )
+            );
+        }
+        if (deleteArchived && isArchivedWorkflow(wf)) {
+            promises.push(
+                services.workflows.deleteArchived(wf.metadata.uid, wf.metadata.namespace).catch(reason =>
+                    notifications.show({
+                        content: `Unable to delete workflow ${wf.metadata.name} in database: ${reason.toString()}`,
+                        type: NotificationType.Error
+                    })
+                )
+            );
+        }
+        return Promise.all(promises);
+    }
+
+    async function isStillInCluster(wf: Workflow): Promise<boolean> {
+        if (isWorkflowInCluster(wf)) {
+            return true;
+        }
+        // The list API returns archived workflows from the archive database, labelled 'Persisted', even when
+        // they still exist in the cluster. Getting by UID returns the cluster copy only if it is the same workflow.
+        try {
+            const current = await services.workflows.get(wf.metadata.namespace, wf.metadata.name, wf.metadata.uid);
+            return isWorkflowInCluster(current);
+        } catch (reason) {
+            notifications.show({
+                content: `Unable to check if workflow ${wf.metadata.name} is in the cluster: ${reason.toString()}`,
+                type: NotificationType.Error
+            });
+            return false;
+        }
     }
 
     return (
