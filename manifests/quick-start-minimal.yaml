@@ -88116,6 +88116,9 @@ spec:
                     type: boolean
                 type: object
                 x-kubernetes-validations:
+                - message: bucket and endpoint are required
+                  rule: has(self.bucket) && size(self.bucket) > 0 && has(self.endpoint)
+                    && size(self.endpoint) > 0
                 - message: secretKeySecret with a name is required with accessKeySecret
                     unless useSDKCreds is true
                   rule: (has(self.useSDKCreds) && self.useSDKCreds) || !has(self.accessKeySecret)

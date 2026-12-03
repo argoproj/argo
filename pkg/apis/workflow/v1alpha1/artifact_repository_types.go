@@ -105,6 +105,7 @@ func (r *S3ArtifactRepository) IntoArtifactLocation(l *ArtifactLocation) {
 }
 
 // OSSArtifactRepository defines the controller configuration for an OSS artifact repository
+// +kubebuilder:validation:XValidation:rule="has(self.bucket) && size(self.bucket) > 0 && has(self.endpoint) && size(self.endpoint) > 0",message="bucket and endpoint are required"
 // +kubebuilder:validation:XValidation:rule="(has(self.useSDKCreds) && self.useSDKCreds) || !has(self.accessKeySecret) || size(self.accessKeySecret.name) == 0 || (has(self.secretKeySecret) && size(self.secretKeySecret.name) > 0)",message="secretKeySecret with a name is required with accessKeySecret unless useSDKCreds is true"
 type OSSArtifactRepository struct {
 	OSSBucket `json:",inline" protobuf:"bytes,1,opt,name=oSSBucket"`
