@@ -920,25 +920,31 @@ func (woc *wfOperationCtx) podExists(nodeID string) (existing *apiv1.Pod, exists
 // substitutePodParams returns a pod spec with parameter references substituted as well as pod.name
 // and node.taskName, which for a pod is its name
 func substitutePodParams(ctx context.Context, pod *apiv1.Pod, globalParams common.Parameters, tmpl *wfv1.Template) (*apiv1.Pod, error) {
-	podParams := globalParams.DeepCopy()
+	return substituteParams(ctx, pod, globalParams, tmpl, pod.Name)
+}
+
+// substituteParams returns a copy of v with references to the global
+// parameters, tmpl's input parameters, and pod.name and node.taskName, which
+// are podName, substituted. Unresolved references are left as they are.
+func substituteParams[T any](ctx context.Context, v *T, globalParams common.Parameters, tmpl *wfv1.Template, podName string) (*T, error) {
+	params := globalParams.DeepCopy()
 	for _, inParam := range tmpl.Inputs.Parameters {
-		podParams[varkeys.InputsParameterByName.Concretize(inParam.Name)] = inParam.Value.String()
+		params[varkeys.InputsParameterByName.Concretize(inParam.Name)] = inParam.Value.String()
 	}
-	setPodNameParams(podParams, pod.Name)
-	specBytes, err := json.Marshal(pod)
+	setPodNameParams(params, podName)
+	data, err := json.Marshal(v)
 	if err != nil {
 		return nil, err
 	}
-	newSpecBytes, err := template.Replace(ctx, string(specBytes), template.ToAnyMap(podParams), true)
+	replaced, err := template.Replace(ctx, string(data), template.ToAnyMap(params), true)
 	if err != nil {
 		return nil, err
 	}
-	var newSpec apiv1.Pod
-	err = json.Unmarshal([]byte(newSpecBytes), &newSpec)
-	if err != nil {
+	var substituted T
+	if err := json.Unmarshal([]byte(replaced), &substituted); err != nil {
 		return nil, errors.InternalWrapError(err)
 	}
-	return &newSpec, nil
+	return &substituted, nil
 }
 
 // artifactContainer builds an argoexec-based artifact container. binaryPath is

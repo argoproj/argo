@@ -20,7 +20,9 @@ const (
 	// LayoutWorker runs the whole flow in one process, main included.
 	LayoutWorker
 	// LayoutAgent runs HTTP and plugin templates in the agent, which calls
-	// the endpoint or plugin itself: no files, no containers and no plan.
+	// the endpoint or plugins itself, with no containers. The only files
+	// are those of plugin templates with artifacts, in the agent's
+	// workspace and staging directory.
 	LayoutAgent
 )
 
@@ -53,8 +55,18 @@ func (l Layout) String() string {
 // and loads everything in parallel, and in both pods the Run phase waits
 // for main's container. A worker checks the template, prepares the task's
 // own tree and runs main itself. The template decides how outputs are
-// collected.
+// collected. The agent executes the template itself; a plugin template with
+// artifacts also gets a directory of its own, which the agent loads its
+// inputs into and saves its outputs from, and removes once it is done.
 func planFor(tmpl *wfv1.Template, layout Layout, inputPlugins []wfv1.ArtifactPluginName) Plan {
+	if layout == LayoutAgent {
+		plan := Plan{Run: []Stage{executeAgentTask}}
+		if tmpl.Plugin != nil && hasArtifacts(tmpl) {
+			plan.Prepare = []Stage{preparePluginTask}
+			plan.Collect = []Stage{savePluginOutputs, removePluginTask}
+		}
+		return plan
+	}
 	plan := Plan{
 		Prepare: []Stage{installArgoexec, stageFiles, loadArtifacts},
 		Run:     []Stage{initializeOutput, waitMain},

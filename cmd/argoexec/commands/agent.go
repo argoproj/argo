@@ -161,6 +161,8 @@ func initAgentExecutor(ctx context.Context) (*executor.AgentExecutor, *executor.
 		executor.ProcessConfig{
 			Namespace:       namespace,
 			ExecutorPlugins: plugins,
+			AgentWorkspace:  common.AgentWorkspacePath,
+			AgentStagingDir: executor.AgentStagingDir,
 		},
 	)
 	argoexecex.CheckErr(err)

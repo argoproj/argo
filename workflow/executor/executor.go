@@ -110,7 +110,15 @@ type Process struct {
 	environ                      []string
 	mainDriver                   maindriver.MainDriver
 	executorPlugins              []executorplugins.TemplateExecutor
-	resourceStateCheckInterval   time.Duration
+	// agentWorkspace is the directory the agent shares with its executor
+	// plugins, with a directory in it for each plugin task with artifacts,
+	// and agentStagingDir the agent's own directory for those tasks. Both
+	// are empty outside the agent.
+	agentWorkspace  string
+	agentStagingDir string
+	// newDriver builds the artifact drivers InitDriver returns.
+	newDriver                  artifacts.NewDriverFunc
+	resourceStateCheckInterval time.Duration
 	// taskResultRetryTimeout limits the retries of the final task result
 	// writes and interimResultRetryTimeout those of the writes before
 	// them; taskResultBackoff spaces out the retries of both. NewProcess
@@ -151,6 +159,10 @@ type WorkflowExecutor struct {
 	// savedArtifacts carries the output and log artifacts produced by the
 	// save-artifacts and save-logs stages across to report-outputs.
 	savedArtifacts []wfv1.Artifact
+
+	// agent carries an agent task's template and result across the stages
+	// of its plan.
+	agent agentTask
 
 	// outputs is the task's captured outputs: a copy of Template.Outputs
 	// that the capture stages (script result, output parameters, resource
@@ -212,6 +224,12 @@ type ProcessConfig struct {
 	// ExecutorPlugins are the agent's executor plugins, offered each plugin
 	// template in turn. Nil outside the agent.
 	ExecutorPlugins []executorplugins.TemplateExecutor
+	// AgentWorkspace is the directory the agent shares with its executor
+	// plugins, where it loads and saves plugin tasks' artifacts, and
+	// AgentStagingDir its own directory for those artifacts, which the
+	// plugins cannot reach. Empty outside the agent.
+	AgentWorkspace  string
+	AgentStagingDir string
 }
 
 // TaskConfig carries the per-task values a WorkflowExecutor is constructed
@@ -317,6 +335,9 @@ func NewProcess(
 		environ:                      cfg.Environ,
 		mainDriver:                   cfg.MainDriver,
 		executorPlugins:              cfg.ExecutorPlugins,
+		agentWorkspace:               cfg.AgentWorkspace,
+		agentStagingDir:              cfg.AgentStagingDir,
+		newDriver:                    artifacts.NewDriver,
 		resourceStateCheckInterval:   cfg.ResourceStateCheckInterval,
 		taskResultRetryTimeout:       cmp.Or(cfg.TaskResultRetryTimeout, retry.DefaultExecutorTaskResultRetryTimeout),
 		interimResultRetryTimeout:    defaultInterimResultRetryTimeout,
@@ -438,10 +459,6 @@ func (we *WorkflowExecutor) loadArtifact(ctx context.Context, pluginName wfv1.Ar
 		}
 	}
 
-	artDriver, err := we.InitDriver(ctx, driverArt)
-	if err != nil {
-		return err
-	}
 	// Determine the file path of where to load the artifact
 	var artPath string
 	mnt := common.FindOverlappingVolume(&we.Template, art.Path)
@@ -457,28 +474,8 @@ func (we *WorkflowExecutor) loadArtifact(ctx context.Context, pluginName wfv1.Ar
 		artPath = path.Join(we.paths.MainFS, art.Path)
 	}
 
-	// The artifact is downloaded to a temporary location, after which we determine if
-	// the file is a tarball or not. If it is, it is first extracted then renamed to
-	// the desired location. If not, it is simply renamed to the location.
-	tempArtPath := artPath + ".tmp"
-	// Ensure parent directory exist, create if missing
-	tempArtDir := filepath.Dir(tempArtPath)
-	if mkdirErr := os.MkdirAll(tempArtDir, 0o700); mkdirErr != nil {
-		return fmt.Errorf("failed to create artifact temporary parent directory %s: %w", tempArtDir, mkdirErr)
-	}
-	ctx, span := we.Tracing.StartLoadArtifact(ctx, artPath)
-	defer span.End()
-	err = artDriver.Load(ctx, driverArt, tempArtPath)
-	if err != nil {
-		if art.Optional && argoerrs.IsCode(argoerrs.CodeNotFound, err) {
-			logger.WithField("name", art.Name).Info(ctx, "Skipping optional input artifact that was not found")
-			return nil
-		}
-		return fmt.Errorf("artifact %s failed to load: %w", art.Name, err)
-	}
-
-	err = we.unarchiveArtifact(ctx, art, tempArtPath, artPath)
-	if err != nil {
+	loaded, err := we.fetchArtifact(ctx, art, driverArt, artPath)
+	if err != nil || !loaded {
 		return err
 	}
 
@@ -498,6 +495,40 @@ func (we *WorkflowExecutor) loadArtifact(ctx context.Context, pluginName wfv1.Ar
 		}
 	}
 	return nil
+}
+
+// fetchArtifact downloads the input artifact art, whose location driverArt
+// has, and puts it at artPath, extracted if it is archived. It reports
+// whether it did, which it does not for an optional artifact that is not
+// found.
+func (we *WorkflowExecutor) fetchArtifact(ctx context.Context, art wfv1.Artifact, driverArt *wfv1.Artifact, artPath string) (bool, error) {
+	artDriver, err := we.InitDriver(ctx, driverArt)
+	if err != nil {
+		return false, err
+	}
+	// The artifact is downloaded to a temporary location, after which we determine if
+	// the file is a tarball or not. If it is, it is first extracted then renamed to
+	// the desired location. If not, it is simply renamed to the location.
+	tempArtPath := artPath + ".tmp"
+	// Ensure parent directory exist, create if missing
+	tempArtDir := filepath.Dir(tempArtPath)
+	if mkdirErr := os.MkdirAll(tempArtDir, 0o700); mkdirErr != nil {
+		return false, fmt.Errorf("failed to create artifact temporary parent directory %s: %w", tempArtDir, mkdirErr)
+	}
+	ctx, span := we.Tracing.StartLoadArtifact(ctx, artPath)
+	defer span.End()
+	err = artDriver.Load(ctx, driverArt, tempArtPath)
+	if err != nil {
+		if art.Optional && argoerrs.IsCode(argoerrs.CodeNotFound, err) {
+			logging.RequireLoggerFromContext(ctx).WithField("name", art.Name).Info(ctx, "Skipping optional input artifact that was not found")
+			return false, nil
+		}
+		return false, fmt.Errorf("artifact %s failed to load: %w", art.Name, err)
+	}
+	if err = we.unarchiveArtifact(ctx, art, tempArtPath, artPath); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (we *WorkflowExecutor) unarchiveArtifact(ctx context.Context, art wfv1.Artifact, tempArtPath, artPath string) error {
@@ -711,21 +742,7 @@ func (we *WorkflowExecutor) stageArchiveFile(ctx context.Context, containerName 
 	ctx, span := we.Tracing.StartArchiveArtifact(ctx)
 	defer span.End()
 	logger.WithField("name", art.Name).Info(ctx, "Staging artifact")
-	strategy := art.Archive
-	if strategy == nil {
-		// If no strategy is specified, default to the tar strategy
-		strategy = &wfv1.ArchiveStrategy{
-			Tar: &wfv1.TarStrategy{},
-		}
-	}
-	compressionLevel := gzip.NoCompression
-	if strategy.Tar != nil {
-		if l := strategy.Tar.CompressionLevel; l != nil {
-			compressionLevel = int(*l)
-		} else {
-			compressionLevel = gzip.DefaultCompression
-		}
-	}
+	strategy, compressionLevel := archiveStrategy(art)
 
 	if !we.isBaseImagePath(art.Path) {
 		// If we get here, we are uploading an artifact from a mirrored volume mount which the wait
@@ -733,43 +750,7 @@ func (we *WorkflowExecutor) stageArchiveFile(ctx context.Context, containerName 
 		// instead of copying it from the container.
 		mountedArtPath := filepath.Join(we.paths.MainFS, art.Path)
 		logger.WithFields(logging.Fields{"path": art.Path, "mountedArtPath": mountedArtPath}).Info(ctx, "Staging from mirrored volume mount")
-		if strategy.None != nil {
-			fileName := filepath.Base(art.Path)
-			logger.WithField("fileName", fileName).Info(ctx, "No compression strategy needed, staging skipped")
-			if !file.Exists(mountedArtPath) {
-				return "", "", argoerrs.Errorf(argoerrs.CodeNotFound, "%s no such file or directory", art.Path)
-			}
-			return fileName, mountedArtPath, nil
-		}
-		if strategy.Zip != nil {
-			fileName := fmt.Sprintf("%s.zip", art.Name)
-			localArtPath := filepath.Join(we.outputArtifactsDir(), fileName)
-			f, err := os.Create(localArtPath)
-			if err != nil {
-				return "", "", argoerrs.InternalWrapError(err)
-			}
-			zw := zip.NewWriter(f)
-			defer zw.Close()
-			err = archive.ZipToWriter(ctx, mountedArtPath, zw)
-			if err != nil {
-				return "", "", err
-			}
-			logger.WithFields(logging.Fields{"path": art.Path, "mountedArtPath": mountedArtPath}).Info(ctx, "Successfully staged from mirrored volume mount")
-			return fileName, localArtPath, nil
-		}
-		fileName := fmt.Sprintf("%s.tgz", art.Name)
-		localArtPath := filepath.Join(we.outputArtifactsDir(), fileName)
-		f, err := os.Create(localArtPath)
-		if err != nil {
-			return "", "", argoerrs.InternalWrapError(err)
-		}
-		w := bufio.NewWriter(f)
-		err = archive.TarGzToWriter(ctx, mountedArtPath, compressionLevel, w)
-		if err != nil {
-			return "", "", err
-		}
-		logger.WithFields(logging.Fields{"path": art.Path, "mountedArtPath": mountedArtPath}).Info(ctx, "Successfully staged from mirrored volume mount")
-		return fileName, localArtPath, nil
+		return archiveLocalPath(ctx, art, mountedArtPath, we.outputArtifactsDir())
 	}
 
 	fileName := fmt.Sprintf("%s.tgz", art.Name)
@@ -832,6 +813,86 @@ func (we *WorkflowExecutor) stageArchiveFile(ctx context.Context, containerName 
 		return fileName, localArtPath, nil
 	}
 	return fileName, localArtPath, nil
+}
+
+// archiveStrategy returns the artifact's archive strategy, tar when it sets
+// none, and the gzip compression level to archive it with.
+func archiveStrategy(art *wfv1.Artifact) (*wfv1.ArchiveStrategy, int) {
+	strategy := art.Archive
+	if strategy == nil {
+		// If no strategy is specified, default to the tar strategy
+		strategy = &wfv1.ArchiveStrategy{
+			Tar: &wfv1.TarStrategy{},
+		}
+	}
+	compressionLevel := gzip.NoCompression
+	if strategy.Tar != nil {
+		if l := strategy.Tar.CompressionLevel; l != nil {
+			compressionLevel = int(*l)
+		} else {
+			compressionLevel = gzip.DefaultCompression
+		}
+	}
+	return strategy, compressionLevel
+}
+
+// archiveLocalPath stages the file or directory at srcPath, which this process
+// reads directly, for upload as art: it archives it into outDir as the
+// artifact's archive strategy asks, or leaves it in place for the none
+// strategy. It returns the file name the artifact is stored under and the
+// local path to upload.
+func archiveLocalPath(ctx context.Context, art *wfv1.Artifact, srcPath, outDir string) (string, string, error) {
+	logger := logging.RequireLoggerFromContext(ctx).WithFields(logging.Fields{"path": art.Path, "srcPath": srcPath})
+	strategy, compressionLevel := archiveStrategy(art)
+	if strategy.None != nil {
+		fileName := filepath.Base(art.Path)
+		logger.WithField("fileName", fileName).Info(ctx, "No compression strategy needed, staging skipped")
+		if !file.Exists(srcPath) {
+			return "", "", argoerrs.Errorf(argoerrs.CodeNotFound, "%s no such file or directory", art.Path)
+		}
+		return fileName, srcPath, nil
+	}
+	if strategy.Zip != nil {
+		fileName := fmt.Sprintf("%s.zip", art.Name)
+		localArtPath := filepath.Join(outDir, fileName)
+		err := writeArchive(localArtPath, func(w io.Writer) error {
+			zw := zip.NewWriter(w)
+			if err := archive.ZipToWriter(ctx, srcPath, zw); err != nil {
+				_ = zw.Close()
+				return err
+			}
+			return zw.Close()
+		})
+		if err != nil {
+			return "", "", err
+		}
+		logger.Info(ctx, "Successfully staged")
+		return fileName, localArtPath, nil
+	}
+	fileName := fmt.Sprintf("%s.tgz", art.Name)
+	localArtPath := filepath.Join(outDir, fileName)
+	err := writeArchive(localArtPath, func(w io.Writer) error {
+		return archive.TarGzToWriter(ctx, srcPath, compressionLevel, bufio.NewWriter(w))
+	})
+	if err != nil {
+		return "", "", err
+	}
+	logger.Info(ctx, "Successfully staged")
+	return fileName, localArtPath, nil
+}
+
+// writeArchive creates the file at localArtPath, writes it with write and
+// closes it.
+func writeArchive(localArtPath string, write func(w io.Writer) error) error {
+	f, err := os.Create(localArtPath)
+	if err != nil {
+		return argoerrs.InternalWrapError(err)
+	}
+	err = write(f)
+	if closeErr := f.Close(); err == nil && closeErr != nil {
+		err = argoerrs.InternalWrapError(closeErr)
+	}
+	return err
 }
 
 // isBaseImagePath checks if the given artifact path resides in the base image layer of the container
@@ -987,8 +1048,13 @@ func (we *WorkflowExecutor) saveContainerLogs(ctx context.Context, tempLogsDir, 
 	return art, nil
 }
 
-// GetSecret will retrieve the Secrets from VolumeMount
+// GetSecret will retrieve the Secrets from VolumeMount. The agent's pod has
+// only the artifact repository's secrets mounted, so in the agent a secret
+// that is not mounted is read from the Kubernetes API (see agentSecret).
 func (we *WorkflowExecutor) GetSecret(ctx context.Context, accessKeyName string, accessKey string) (string, error) {
+	if we.layout == LayoutAgent {
+		return agentSecret(ctx, we.ClientSet, we.Namespace, common.SecretVolMountPath, accessKeyName, accessKey)
+	}
 	file, err := os.ReadFile(filepath.Clean(filepath.Join(common.SecretVolMountPath, accessKeyName, accessKey)))
 	if err != nil {
 		return "", err
@@ -1023,7 +1089,16 @@ func (we *WorkflowExecutor) newDriverArt(art *wfv1.Artifact) (*wfv1.Artifact, er
 
 // InitDriver initializes an instance of an artifact driver
 func (we *WorkflowExecutor) InitDriver(ctx context.Context, art *wfv1.Artifact) (artifactcommon.ArtifactDriver, error) {
-	driver, err := artifacts.NewDriver(ctx, art, we)
+	if we.layout == LayoutAgent && art.Plugin != nil {
+		// artifact plugins run as sidecars of the pods that use them, and the
+		// agent pod has none
+		return nil, argoerrs.Errorf(argoerrs.CodeBadRequest, "artifact '%s' is stored by artifact plugin %s, which plugin templates cannot use", art.Name, art.Plugin.Name)
+	}
+	newDriver := we.newDriver
+	if newDriver == nil {
+		newDriver = artifacts.NewDriver
+	}
+	driver, err := newDriver(ctx, art, we)
 	if errors.Is(err, artifacts.ErrUnsupportedDriver) {
 		return nil, argoerrs.Errorf(argoerrs.CodeBadRequest, "Unsupported artifact driver for %s", art.Name)
 	}
