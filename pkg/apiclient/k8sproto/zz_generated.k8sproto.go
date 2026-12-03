@@ -33,8 +33,6 @@ func (o *CreateOptions) Marshal() ([]byte, error) { return o.K8s().Marshal() }
 
 func (o *CreateOptions) Unmarshal(b []byte) error { return o.K8s().Unmarshal(b) }
 
-func (o *CreateOptions) Size() int { return o.K8s().Size() }
-
 // DeleteOptions is metav1.DeleteOptions as a field of an Argo Server API message.
 // Convert with DeleteOptionsFrom and K8s.
 type DeleteOptions struct {
@@ -64,8 +62,6 @@ func (o *DeleteOptions) Marshal() ([]byte, error) { return o.K8s().Marshal() }
 
 func (o *DeleteOptions) Unmarshal(b []byte) error { return o.K8s().Unmarshal(b) }
 
-func (o *DeleteOptions) Size() int { return o.K8s().Size() }
-
 // GetOptions is metav1.GetOptions as a field of an Argo Server API message.
 // Convert with GetOptionsFrom and K8s.
 type GetOptions struct {
@@ -88,8 +84,6 @@ func (o *GetOptions) String() string { return o.K8s().String() }
 func (o *GetOptions) Marshal() ([]byte, error) { return o.K8s().Marshal() }
 
 func (o *GetOptions) Unmarshal(b []byte) error { return o.K8s().Unmarshal(b) }
-
-func (o *GetOptions) Size() int { return o.K8s().Size() }
 
 // ListOptions is metav1.ListOptions as a field of an Argo Server API message.
 // Convert with ListOptionsFrom and K8s.
@@ -123,8 +117,6 @@ func (o *ListOptions) Marshal() ([]byte, error) { return o.K8s().Marshal() }
 
 func (o *ListOptions) Unmarshal(b []byte) error { return o.K8s().Unmarshal(b) }
 
-func (o *ListOptions) Size() int { return o.K8s().Size() }
-
 // Time is metav1.Time as a field of an Argo Server API message.
 // Convert with TimeFrom and K8s.
 type Time struct {
@@ -146,8 +138,6 @@ func (o *Time) String() string { return o.K8s().String() }
 func (o *Time) Marshal() ([]byte, error) { return o.K8s().Marshal() }
 
 func (o *Time) Unmarshal(b []byte) error { return o.K8s().Unmarshal(b) }
-
-func (o *Time) Size() int { return o.K8s().Size() }
 
 // Event is corev1.Event as a field of an Argo Server API message.
 // Convert with EventFrom and K8s.
@@ -186,8 +176,6 @@ func (o *Event) Marshal() ([]byte, error) { return o.K8s().Marshal() }
 
 func (o *Event) Unmarshal(b []byte) error { return o.K8s().Unmarshal(b) }
 
-func (o *Event) Size() int { return o.K8s().Size() }
-
 // PodLogOptions is corev1.PodLogOptions as a field of an Argo Server API message.
 // Convert with PodLogOptionsFrom and K8s.
 type PodLogOptions struct {
@@ -220,5 +208,3 @@ func (o *PodLogOptions) String() string { return o.K8s().String() }
 func (o *PodLogOptions) Marshal() ([]byte, error) { return o.K8s().Marshal() }
 
 func (o *PodLogOptions) Unmarshal(b []byte) error { return o.K8s().Unmarshal(b) }
-
-func (o *PodLogOptions) Size() int { return o.K8s().Size() }

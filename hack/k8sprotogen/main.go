@@ -182,7 +182,5 @@ func (o *%[1]s) String() string { return o.K8s().String() }
 func (o *%[1]s) Marshal() ([]byte, error) { return o.K8s().Marshal() }
 
 func (o *%[1]s) Unmarshal(b []byte) error { return o.K8s().Unmarshal(b) }
-
-func (o *%[1]s) Size() int { return o.K8s().Size() }
 `, name, src)
 }

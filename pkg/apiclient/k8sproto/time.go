@@ -7,9 +7,3 @@ package k8sproto
 func (t Time) MarshalJSON() ([]byte, error) { return t.K8s().MarshalJSON() }
 
 func (t *Time) UnmarshalJSON(b []byte) error { return t.K8s().UnmarshalJSON(b) }
-
-func (t Time) ToUnstructured() any { return t.K8s().ToUnstructured() }
-
-func (t Time) MarshalQueryParameter() (string, error) { return t.K8s().MarshalQueryParameter() }
-
-func (t *Time) UnmarshalQueryParameter(s string) error { return t.K8s().UnmarshalQueryParameter(s) }
