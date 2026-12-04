@@ -797,8 +797,8 @@ schema = 3
     version = "v0.45.0"
     hash = "sha256-hCZtcSqUSiabwHYzdoDzEg7UwOAjngWGOKk9sjcyz6o="
   [mod."github.com/tidwall/gjson"]
-    version = "v1.20.7"
-    hash = "sha256-3cnNAZt3AJyGW7IDo/qwciRe1oH+kgLrCu5Sx1spUqM="
+    version = "v1.21.0"
+    hash = "sha256-/jI+S+kPP+7X3vAU0JetaLxSwXe3wZhDGptqOa6zk4g="
   [mod."github.com/tidwall/match"]
     version = "v1.1.1"
     hash = "sha256-M2klhPId3Q3T3VGkSbOkYl/2nLHnsG+yMbXkPkyrRdg="
