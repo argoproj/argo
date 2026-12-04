@@ -105,6 +105,7 @@ func (woc *wfOperationCtx) resolveTimeoutWithRetries(ctx context.Context, tmpl *
 		varkeys.RetriesLastStatus.Template():   "",
 		varkeys.RetriesLastDuration.Template(): "0",
 		varkeys.RetriesLastMessage.Template():  "",
+		varkeys.RetriesExitCodes.Template():    "",
 	}
 	globalParams := woc.globalParams()
 	allParams := make(map[string]string)
@@ -358,6 +359,8 @@ func (woc *wfOperationCtx) handleRetries(ctx context.Context, node *wfv1.NodeSta
 	localParams[varkeys.RetriesLastStatus.Template()] = status
 	localParams[varkeys.RetriesLastDuration.Template()] = duration
 	localParams[varkeys.RetriesLastMessage.Template()] = message
+
+	localParams[varkeys.RetriesExitCodes.Template()] = retryExitCodes(childNodeIDs, woc.wf.Status.Nodes)
 
 	// Save the unsubstituted template for potential recursive retry calls.
 	// SubstituteParams replaces {{retries}} etc. in-place, so the recursive call
