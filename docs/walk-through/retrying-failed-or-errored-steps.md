@@ -38,7 +38,7 @@ spec:
   Its `type` controls how strictly a retry avoids earlier hosts (available after v4.2.0).
     * `Required` is the default, and is what an empty `nodeAntiAffinity: {}` gives you.
       It excludes previously tried hosts outright, so a retry stays unschedulable once every eligible host has been tried.
-    * `Preferred` only de-prioritises them.
+    * `Preferred` only scores them lower.
       A retry can then still be scheduled onto a previously tried host once every eligible host has been tried.
       This is a preference rather than a guarantee, so other scheduling constraints can still leave the retry pending.
       Use it when the retry limit is higher than the number of eligible nodes.
