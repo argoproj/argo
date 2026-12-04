@@ -890,8 +890,8 @@ schema = 3
     version = "v1.48.0"
     hash = "sha256-wZWlJZRWPY0+s3AxI9u+YKx4RcSehWMD+hlCLlmThdQ="
   [mod."go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"]
-    version = "v1.47.0"
-    hash = "sha256-eMRVBc2PWsyX83ysN08H8Zlo+cD9rwQAS1t+DDO4Nu0="
+    version = "v1.48.0"
+    hash = "sha256-ZkRxxrst9Ao5qaubsvcVJlGPdY7zom7yXNqmMuSVQzI="
   [mod."go.opentelemetry.io/otel/exporters/otlp/otlptrace"]
     version = "v1.48.0"
     hash = "sha256-ldLUlTJWJ9psf3lXc8WD/6LyvFsMLi+f1mAPP5L2A40="
@@ -922,6 +922,9 @@ schema = 3
   [mod."go.opentelemetry.io/proto/otlp"]
     version = "v1.11.0"
     hash = "sha256-jBcVUiab9mWgLmPsrCYK7sC2j15AJ47QJM4prnqGGkE="
+  [mod."go.opentelemetry.io/proto/slim/otlp"]
+    version = "v1.11.1"
+    hash = "sha256-4+1a0Wa6goaulhgnTUpTWn2UC8YtMuyX3lPq19HrgPQ="
   [mod."go.uber.org/mock"]
     version = "v0.6.0"
     hash = "sha256-m11cxIbrvOowa6xj11AztzfFk86DwR6SNO1lStcKzvo="
