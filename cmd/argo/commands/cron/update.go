@@ -44,7 +44,15 @@ func NewUpdateCommand() *cobra.Command {
 					return err
 				}
 			}
-			return updateCronWorkflows(cmd.Context(), args, &opts, &submitOpts)
+			ctx, apiClient, err := client.NewAPIClient(cmd.Context())
+			if err != nil {
+				return err
+			}
+			serviceClient, err := apiClient.NewCronWorkflowServiceClient()
+			if err != nil {
+				return err
+			}
+			return updateCronWorkflows(ctx, serviceClient, args, &opts, &submitOpts)
 		},
 	}
 
@@ -54,16 +62,7 @@ func NewUpdateCommand() *cobra.Command {
 	return command
 }
 
-func updateCronWorkflows(ctx context.Context, filePaths []string, cliOpts *cliUpdateOpts, submitOpts *wfv1.SubmitOpts) error {
-	ctx, apiClient, err := client.NewAPIClient(ctx)
-	if err != nil {
-		return err
-	}
-	serviceClient, err := apiClient.NewCronWorkflowServiceClient()
-	if err != nil {
-		return err
-	}
-
+func updateCronWorkflows(ctx context.Context, serviceClient cronworkflowpkg.CronWorkflowServiceClient, filePaths []string, cliOpts *cliUpdateOpts, submitOpts *wfv1.SubmitOpts) error {
 	cronWorkflows := generateCronWorkflows(ctx, filePaths, cliOpts.strict)
 
 	for _, cronWf := range cronWorkflows {
@@ -83,6 +82,7 @@ func updateCronWorkflows(ctx context.Context, filePaths []string, cliOpts *cliUp
 			return fmt.Errorf("failed to get existing cron workflow %q to update: %w", cronWf.Name, err)
 		}
 		cronWf.ResourceVersion = current.ResourceVersion
+		cronWf.Status = current.Status
 		updated, err := serviceClient.UpdateCronWorkflow(ctx, &cronworkflowpkg.UpdateCronWorkflowRequest{
 			Namespace:    cronWf.Namespace,
 			CronWorkflow: &cronWf,

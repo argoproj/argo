@@ -13,6 +13,9 @@ packages:
   github.com/argoproj/argo-workflows/v4/persist/sqldb:
     interfaces:
       WorkflowArchive: {}
+  github.com/argoproj/argo-workflows/v4/pkg/apiclient/cronworkflow:
+    interfaces:
+      CronWorkflowServiceClient: {}
   github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow:
     interfaces:
       WorkflowServiceClient: {}
