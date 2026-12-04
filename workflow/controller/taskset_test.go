@@ -195,7 +195,7 @@ const reconcileTaskSetNodeID = "http-template-fqgsf-2338098285"
 
 // newReconcileTaskSetWoc builds an operation context for the reconcile-task-set
 // workflow and its task set, after mutate (if any) adjusts them. The task set is
-// created and the informers are given time to see it.
+// created, and the helper waits until the informer holds it with its results.
 func newReconcileTaskSetWoc(t *testing.T, mutate func(wf *wfv1.Workflow, ts *wfv1.WorkflowTaskSet)) (*wfOperationCtx, *WorkflowController) {
 	t.Helper()
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/taskset/reconcile-task-set-with-memoization-workflow.yaml")
@@ -210,7 +210,10 @@ func newReconcileTaskSetWoc(t *testing.T, mutate func(wf *wfv1.Workflow, ts *wfv
 	_, err := controller.wfclientset.ArgoprojV1alpha1().WorkflowTaskSets("default").Create(ctx, &ts, v1.CreateOptions{})
 	require.NoError(t, err)
 	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	time.Sleep(1 * time.Second)
+	require.Eventually(t, func() bool {
+		got, getErr := woc.getWorkflowTaskSet()
+		return getErr == nil && got != nil && len(got.Status.Nodes) == len(ts.Status.Nodes)
+	}, 5*time.Second, 10*time.Millisecond)
 	return woc, controller
 }
 
