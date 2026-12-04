@@ -22,7 +22,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/feature/rds/auth v1.7.15
 	github.com/aws/aws-sdk-go-v2/service/sts v1.54.0
 	github.com/blushft/go-diagrams v0.0.0-20250322201119-d91ac4ca5de4
-	github.com/colinmarc/hdfs/v2 v2.7.0
+	github.com/colinmarc/hdfs/v2 v2.9.0
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/creack/pty v1.1.24
 	github.com/doublerebel/bellows v0.0.0-20160303004610-f177d92a03d3
@@ -296,6 +296,7 @@ require (
 	github.com/philhofer/fwd v1.2.0 // indirect
 	github.com/pierrec/lz4/v4 v4.1.28 // indirect
 	github.com/pjbgf/sha1cd v0.8.0 // indirect
+	github.com/pkg/errors v0.9.1 // indirect
 	github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 // indirect
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 // indirect
 	github.com/power-devops/perfstat v0.0.0-20240221224432-82ca36839d55 // indirect
