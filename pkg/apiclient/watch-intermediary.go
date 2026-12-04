@@ -4,66 +4,37 @@ import (
 	"context"
 
 	"google.golang.org/grpc/metadata"
-
-	workflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 )
 
-type workflowWatchIntermediary struct {
+type watchIntermediary[T any] struct {
 	abstractIntermediary
-	events chan *workflowpkg.WorkflowWatchEvent
+	events chan T
 }
 
-func (w workflowWatchIntermediary) Send(e *workflowpkg.WorkflowWatchEvent) error {
-	w.events <- e
-	return nil
+func (w watchIntermediary[T]) Send(e T) error {
+	select {
+	case w.events <- e:
+		return nil
+	case <-w.ctx.Done():
+		return w.ctx.Err()
+	}
 }
 
-func (w workflowWatchIntermediary) Recv() (*workflowpkg.WorkflowWatchEvent, error) {
+func (w watchIntermediary[T]) Recv() (T, error) {
 	select {
 	case e := <-w.error:
-		return nil, e
+		var zero T
+		return zero, e
 	case event := <-w.events:
 		return event, nil
 	}
 }
 
-func (w *workflowWatchIntermediary) SendHeader(metadata.MD) error {
-	// We invoke `SendHeader` in order to eagerly flush headers to allow us to send period
-	// keepalives when using HTTP/1 and Server Sent Events, so we need to implement this here,
-	// though we don't use the meta for anything.
+func (w *watchIntermediary[T]) SendHeader(metadata.MD) error {
+	// The server calls SendHeader to flush SSE headers early; there is nothing to flush in-process.
 	return nil
 }
 
-func newWorkflowWatchIntermediary(ctx context.Context) *workflowWatchIntermediary {
-	return &workflowWatchIntermediary{newAbstractIntermediary(ctx), make(chan *workflowpkg.WorkflowWatchEvent)}
-}
-
-type eventWatchIntermediary struct {
-	abstractIntermediary
-	events chan *workflowpkg.EventWatchEvent
-}
-
-func (w eventWatchIntermediary) Send(e *workflowpkg.EventWatchEvent) error {
-	w.events <- e
-	return nil
-}
-
-func (w eventWatchIntermediary) Recv() (*workflowpkg.EventWatchEvent, error) {
-	select {
-	case e := <-w.error:
-		return nil, e
-	case event := <-w.events:
-		return event, nil
-	}
-}
-
-func (w *eventWatchIntermediary) SendHeader(metadata.MD) error {
-	// We invoke `SendHeader` in order to eagerly flush headers to allow us to send period
-	// keepalives when using HTTP/1 and Server Sent Events, so we need to implement this here,
-	// though we don't use the meta for anything.
-	return nil
-}
-
-func newEventWatchIntermediary(ctx context.Context) *eventWatchIntermediary {
-	return &eventWatchIntermediary{newAbstractIntermediary(ctx), make(chan *workflowpkg.EventWatchEvent)}
+func newWatchIntermediary[T any](ctx context.Context) *watchIntermediary[T] {
+	return &watchIntermediary[T]{newAbstractIntermediary(ctx), make(chan T)}
 }

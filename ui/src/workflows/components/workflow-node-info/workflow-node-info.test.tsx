@@ -1,7 +1,7 @@
 import {fireEvent, render, screen} from '@testing-library/react';
 import React from 'react';
 
-import {Info, NodeStatus, PooledTaskStatus, Workflow} from '../../../shared/models';
+import {archivalStatus, Info, isArchivedWorkflow, NodeStatus, PooledTaskStatus, Workflow} from '../../../shared/models';
 import {services} from '../../../shared/services';
 import {WorkflowNodeInfo} from './workflow-node-info';
 
@@ -120,5 +120,37 @@ describe('WorkflowNodeInfo', () => {
         expect(onShowContainerLogs).toHaveBeenCalledWith('my-wf-123', 'main');
         expect(screen.queryByRole('button', {name: /EVENTS/})).not.toBeInTheDocument();
         expect(services.info.getInfo).not.toHaveBeenCalled();
+    });
+
+    describe('POD button', () => {
+        const workflowWithArchivalStatus = (status: string, node: NodeStatus): Workflow =>
+            ({
+                metadata: {name: 'my-wf', namespace: 'argo', labels: {[archivalStatus]: status}},
+                status: {nodes: {[node.id]: node}}
+            }) as unknown as Workflow;
+
+        const renderWithPod = (node: NodeStatus, wf: Workflow) =>
+            render(<WorkflowNodeInfo node={node} workflow={wf} links={[]} archived={isArchivedWorkflow(wf)} onShowContainerLogs={() => undefined} onShowPod={() => undefined} />);
+
+        it('shows the POD button for an archived workflow still in the cluster', () => {
+            const node = podNode({phase: 'Succeeded'});
+            renderWithPod(node, workflowWithArchivalStatus('Archived', node));
+
+            expect(screen.getByRole('button', {name: 'POD'})).toBeInTheDocument();
+        });
+
+        it('hides the POD button for a persisted workflow', () => {
+            const node = podNode({phase: 'Succeeded'});
+            renderWithPod(node, workflowWithArchivalStatus('Persisted', node));
+
+            expect(screen.queryByRole('button', {name: 'POD'})).not.toBeInTheDocument();
+        });
+
+        it('hides the POD button for a pooled node, which has no pod of its own', () => {
+            const node = podNode({pooledTask: pooledTask({conditions: [claimed('True', 'Claimed')], workerPodName: 'work-0123456789-abcde'})});
+            renderWithPod(node, workflowWithArchivalStatus('', node));
+
+            expect(screen.queryByRole('button', {name: 'POD'})).not.toBeInTheDocument();
+        });
     });
 });

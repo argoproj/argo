@@ -29,6 +29,7 @@ const (
 	WorkflowService_ListWorkflows_FullMethodName     = "/workflow.WorkflowService/ListWorkflows"
 	WorkflowService_WatchWorkflows_FullMethodName    = "/workflow.WorkflowService/WatchWorkflows"
 	WorkflowService_WatchEvents_FullMethodName       = "/workflow.WorkflowService/WatchEvents"
+	WorkflowService_WatchWorkflowPod_FullMethodName  = "/workflow.WorkflowService/WatchWorkflowPod"
 	WorkflowService_DeleteWorkflow_FullMethodName    = "/workflow.WorkflowService/DeleteWorkflow"
 	WorkflowService_RetryWorkflow_FullMethodName     = "/workflow.WorkflowService/RetryWorkflow"
 	WorkflowService_ResubmitWorkflow_FullMethodName  = "/workflow.WorkflowService/ResubmitWorkflow"
@@ -52,6 +53,7 @@ type WorkflowServiceClient interface {
 	ListWorkflows(ctx context.Context, in *WorkflowListRequest, opts ...grpc.CallOption) (*v1alpha1.WorkflowList, error)
 	WatchWorkflows(ctx context.Context, in *WatchWorkflowsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WorkflowWatchEvent], error)
 	WatchEvents(ctx context.Context, in *WatchEventsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[EventWatchEvent], error)
+	WatchWorkflowPod(ctx context.Context, in *WatchWorkflowPodRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WorkflowPodWatchEvent], error)
 	DeleteWorkflow(ctx context.Context, in *WorkflowDeleteRequest, opts ...grpc.CallOption) (*WorkflowDeleteResponse, error)
 	RetryWorkflow(ctx context.Context, in *WorkflowRetryRequest, opts ...grpc.CallOption) (*v1alpha1.Workflow, error)
 	ResubmitWorkflow(ctx context.Context, in *WorkflowResubmitRequest, opts ...grpc.CallOption) (*v1alpha1.Workflow, error)
@@ -143,6 +145,25 @@ func (c *workflowServiceClient) WatchEvents(ctx context.Context, in *WatchEvents
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type WorkflowService_WatchEventsClient = grpc.ServerStreamingClient[EventWatchEvent]
+
+func (c *workflowServiceClient) WatchWorkflowPod(ctx context.Context, in *WatchWorkflowPodRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[WorkflowPodWatchEvent], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &WorkflowService_ServiceDesc.Streams[2], WorkflowService_WatchWorkflowPod_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[WatchWorkflowPodRequest, WorkflowPodWatchEvent]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type WorkflowService_WatchWorkflowPodClient = grpc.ServerStreamingClient[WorkflowPodWatchEvent]
 
 func (c *workflowServiceClient) DeleteWorkflow(ctx context.Context, in *WorkflowDeleteRequest, opts ...grpc.CallOption) (*WorkflowDeleteResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
@@ -237,7 +258,7 @@ func (c *workflowServiceClient) LintWorkflow(ctx context.Context, in *WorkflowLi
 // Deprecated: Do not use.
 func (c *workflowServiceClient) PodLogs(ctx context.Context, in *WorkflowLogRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[LogEntry], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &WorkflowService_ServiceDesc.Streams[2], WorkflowService_PodLogs_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &WorkflowService_ServiceDesc.Streams[3], WorkflowService_PodLogs_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +277,7 @@ type WorkflowService_PodLogsClient = grpc.ServerStreamingClient[LogEntry]
 
 func (c *workflowServiceClient) WorkflowLogs(ctx context.Context, in *WorkflowLogRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[LogEntry], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &WorkflowService_ServiceDesc.Streams[3], WorkflowService_WorkflowLogs_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &WorkflowService_ServiceDesc.Streams[4], WorkflowService_WorkflowLogs_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -292,6 +313,7 @@ type WorkflowServiceServer interface {
 	ListWorkflows(context.Context, *WorkflowListRequest) (*v1alpha1.WorkflowList, error)
 	WatchWorkflows(*WatchWorkflowsRequest, grpc.ServerStreamingServer[WorkflowWatchEvent]) error
 	WatchEvents(*WatchEventsRequest, grpc.ServerStreamingServer[EventWatchEvent]) error
+	WatchWorkflowPod(*WatchWorkflowPodRequest, grpc.ServerStreamingServer[WorkflowPodWatchEvent]) error
 	DeleteWorkflow(context.Context, *WorkflowDeleteRequest) (*WorkflowDeleteResponse, error)
 	RetryWorkflow(context.Context, *WorkflowRetryRequest) (*v1alpha1.Workflow, error)
 	ResubmitWorkflow(context.Context, *WorkflowResubmitRequest) (*v1alpha1.Workflow, error)
@@ -329,6 +351,9 @@ func (UnimplementedWorkflowServiceServer) WatchWorkflows(*WatchWorkflowsRequest,
 }
 func (UnimplementedWorkflowServiceServer) WatchEvents(*WatchEventsRequest, grpc.ServerStreamingServer[EventWatchEvent]) error {
 	return status.Error(codes.Unimplemented, "method WatchEvents not implemented")
+}
+func (UnimplementedWorkflowServiceServer) WatchWorkflowPod(*WatchWorkflowPodRequest, grpc.ServerStreamingServer[WorkflowPodWatchEvent]) error {
+	return status.Error(codes.Unimplemented, "method WatchWorkflowPod not implemented")
 }
 func (UnimplementedWorkflowServiceServer) DeleteWorkflow(context.Context, *WorkflowDeleteRequest) (*WorkflowDeleteResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteWorkflow not implemented")
@@ -461,6 +486,17 @@ func _WorkflowService_WatchEvents_Handler(srv interface{}, stream grpc.ServerStr
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type WorkflowService_WatchEventsServer = grpc.ServerStreamingServer[EventWatchEvent]
+
+func _WorkflowService_WatchWorkflowPod_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(WatchWorkflowPodRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(WorkflowServiceServer).WatchWorkflowPod(m, &grpc.GenericServerStream[WatchWorkflowPodRequest, WorkflowPodWatchEvent]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type WorkflowService_WatchWorkflowPodServer = grpc.ServerStreamingServer[WorkflowPodWatchEvent]
 
 func _WorkflowService_DeleteWorkflow_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(WorkflowDeleteRequest)
@@ -733,6 +769,11 @@ var WorkflowService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "WatchEvents",
 			Handler:       _WorkflowService_WatchEvents_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "WatchWorkflowPod",
+			Handler:       _WorkflowService_WatchWorkflowPod_Handler,
 			ServerStreams: true,
 		},
 		{

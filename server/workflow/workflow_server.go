@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -410,18 +411,25 @@ func (s *workflowServer) WatchEvents(req *workflowpkg.WatchEventsRequest, ws wor
 	}
 	s.instanceIDService.With(opts)
 	eventInterface := kubeClient.CoreV1().Events(req.Namespace)
-	watch, err := eventInterface.Watch(ctx, *opts)
+	eventWatch, err := eventInterface.Watch(ctx, *opts)
 	if err != nil {
 		return sutils.ToStatusError(err, codes.Internal)
 	}
-	defer watch.Stop()
+	defer eventWatch.Stop()
 
+	return pipeWatch(ws, eventWatch, func(eventType watch.EventType, e *corev1.Event) error {
+		return ws.Send(&workflowpkg.EventWatchEvent{Type: string(eventType), Object: e})
+	})
+}
+
+// pipeWatch leaves w running on return; the caller that created the watch stops it.
+func pipeWatch[T runtime.Object](ws grpc.ServerStream, w watch.Interface, send func(watch.EventType, T) error) error {
+	ctx := ws.Context()
 	logger := logging.RequireLoggerFromContext(ctx)
 	logger.Debug(ctx, "Piping events to channel")
 	defer logger.Debug(ctx, "Result channel done")
 
-	err = ws.SendHeader(metadata.MD{})
-
+	err := ws.SendHeader(metadata.MD{})
 	if err != nil {
 		return sutils.ToStatusError(err, codes.Internal)
 	}
@@ -430,26 +438,53 @@ func (s *workflowServer) WatchEvents(req *workflowpkg.WatchEventsRequest, ws wor
 		select {
 		case <-ctx.Done():
 			return nil
-		case event, open := <-watch.ResultChan():
+		case event, open := <-w.ResultChan():
 			if !open {
+				// The API server ends watches periodically; ResourceExhausted makes clients reconnect.
 				return sutils.ToStatusError(io.EOF, codes.ResourceExhausted)
 			}
 			logger.Debug(ctx, "Received event")
-			e, ok := event.Object.(*corev1.Event)
+			obj, ok := event.Object.(T)
 			if !ok {
 				// object is probably metav1.Status, `FromObject` can deal with anything
 				return sutils.ToStatusError(apierr.FromObject(event.Object), codes.Internal)
 			}
 			logger.Debug(ctx, "Sending event")
-			err = ws.Send(&workflowpkg.EventWatchEvent{
-				Type:   string(event.Type),
-				Object: e,
-			})
+			err = send(event.Type, obj)
 			if err != nil {
 				return sutils.ToStatusError(err, codes.Internal)
 			}
 		}
 	}
+}
+
+func (s *workflowServer) WatchWorkflowPod(req *workflowpkg.WatchWorkflowPodRequest, ws workflowpkg.WorkflowService_WatchWorkflowPodServer) error {
+	ctx := ws.Context()
+	wf, err := s.getWorkflow(ctx, auth.GetWfClient(ctx), req.Namespace, req.Name, "", metav1.GetOptions{})
+	if err != nil {
+		return sutils.ToStatusError(err, codes.Internal)
+	}
+	err = s.validateWorkflow(wf)
+	if err != nil {
+		return sutils.ToStatusError(err, codes.InvalidArgument)
+	}
+
+	// The selectors are the only check that the pod belongs to this workflow; in server auth mode the caller could otherwise read any pod.
+	podWatch, err := auth.GetKubeClient(ctx).CoreV1().Pods(wf.Namespace).Watch(ctx, metav1.ListOptions{
+		LabelSelector: common.LabelKeyWorkflow + "=" + wf.Name,
+		FieldSelector: "metadata.name=" + req.PodName,
+	})
+	if err != nil {
+		return sutils.ToStatusError(err, codes.Internal)
+	}
+	defer podWatch.Stop()
+
+	return pipeWatch(ws, podWatch, func(eventType watch.EventType, pod *corev1.Pod) error {
+		// Strip managedFields from a copy: watch.Interface does not promise exclusive ownership of the objects it emits.
+		pod = pod.DeepCopy()
+		pod.ManagedFields = nil
+		return ws.Send(&workflowpkg.WorkflowPodWatchEvent{Type: string(eventType), Object: pod})
+	})
 }
 
 func (s *workflowServer) DeleteWorkflow(ctx context.Context, req *workflowpkg.WorkflowDeleteRequest) (*workflowpkg.WorkflowDeleteResponse, error) {
