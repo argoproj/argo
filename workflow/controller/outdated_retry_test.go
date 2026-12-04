@@ -21,6 +21,7 @@ import (
 	"github.com/argoproj/argo-workflows/v4/pkg/client/clientset/versioned/scheme"
 	"github.com/argoproj/argo-workflows/v4/util/logging"
 	"github.com/argoproj/argo-workflows/v4/util/telemetry"
+	wfsync "github.com/argoproj/argo-workflows/v4/workflow/sync"
 	"github.com/argoproj/argo-workflows/v4/workflow/util"
 )
 
@@ -266,7 +267,16 @@ func TestOutdatedRetryInformer(t *testing.T) {
 	// The routine delay is far longer than the test, so only the retry can enqueue in time.
 	controller, _ := newCompletionDelayController(t, time.Hour, new(10*time.Millisecond))
 	recordOutdatedRetryWrite(controller)
-	controller.throttler = controller.newThrottler()
+	// The informer's initial add enqueues the key twice: AddAfter, then this
+	// callback. Signal the callback so the drain below runs after both.
+	throttled := make(chan struct{}, 1)
+	controller.throttler = wfsync.NewMultiThrottler(0, 0, func(key string) {
+		controller.wfQueue.Add(key)
+		select {
+		case throttled <- struct{}{}:
+		default:
+		}
+	})
 	controller.kubeclientset = fake.NewClientset()
 	dynamicClient := dynamicfake.NewSimpleDynamicClient(scheme.Scheme, outdatedRetryWorkflow(outdatedRetryBehind))
 	workflows := dynamicClient.Resource(wfv1.WorkflowSchemaGroupVersionKind.GroupVersion().WithResource(workflow.WorkflowPlural)).Namespace("default")
@@ -275,7 +285,14 @@ func TestOutdatedRetryInformer(t *testing.T) {
 	go controller.wfInformer.Run(ctx.Done())
 	require.True(t, cache.WaitForCacheSync(ctx.Done(), controller.wfInformer.HasSynced))
 
-	// Drop the enqueue from the informer's initial add.
+	// Drop the enqueue from the informer's initial add, once both of its
+	// enqueues have run, so no copy of it is left for processNextItem.
+	select {
+	case <-throttled:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "the informer's initial add never reached the throttler")
+	}
+	require.Equal(t, 1, controller.wfQueue.Len())
 	key, _ := controller.wfQueue.Get()
 	controller.wfQueue.Done(key)
 
