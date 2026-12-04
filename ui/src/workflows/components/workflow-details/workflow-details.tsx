@@ -12,6 +12,7 @@ import {ErrorNotice} from '../../../shared/components/error-notice';
 import {openLinkWithKey, processURL} from '../../../shared/components/links';
 import {Loading} from '../../../shared/components/loading';
 import {SecurityNudge} from '../../../shared/components/security-nudge';
+import {Tooltip} from '../../../shared/components/tooltip';
 import {hasArtifactGCError, hasWarningConditionBadge} from '../../../shared/conditions-panel';
 import {Context} from '../../../shared/context';
 import {historyUrl} from '../../../shared/history';
@@ -196,8 +197,18 @@ export function WorkflowDetails({history, location, match}: RouteComponentProps<
             .filter(actionName => !workflowOperationsMap[actionName].disabled(workflow))
             .map(actionName => {
                 const workflowOperation = workflowOperationsMap[actionName];
+                const label = workflowOperation.title.charAt(0).toUpperCase() + workflowOperation.title.slice(1);
+                // ActionMenu (argo-ui) has no tooltip prop; wrap only the label so icons stay in ActionMenu.
+                const title = workflowOperation.description ? (
+                    // Span (not a string) avoids ReactMarkdown's <p> margins that pad the tippy box unevenly.
+                    <Tooltip content={<span>{workflowOperation.description}</span>} maxWidth={220}>
+                        <span>{label}</span>
+                    </Tooltip>
+                ) : (
+                    label
+                );
                 return {
-                    title: workflowOperation.title.charAt(0).toUpperCase() + workflowOperation.title.slice(1),
+                    title,
                     iconClassName: workflowOperation.iconClassName,
                     action: () => {
                         if (workflowOperation.title === 'DELETE') {
