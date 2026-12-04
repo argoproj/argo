@@ -108,6 +108,7 @@ jobs:
               - hack/api/**
               - hack/docs/**
               - hack/manifests/**
+              - hack/gen-protomessage.sh
               - .clang-format
               - .mockery.yaml
               - go.mod
