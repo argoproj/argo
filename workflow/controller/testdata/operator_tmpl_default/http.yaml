@@ -1,0 +1,10 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: http-
+spec:
+  entrypoint: http-template
+  templates:
+  - name: http-template
+    http:
+      url: http://dummy.rest.api/endpoint

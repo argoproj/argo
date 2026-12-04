@@ -12,119 +12,6 @@ import (
 	"github.com/argoproj/argo-workflows/v4/util/logging"
 )
 
-const stepWf = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  generateName: steps-
-spec:
-  entrypoint: hello-hello-hello
-  templates:
-  - name: hello-hello-hello
-    steps:
-    - - name: hello1
-        template: whalesay
-        arguments:
-          parameters: [{name: message, value: "hello1"}]
-    - - name: hello2a
-        template: whalesay
-        arguments:
-          parameters: [{name: message, value: "hello2a"}]
-      - name: hello2b
-        template: whalesay
-        arguments:
-          parameters: [{name: message, value: "hello2b"}]
-
-  - name: whalesay
-    inputs:
-      parameters:
-      - name: message
-    container:
-      image: docker/whalesay
-      command: [cowsay]
-      args: ["{{inputs.parameters.message}}"]
-`
-
-const dagWf = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  generateName: dag-diamond-coinflip-
-spec:
-  entrypoint: diamond
-  templates:
-  - name: diamond
-    dag:
-      tasks:
-      - name: A
-        template: coinflip
-      - name: B
-        dependencies: [A]
-        template: coinflip
-      - name: C
-        dependencies: [A]
-        template: coinflip
-      - name: D
-        dependencies: [B, C]
-        template: coinflip
-
-  - name: coinflip
-    steps:
-    - - name: flip-coin
-        template: flip-coin
-    - - name: heads
-        template: heads
-        when: "{{steps.flip-coin.outputs.result}} == heads"
-      - name: tails
-        template: coinflip
-        when: "{{steps.flip-coin.outputs.result}} == tails"
-
-  - name: flip-coin
-    script:
-      image: python:alpine3.23
-      command: [python]
-      source: |
-        import random
-        result = "heads" if random.randint(0,1) == 0 else "tails"
-        print(result)
-
-  - name: heads
-    container:
-      image: alpine:3.23
-      command: [sh, -c]
-      args: ["echo \"it was heads\""]
-`
-
-const defaultWf = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  generateName: hello-world-
-  labels:
-    workflows.argoproj.io/archive-strategy: "false"
-spec:
-  entrypoint: whalesay
-  templates:
-  - name: whalesay
-    container:
-      image: docker/whalesay:latest
-      command: [cowsay]
-      args: ["hello world"]
-`
-
-const httpWf = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  generateName: http-
-spec:
-  entrypoint: http-template
-  templates:
-  - name: http-template
-    http:
-      url: http://dummy.rest.api/endpoint
-`
-
 func TestSetTemplateDefault(t *testing.T) {
 	cancel, controller := newController(logging.TestContext(t.Context()))
 	defer cancel()
@@ -140,7 +27,7 @@ func TestSetTemplateDefault(t *testing.T) {
 		},
 	}
 	t.Run("tmplDefaultInConfig", func(t *testing.T) {
-		wf := wfv1.MustUnmarshalWorkflow(defaultWf)
+		wf := wfv1.MustUnmarshalWorkflow("@testdata/operator_tmpl_default/default.yaml")
 		woc := newWorkflowOperationCtx(ctx, wf, controller)
 		_, err := woc.setExecWorkflow(ctx)
 		require.NoError(t, err)
@@ -152,7 +39,7 @@ func TestSetTemplateDefault(t *testing.T) {
 		assert.Equal(t, apiv1.PullNever, tmpl.Container.ImagePullPolicy)
 	})
 	t.Run("tmplDefaultInWf", func(t *testing.T) {
-		wf := wfv1.MustUnmarshalWorkflow(defaultWf)
+		wf := wfv1.MustUnmarshalWorkflow("@testdata/operator_tmpl_default/default.yaml")
 		envs := []apiv1.EnvVar{
 			{
 				Name: "test",
@@ -182,7 +69,7 @@ func TestSetTemplateDefault(t *testing.T) {
 		assert.Nil(t, tmpl.Script)
 	})
 	t.Run("stepTmplDefaultWf", func(t *testing.T) {
-		wf := wfv1.MustUnmarshalWorkflow(stepWf)
+		wf := wfv1.MustUnmarshalWorkflow("@testdata/operator_tmpl_default/step.yaml")
 		envs := []apiv1.EnvVar{
 			{
 				Name: "test",
@@ -221,7 +108,7 @@ func TestSetTemplateDefault(t *testing.T) {
 		assert.Nil(t, tmpl1.Script)
 	})
 	t.Run("DagTmplDefaultWf", func(t *testing.T) {
-		wf := wfv1.MustUnmarshalWorkflow(dagWf)
+		wf := wfv1.MustUnmarshalWorkflow("@testdata/operator_tmpl_default/dag.yaml")
 		envs := []apiv1.EnvVar{
 			{
 				Name: "test",
@@ -271,7 +158,7 @@ func TestSetTemplateDefault(t *testing.T) {
 		assert.Nil(t, tmpl2.Script)
 	})
 	t.Run("HTTPTmplDefaultWf", func(t *testing.T) {
-		wf := wfv1.MustUnmarshalWorkflow(httpWf)
+		wf := wfv1.MustUnmarshalWorkflow("@testdata/operator_tmpl_default/http.yaml")
 		wf.Spec.TemplateDefaults = &wfv1.Template{
 			Container: &apiv1.Container{
 				ImagePullPolicy: apiv1.PullIfNotPresent,
