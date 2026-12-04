@@ -87,7 +87,7 @@ $(JSON_TEST_OUTPUT):
 define gotest
 	$(TOOL_GOTESTSUM) --rerun-fails-run-root-test --rerun-fails=$(TEST_RETRIES) --jsonfile=$(JSON_TEST_OUTPUT)/$(2).json --format=testname --packages $(1) -- $(3)
 endef
-ALL_BUILD_TAGS        ?= api,cli,cron,executor,examples,corefunctional,functional,plugins
+ALL_BUILD_TAGS        ?= api,cli,cron,executor,examples,corefunctional,functional,plugins,hotworkers
 BENCHMARK_COUNT       ?= 6
 
 # should we build the static files?
@@ -548,7 +548,7 @@ endif
 $(TOOL_OPENAPI_GEN): Makefile
 # update this in Nix when upgrading it here
 ifneq ($(USE_NIX), true)
-	go install k8s.io/kube-openapi/cmd/openapi-gen@v0.0.0-20220124234850-424119656bbf
+	GOTOOLCHAIN=$(GOMOD_TOOLCHAIN) go install k8s.io/kube-openapi/cmd/openapi-gen@v0.0.0-20260821135717-be32def86098
 endif
 $(TOOL_SWAGGER): Makefile
 # update this in Nix when upgrading it here
@@ -578,7 +578,7 @@ $(TOOL_EMBEDDOC): hack/embeddoc/main.go hack/embeddoc/go.mod
 ifneq ($(USE_NIX), true)
 pkg/apis/workflow/v1alpha1/generated.proto: $(TOOL_GO_TO_PROTOBUF) $(TOOL_PROTOC_GEN_GOGO) $(PROTO_BINARIES)
 endif
-pkg/apis/workflow/v1alpha1/generated.proto: $(TYPES) proto-vendor vendor/modules.txt
+pkg/apis/workflow/v1alpha1/generated.proto: $(TYPES) proto-vendor vendor/modules.txt hack/gen-protomessage.sh
 	# These files are generated on a v4/ folder by the tool. Link them to the root folder
 	mkdir -p github.com/argoproj
 	[ -e github.com/argoproj/argo-workflows ] || ln -s ../.. github.com/argoproj/argo-workflows
@@ -593,11 +593,9 @@ pkg/apis/workflow/v1alpha1/generated.proto: $(TYPES) proto-vendor vendor/modules
 		--apimachinery-packages=+k8s.io/apimachinery/pkg/util/intstr,+k8s.io/apimachinery/pkg/api/resource,+k8s.io/apimachinery/pkg/runtime/schema,+k8s.io/apimachinery/pkg/runtime,+k8s.io/apimachinery/pkg/apis/meta/v1,+k8s.io/api/core/v1,+k8s.io/api/policy/v1 \
 		--proto-import $(CURDIR) \
 		--proto-import $(CURDIR)/proto_vendor
-	# go-to-protobuf v0.35 puts ProtoMessage() methods in generated.protomessage.pb.go
-	# behind a build tag. Strip it so codegen tools (mockery, etc.) can compile without
-	# requiring the tag. Runtime builds use GOFLAGS for k8s vendor types instead.
-	perl -i -ne 'print unless /kubernetes_protomessage_one_more_release/' pkg/apis/workflow/v1alpha1/generated.protomessage.pb.go
-	! grep -q kubernetes_protomessage_one_more_release pkg/apis/workflow/v1alpha1/generated.protomessage.pb.go
+	# The API needs ProtoMessage() on these types: go-to-protobuf v0.35 hides it behind
+	# a build tag and v0.36+ drops it, so write it ourselves (replacing its file).
+	./hack/gen-protomessage.sh pkg/apis/workflow/v1alpha1/generated.proto pkg/apis/workflow/v1alpha1/generated.protomessage.pb.go
 	# Delete the link and created k8s.io directory
 	rm -rf github.com v4 k8s.io
 	# Restore vendor if go-to-protobuf deleted files
@@ -894,6 +892,9 @@ mysql-dump:
 
 test-cli: ./dist/argo
 
+# The hot workers suite retries a workflow with the CLI.
+test-hotworkers: ./dist/argo
+
 test-%: $(TOOL_GOTESTSUM) $(JSON_TEST_OUTPUT) vendor/modules.txt
 	E2E_WAIT_TIMEOUT=$(E2E_WAIT_TIMEOUT) E2E_INITLESS=$(INITLESS) $(call gotest,./test/e2e,$@,-timeout $(E2E_SUITE_TIMEOUT) --tags $*)
 
@@ -947,17 +948,15 @@ ifneq ($(USE_NIX), true)
 pkg/apis/workflow/v1alpha1/openapi_generated.go: $(TOOL_OPENAPI_GEN)
 endif
 pkg/apis/workflow/v1alpha1/openapi_generated.go: $(TYPES) vendor/modules.txt
-	# These files are generated on a v4/ folder by the tool. Link them to the root folder
-	[ -e ./v4 ] || ln -s . v4
 	$(TOOL_OPENAPI_GEN) \
 	  --go-header-file ./hack/custom-boilerplate.go.txt \
-	  --input-dirs github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1 \
-	  --output-package github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1 \
-	  --report-filename pkg/apis/api-rules/violation_exceptions.list
+	  --output-dir pkg/apis/workflow/v1alpha1 \
+	  --output-pkg github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1 \
+	  --output-file openapi_generated.go \
+	  --report-filename pkg/apis/api-rules/violation_exceptions.list \
+	  github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1
 	# Force the timestamp to be up to date
 	touch $@
-	# Delete the link
-	[ -e ./v4 ] && rm -rf v4
 
 
 # generates many other files (listers, informers, client etc).

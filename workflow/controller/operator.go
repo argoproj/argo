@@ -25,7 +25,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/util/strategicpatch"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/tools/record"
@@ -62,7 +61,9 @@ import (
 	"github.com/argoproj/argo-workflows/v4/workflow/controller/dag"
 	"github.com/argoproj/argo-workflows/v4/workflow/controller/estimation"
 	"github.com/argoproj/argo-workflows/v4/workflow/controller/indexes"
+	"github.com/argoproj/argo-workflows/v4/workflow/dispatch"
 	"github.com/argoproj/argo-workflows/v4/workflow/metrics"
+	"github.com/argoproj/argo-workflows/v4/workflow/pool"
 	"github.com/argoproj/argo-workflows/v4/workflow/progress"
 	wfsync "github.com/argoproj/argo-workflows/v4/workflow/sync"
 	"github.com/argoproj/argo-workflows/v4/workflow/templateresolution"
@@ -130,6 +131,11 @@ type wfOperationCtx struct {
 
 	taskSet map[string]wfv1.Template
 
+	// unpersistedPooledTaskSets are the pooled TaskSets the ledgers of a
+	// status this operation couldn't persist recorded
+	// (persistWorkflowSizeLimitErr), which its completion deletes too.
+	unpersistedPooledTaskSets []dispatch.TaskSetRef
+
 	// currentStackDepth tracks the depth of the "stack", increased with every nested call to executeProcessedTemplate and decreased
 	// when such calls return. This is used to prevent infinite recursion
 	currentStackDepth int
@@ -161,6 +167,7 @@ type failedNodeStatus struct {
 	TemplateName string      `json:"templateName"`
 	Phase        string      `json:"phase"`
 	PodName      string      `json:"podName"`
+	TaskName     string      `json:"taskName"`
 	FinishedAt   metav1.Time `json:"finishedAt"`
 }
 
@@ -374,6 +381,8 @@ func (woc *wfOperationCtx) operate(ctx context.Context) {
 			// Execution control has been applied to the nodes with created pods after pod reconciliation.
 			// However, pending and suspended nodes do not have created pods, and taskset nodes use the agent pod.
 			// Apply execution control to these nodes now since pod reconciliation does not take effect on them.
+			// Pooled nodes have no pods of their own either; their tasks are shut down through their pools.
+			woc.endPooledTasksOnShutdownOrDeadline(reconcileCtx)
 			woc.failNodesWithoutCreatedPodsAfterDeadlineOrShutdown(reconcileCtx)
 		}
 		woc.exportCompletedNodes(ctx)
@@ -473,13 +482,25 @@ func (woc *wfOperationCtx) operate(ctx context.Context) {
 	var failures []failedNodeStatus
 	for _, node := range woc.wf.Status.Nodes {
 		if node.FailedOrError() && node.Type != wfv1.NodeTypeTaskGroup {
+			taskName := wfutil.GeneratePodName(woc.wf.Name, node.Name, wfutil.GetTemplateFromNode(node), node.ID, wfutil.GetPodNameVersion())
+			podName := taskName
+			if isPooled(&node) {
+				// A pooled node ran in the worker pod holding it, or in no pod
+				// if no worker holds it (never claimed, or released).
+				taskName = node.PooledTask.TaskName
+				podName = ""
+				if node.PooledTask.State() != wfv1.PooledTaskEnqueued {
+					podName = node.PooledTask.WorkerPodName
+				}
+			}
 			failures = append(failures,
 				failedNodeStatus{
 					DisplayName:  node.DisplayName,
 					Message:      node.Message,
 					TemplateName: wfutil.GetTemplateFromNode(node),
 					Phase:        string(node.Phase),
-					PodName:      wfutil.GeneratePodName(woc.wf.Name, node.Name, wfutil.GetTemplateFromNode(node), node.ID, wfutil.GetPodNameVersion()),
+					PodName:      podName,
+					TaskName:     taskName,
 					FinishedAt:   node.FinishedAt,
 				})
 		}
@@ -808,6 +829,7 @@ func (woc *wfOperationCtx) markInMemoryReapplyFailed() {
 // the fake CRD clientset which makes unit testing extremely difficult.
 func (woc *wfOperationCtx) persistUpdates(ctx context.Context) {
 	if !woc.updated {
+		woc.ackPooledTasks(ctx)
 		return
 	}
 
@@ -903,6 +925,8 @@ func (woc *wfOperationCtx) persistUpdates(ctx context.Context) {
 	// Failing to do so means we can have inconsistent state.
 	// Pods may be labeled multiple times.
 	woc.queuePodsForCleanup(ctx)
+	// Likewise a pooled node's TaskSet is deleted only once the node is persisted finished.
+	woc.ackPooledTasks(ctx)
 }
 
 func (woc *wfOperationCtx) checkTaskResultsInProgress(ctx context.Context) bool {
@@ -929,6 +953,9 @@ func (woc *wfOperationCtx) deleteTaskResults(ctx context.Context) error {
 // persistWorkflowSizeLimitErr will fail a the workflow with an error when we hit the resource size limit
 // See https://github.com/argoproj/argo-workflows/issues/913
 func (woc *wfOperationCtx) persistWorkflowSizeLimitErr(ctx context.Context, wfClient v1alpha1.WorkflowInterface, err error) {
+	// The ledgers this operation recorded are lost with its status, but the
+	// TaskSets it enqueued exist, and must be deleted before it completes.
+	woc.unpersistedPooledTaskSets = woc.pooledTaskSetRefs()
 	woc.wf = woc.orig.DeepCopy()
 	ctx = woc.markWorkflowError(ctx, err)
 
@@ -1049,6 +1076,12 @@ func (woc *wfOperationCtx) deadlineExceeded() bool {
 	return !woc.deadline.IsZero() && time.Now().UTC().After(woc.deadline)
 }
 
+// workflowDeadlineExceeded reports whether the workflow has run past its
+// deadline (activeDeadlineSeconds).
+func (woc *wfOperationCtx) workflowDeadlineExceeded() bool {
+	return woc.workflowDeadline != nil && time.Now().UTC().After(*woc.workflowDeadline)
+}
+
 // stackDepthExceeded reports whether this operation's template nesting
 // (currentStackDepth) has reached the controller's maxStackDepth, unless
 // DISABLE_MAX_RECURSION turns the limit off.
@@ -1060,6 +1093,16 @@ func (woc *wfOperationCtx) stackDepthExceeded() bool {
 func (woc *wfOperationCtx) requeueAfter(afterDuration time.Duration) {
 	key, _ := cache.MetaNamespaceKeyFunc(woc.wf)
 	woc.controller.wfQueue.AddAfter(key, afterDuration)
+}
+
+// requeueUntil requeues the workflow for t and reports whether t is still to
+// come.
+func (woc *wfOperationCtx) requeueUntil(t time.Time) bool {
+	if remaining := time.Until(t); remaining > 0 {
+		woc.requeueAfter(remaining)
+		return true
+	}
+	return false
 }
 
 func (woc *wfOperationCtx) requeue() {
@@ -1106,7 +1149,7 @@ func (woc *wfOperationCtx) processNodeRetries(ctx context.Context, node *wfv1.No
 		return woc.markNodePhase(ctx, node.Name, wfv1.NodeSucceeded), true, nil
 	}
 
-	if woc.GetShutdownStrategy().Enabled() || (woc.workflowDeadline != nil && time.Now().UTC().After(*woc.workflowDeadline)) {
+	if woc.GetShutdownStrategy().Enabled() || woc.workflowDeadlineExceeded() {
 		var message string
 		if woc.GetShutdownStrategy().Enabled() {
 			message = fmt.Sprintf("Stopped with strategy '%s'", woc.GetShutdownStrategy())
@@ -1276,7 +1319,8 @@ func (woc *wfOperationCtx) podReconciliation(ctx context.Context) (bool, error) 
 		wfNodesLock.Lock()
 		defer wfNodesLock.Unlock()
 		node, err := woc.wf.Status.Nodes.Get(nodeID)
-		if err == nil {
+		// A pooled node never has a pod of its own: a pod carrying its ID isn't running its task.
+		if err == nil && !isPooled(node) {
 			if newState := woc.assessNodeStatus(ctx, pod, node); newState != nil {
 				// update if a pod deletion timestamp exists on a completed workflow, ensures this pod is always looked at
 				// in the pod cleanup process
@@ -1289,16 +1333,9 @@ func (woc *wfOperationCtx) podReconciliation(ctx context.Context) (bool, error) 
 					taskResultIncomplete = true
 					return
 				}
-				if newState.MemoizationStatus != nil {
-					if newState.Succeeded() {
-						c := woc.controller.cacheFactory.GetCache(controllercache.ConfigMapCache, newState.MemoizationStatus.CacheName)
-						err := c.Save(ctx, newState.MemoizationStatus.Key, newState.ID, newState.Outputs)
-						if err != nil {
-							woc.log.WithFields(logging.Fields{"nodeID": newState.ID}).WithError(err).Error(ctx, "Failed to save node outputs to cache")
-							newState.Phase = wfv1.NodeError
-							newState.Message = err.Error()
-						}
-					}
+				if err := woc.saveMemoizedOutputs(ctx, newState); err != nil {
+					newState.Phase = wfv1.NodeError
+					newState.Message = err.Error()
 				}
 				if newState.Phase == wfv1.NodeRunning {
 					podRunningCondition.Status = metav1.ConditionTrue
@@ -1342,8 +1379,8 @@ func (woc *wfOperationCtx) podReconciliation(ctx context.Context) (bool, error) 
 	// It is now impossible to infer pod status. We can do at this point is to mark the node with Error, or
 	// we can re-submit it.
 	for nodeID, node := range woc.wf.Status.Nodes {
-		if node.Type != wfv1.NodeTypePod || node.Phase.Fulfilled(node.TaskResultSynced) || node.StartedAt.IsZero() {
-			// node is not a pod, it is already complete, or it can be re-run.
+		if node.Type != wfv1.NodeTypePod || isPooled(&node) || node.Phase.Fulfilled(node.TaskResultSynced) || node.StartedAt.IsZero() {
+			// node is not a pod, it is pooled (it never has a pod), it is already complete, or it can be re-run.
 			continue
 		}
 		recentlyStarted := recentlyStarted(ctx, node)
@@ -1380,6 +1417,21 @@ func (woc *wfOperationCtx) podReconciliation(ctx context.Context) (bool, error) 
 	return !taskResultIncomplete, nil
 }
 
+// saveMemoizedOutputs saves the outputs of the node, if it succeeded and is
+// memoized, to its memoization cache, and returns the error of a failed save,
+// which it logs.
+func (woc *wfOperationCtx) saveMemoizedOutputs(ctx context.Context, node *wfv1.NodeStatus) error {
+	if node.MemoizationStatus == nil || !node.Succeeded() {
+		return nil
+	}
+	c := woc.controller.cacheFactory.GetCache(controllercache.ConfigMapCache, node.MemoizationStatus.CacheName)
+	if err := c.Save(ctx, node.MemoizationStatus.Key, node.ID, node.Outputs); err != nil {
+		woc.log.WithFields(logging.Fields{"nodeID": node.ID}).WithError(err).Error(ctx, "Failed to save node outputs to cache")
+		return err
+	}
+	return nil
+}
+
 func (woc *wfOperationCtx) nodeID(pod *apiv1.Pod) string {
 	nodeID, ok := pod.Annotations[common.AnnotationKeyNodeID]
 	if !ok {
@@ -1388,8 +1440,17 @@ func (woc *wfOperationCtx) nodeID(pod *apiv1.Pod) string {
 	return nodeID
 }
 
+// recentlyStartedPodDuration is how long an object may be missing from its
+// informer's cache before the controller acts on its absence: a pod after it
+// starts; a pooled task's TaskSet after its enqueue, after which the node
+// ends; and the claimant pod of a claim on it after the claim, after which
+// the pod is read live.
+func recentlyStartedPodDuration(ctx context.Context) time.Duration {
+	return envutil.LookupEnvDurationOr(ctx, "RECENTLY_STARTED_POD_DURATION", 10*time.Second)
+}
+
 func recentlyStarted(ctx context.Context, node wfv1.NodeStatus) bool {
-	return time.Since(node.StartedAt.Time) <= envutil.LookupEnvDurationOr(ctx, "RECENTLY_STARTED_POD_DURATION", 10*time.Second)
+	return time.Since(node.StartedAt.Time) <= recentlyStartedPodDuration(ctx)
 }
 
 // markAllContainersDeleted mark all its children(container) as deleted
@@ -1458,7 +1519,9 @@ func (woc *wfOperationCtx) shouldPrintPodSpec(node *wfv1.NodeStatus) bool {
 func (woc *wfOperationCtx) failNodesWithoutCreatedPodsAfterDeadlineOrShutdown(ctx context.Context) {
 	nodes := woc.wf.Status.Nodes
 	for _, node := range nodes {
-		if node.Fulfilled() {
+		// A pooled node's task is ended through its pool
+		// (endPooledTasksOnShutdownOrDeadline).
+		if node.Fulfilled() || isPooled(&node) {
 			continue
 		}
 		// Only fail nodes that are not part of exit handler if we are "Stopping" or all pods if we are "Terminating"
@@ -1491,10 +1554,9 @@ func (woc *wfOperationCtx) failNodesWithoutCreatedPodsAfterDeadlineOrShutdown(ct
 		}
 
 		// fail pending and suspended nodes that are not part of exit handler when exceeding deadline
-		deadlineExceeded := woc.workflowDeadline != nil && time.Now().UTC().After(*woc.workflowDeadline)
+		deadlineExceeded := woc.workflowDeadlineExceeded()
 		if deadlineExceeded && !node.IsPartOfExitHandler(ctx, nodes) && (node.Phase == wfv1.NodePending || node.IsActiveSuspendNode()) {
-			message := "Step exceeded its deadline"
-			woc.markNodePhase(ctx, node.Name, wfv1.NodeFailed, message)
+			woc.markNodePhase(ctx, node.Name, wfv1.NodeFailed, common.DeadlineExceededMessage)
 			continue
 		}
 	}
@@ -1999,11 +2061,7 @@ func (woc *wfOperationCtx) inferFailedReason(ctx context.Context, pod *apiv1.Pod
 			continue
 		}
 
-		msg := fmt.Sprintf("%s (exit code %d)", t.Reason, t.ExitCode)
-		if t.Message != "" {
-			msg = fmt.Sprintf("%s: %s", msg, t.Message)
-		}
-		msg = fmt.Sprintf("%s: %s", ctr.Name, msg)
+		msg := common.ContainerFailureMessage(ctr.Name, t.Reason, int(t.ExitCode), t.Message)
 
 		switch {
 		case ctr.Name == common.InitContainerName:
@@ -2287,7 +2345,13 @@ func buildRetryStrategyLocalScope(node *wfv1.NodeStatus, nodes wfv1.Nodes) map[s
 	if lastChildNode == nil || len(childNodeIds) == 0 {
 		return localScope
 	}
-	localScope[varkeys.Retries.Template()] = strconv.Itoa(len(childNodeIds) - 1)
+	// The last attempt's number, as in handleRetries: a workflow saved by an
+	// older controller can skip a number, so the count can be lower.
+	retries := len(childNodeIds) - 1
+	if n, ok := retryAttemptNum(node.Name, lastChildNode.Name); ok {
+		retries = n
+	}
+	localScope[varkeys.Retries.Template()] = strconv.Itoa(retries)
 
 	exitCode := "-1"
 	if lastChildNode.Outputs != nil && lastChildNode.Outputs.ExitCode != nil {
@@ -2320,8 +2384,8 @@ type executeTemplateOpts struct {
 // reconcileTemplate and for the Engine's tasks (Engine.desiredTask) alike: it
 // resolves orgTmpl in tmplCtx (recording a newly stored template), merges the
 // templateDefaults into it, and processes args into it. The local variables
-// are {{node.name}}, {{pod.name}} for a pod template without a retryStrategy,
-// and nameKey ({{tasks.name}} or {{steps.name}}; nil for neither) set to
+// are {{node.name}}, {{node.taskName}} and (unless the template is pooled)
+// {{pod.name}} for a pod template without a retryStrategy, and nameKey ({{tasks.name}} or {{steps.name}}; nil for neither) set to
 // name. It returns the template context the template resolved in, and the
 // processed template.
 func (woc *wfOperationCtx) prepareTemplate(ctx context.Context, nodeName string, orgTmpl wfv1.TemplateReferenceHolder, tmplCtx *templateresolution.TemplateContext, args wfv1.Arguments, nameKey *variables.Key, name string) (*templateresolution.TemplateContext, *wfv1.Template, error) {
@@ -2337,7 +2401,7 @@ func (woc *wfOperationCtx) prepareTemplate(ctx context.Context, nodeName string,
 	}
 	localParams := make(common.Parameters)
 	if resolvedTmpl.IsPodType() && woc.retryStrategy(resolvedTmpl) == nil {
-		setPodNameParams(localParams, woc.getPodName(nodeName, resolvedTmpl.Name))
+		setTaskNameParams(localParams, resolvedTmpl, woc.getPodName(nodeName, resolvedTmpl.Name))
 	}
 	if nameKey != nil {
 		localParams[nameKey.Template()] = name
@@ -2665,6 +2729,11 @@ func (woc *wfOperationCtx) markWorkflowPhase(ctx context.Context, phase wfv1.Wor
 		woc.log.WithFields(logging.Fields{"fromPhase": woc.wf.Status.Phase, "toPhase": phase}).
 			Debug(ctx, "taskresults of workflow are incomplete or still have daemon nodes, so can't mark workflow completed")
 		woc.killDaemonedChildren(ctx, "")
+		return ctx
+	}
+	// A pooled task must not run once its workflow completes, so completion
+	// waits for its TaskSets to be deleted, without a time bound.
+	if phase.Completed() && woc.pooledTaskSetsRemain(ctx) {
 		return ctx
 	}
 
@@ -3110,6 +3179,10 @@ func (woc *wfOperationCtx) getPodByNode(node *wfv1.NodeStatus) (*apiv1.Pod, erro
 	if node.Type != wfv1.NodeTypePod {
 		return nil, fmt.Errorf("expected node type %s, got %s", wfv1.NodeTypePod, node.Type)
 	}
+	// A pooled node runs on a pool's worker pod, not a pod of its own.
+	if isPooled(node) {
+		return nil, nil
+	}
 
 	podName := woc.getPodName(node.Name, wfutil.GetTemplateFromNode(*node))
 	return woc.controller.PodController.GetPod(woc.wf.GetNamespace(), podName)
@@ -3151,6 +3224,7 @@ func (woc *wfOperationCtx) recordNodePhaseEvent(ctx context.Context, node *wfv1.
 		annotations,
 		eventType,
 		fmt.Sprintf("WorkflowNode%s", node.Phase),
+		"%s",
 		message,
 	)
 }
@@ -3306,6 +3380,9 @@ func (woc *wfOperationCtx) executeContainer(ctx context.Context, nodeName string
 	node, err := woc.wf.GetNodeByName(nodeName)
 	if err != nil {
 		ctx, node = woc.initializeExecutableNode(ctx, nodeName, wfv1.NodeTypePod, templateScope, tmpl, orgTmpl, opts.boundaryID, wfv1.NodePending, opts.nodeFlag, tmpl.IsDaemon())
+	}
+	if pool.Pooled(tmpl) {
+		return woc.executePooled(ctx, node, templateScope, *tmpl.Container, tmpl, orgTmpl, opts)
 	}
 
 	// Check if the output of this container is referenced elsewhere in the Workflow. If so, make sure to include it during
@@ -3534,6 +3611,13 @@ func (woc *wfOperationCtx) executeScript(ctx context.Context, nodeName string, t
 	} else if !node.Pending() {
 		return node, nil
 	}
+	if len(tmpl.Script.Source) == 0 {
+		woc.log.Warn(ctx, "'script.source' is empty, suggest change template into 'container'")
+	}
+	if pool.Pooled(tmpl) {
+		// The worker passes the script's path in its per-task directory.
+		return woc.executePooled(ctx, node, templateScope, tmpl.Script.Container, tmpl, orgTmpl, opts)
+	}
 
 	// Check if the output of this script is referenced elsewhere in the Workflow. If so, make sure to include it during
 	// execution.
@@ -3543,11 +3627,7 @@ func (woc *wfOperationCtx) executeScript(ctx context.Context, nodeName string, t
 	}
 
 	mainCtr := tmpl.Script.Container.DeepCopy()
-	if len(tmpl.Script.Source) == 0 {
-		woc.log.Warn(ctx, "'script.source' is empty, suggest change template into 'container'")
-	} else {
-		mainCtr.Args = append(mainCtr.Args, common.ExecutorScriptSourcePath)
-	}
+	mainCtr.Args = common.MainArgs(tmpl, common.ExecutorScriptSourcePath)
 	_, err = woc.createWorkflowPod(ctx, nodeName, []apiv1.Container{*mainCtr}, tmpl, &createWorkflowPodOpts{
 		includeScriptOutput: includeScriptOutput,
 		onExitPod:           opts.onExitTemplate,
@@ -4465,48 +4545,7 @@ func (woc *wfOperationCtx) setStoredWfSpec(ctx context.Context) error {
 
 // mergedTemplateDefaultsInto modifies originalTmpl, setting any applicable default values.
 func (woc *wfOperationCtx) mergedTemplateDefaultsInto(originalTmpl *wfv1.Template) error {
-	if woc.execWf.Spec.TemplateDefaults == nil {
-		return nil
-	}
-
-	originalTmplType := originalTmpl.GetType()
-	applicableDefaults := woc.execWf.Spec.TemplateDefaults.DeepCopy()
-
-	v := reflect.ValueOf(applicableDefaults).Elem()
-	for i := 0; i < v.NumField(); i++ {
-		field := v.Type().Field(i)
-		// Check if the field is a pointer to a struct.
-		if field.Type.Kind() != reflect.Pointer || field.Type.Elem().Kind() != reflect.Struct {
-			continue
-		}
-
-		// Unset any Template-type defaults not applicable to the target type.
-		if t := wfv1.TemplateType(field.Name); t.IsValid() && t != originalTmplType {
-			v.Field(i).Set(reflect.Zero(v.Field(i).Type()))
-		}
-	}
-
-	tmplDefaultsJSON, err := json.Marshal(applicableDefaults)
-	if err != nil {
-		return err
-	}
-
-	targetTmplJSON, err := json.Marshal(originalTmpl)
-	if err != nil {
-		return err
-	}
-
-	resultTmpl, err := strategicpatch.StrategicMergePatch(tmplDefaultsJSON, targetTmplJSON, wfv1.Template{})
-	if err != nil {
-		return err
-	}
-
-	if err := json.Unmarshal(resultTmpl, originalTmpl); err != nil {
-		return err
-	}
-
-	originalTmpl.SetType(originalTmplType)
-	return nil
+	return common.MergeTemplateDefaults(originalTmpl, woc.execWf.Spec.TemplateDefaults)
 }
 
 func (woc *wfOperationCtx) substituteGlobalVariables(ctx context.Context, params common.Parameters) error {
@@ -4538,6 +4577,18 @@ func (woc *wfOperationCtx) substituteGlobalVariables(ctx context.Context, params
 func (woc *wfOperationCtx) getPodName(nodeName, templateName string) string {
 	version := wfutil.GetWorkflowPodNameVersion(woc.wf)
 	return wfutil.GeneratePodName(woc.wf.Name, nodeName, templateName, woc.wf.ResolveNodeID(nodeName), version)
+}
+
+// setTaskNameParams sets the parameters that name a task of tmpl in params:
+// pod.name and node.taskName for a pod, and node.taskName alone for a pooled
+// task, which has no pod of its own. Its artifact keys still resolve pod.name
+// as the task name (taskParams), as a pod's do.
+func setTaskNameParams(params map[string]string, tmpl *wfv1.Template, taskName string) {
+	if pool.Pooled(tmpl) {
+		params[varkeys.NodeTaskName.Template()] = taskName
+		return
+	}
+	setPodNameParams(params, taskName)
 }
 
 // setPodNameParams sets pod.name and node.taskName in params from a pod name.
@@ -4587,8 +4638,10 @@ func setWfTemplateLabel(wf *wfv1.Workflow) {
 	}
 }
 
-// getChildNodeIdsAndLastRetriedNode returns child node ids and last retried node, which are marked as `NodeStatus.NodeFlag.Retried=true`.
-// This function aims to remove some unnecessary child nodes for `NodeType: Retry`, such as hooked nodes.
+// getChildNodeIdsAndLastRetriedNode returns the ids of the attempts of a Retry
+// node and its last attempt. Attempts are the children named "<retry node>(N)"
+// with `NodeStatus.NodeFlag.Retried=true` (or no NodeFlag, from older
+// controllers). Its other children, such as hooks, are left out.
 func getChildNodeIdsAndLastRetriedNode(node *wfv1.NodeStatus, nodes wfv1.Nodes) ([]string, *wfv1.NodeStatus) {
 	childNodeIds := getChildNodeIdsRetried(node, nodes)
 
@@ -4603,12 +4656,19 @@ func getChildNodeIdsAndLastRetriedNode(node *wfv1.NodeStatus, nodes wfv1.Nodes) 
 	return childNodeIds, lastChildNode
 }
 
-// getChildNodeIdsRetried returns child node ids `NodeStatus.NodeFlag.Retried` are set to true.
+// getChildNodeIdsRetried returns the ids of the attempts of a Retry node: the
+// children named "<retry node>(N)" that have NodeFlag.Retried set or no
+// NodeFlag at all.
 func getChildNodeIdsRetried(node *wfv1.NodeStatus, nodes wfv1.Nodes) []string {
 	childrenIds := []string{}
 	for i := 0; i < len(node.Children); i++ {
 		n := getChildNodeIndex(node, nodes, i)
 		if n == nil {
+			continue
+		}
+		// Attempts are always named "<retry node>(N)". A hook saved by an
+		// older controller can carry the Retried flag, but it is not an attempt.
+		if !isRetryAttemptName(node.Name, n.Name) {
 			continue
 		}
 		// Include children with Retried flag set, OR children with no NodeFlag
@@ -4618,6 +4678,24 @@ func getChildNodeIdsRetried(node *wfv1.NodeStatus, nodes wfv1.Nodes) []string {
 		}
 	}
 	return childrenIds
+}
+
+// isRetryAttemptName reports whether name is that of an attempt of the Retry
+// node retryNodeName: "<retryNodeName>(N)".
+func isRetryAttemptName(retryNodeName, name string) bool {
+	_, ok := retryAttemptNum(retryNodeName, name)
+	return ok
+}
+
+// retryAttemptNum reports whether name is that of an attempt of the Retry node
+// retryNodeName, "<retryNodeName>(N)", and returns N.
+func retryAttemptNum(retryNodeName, name string) (int, bool) {
+	num, ok := strings.CutPrefix(name, retryNodeName+"(")
+	if !ok || !strings.HasSuffix(num, ")") {
+		return 0, false
+	}
+	n, err := strconv.Atoi(num[:len(num)-1])
+	return n, err == nil
 }
 
 func (woc *wfOperationCtx) setNodeDisplayName(ctx context.Context, node *wfv1.NodeStatus, displayName string) {

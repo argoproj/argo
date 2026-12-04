@@ -610,3 +610,85 @@ func TestCronWorkflowDefaultsErrorSurfacesOnValidate(t *testing.T) {
 	assert.Equal(t, v1alpha1.ConditionTypeSpecError, woc.cronWf.Status.Conditions[0].Type)
 	assert.Contains(t, woc.cronWf.Status.Conditions[0].Message, "WorkflowDefaults")
 }
+
+// If the Workflow for a scheduled time already exists, that run already happened and only the
+// bookkeeping was lost (for example the status patch failed during an API server outage).
+// The CronWorkflow must still record it, or the same run keeps showing up as missed and is
+// submitted a second time once the first Workflow is gone. See #14719.
+func TestRunRecordsLastScheduledTimeWhenWorkflowAlreadyExists(t *testing.T) {
+	ctx := logging.TestContext(t.Context())
+	testMetrics, err := metrics.New(ctx, telemetry.TestScopeName, telemetry.TestScopeName, &telemetry.MetricsConfig{}, metrics.Callbacks{})
+	require.NoError(t, err)
+
+	scheduledRuntime := time.Now().UTC().Truncate(time.Hour)
+
+	newWoc := func(t *testing.T, lastScheduledTime *v1.Time) (*cronWfOperationCtx, *fake.Clientset) {
+		t.Helper()
+		var cronWf v1alpha1.CronWorkflow
+		v1alpha1.MustUnmarshal("@testdata/scheduled-wf.yaml", &cronWf)
+		cronWf.Spec.Schedules = []string{"0 * * * *"}
+		cronWf.Spec.Timezone = "UTC"
+		cronWf.Spec.StartingDeadlineSeconds = new(int64(2 * 60 * 60))
+		cronWf.Status.LastScheduledTime = lastScheduledTime
+		cronWf.SetSchedule(cronWf.Spec.GetScheduleWithTimezoneString())
+
+		existing := &v1alpha1.Workflow{ObjectMeta: v1.ObjectMeta{
+			Name:      getChildWorkflowName(cronWf.Name, scheduledRuntime),
+			Namespace: cronWf.Namespace,
+		}}
+		cs := fake.NewClientset(cronWf.DeepCopy(), existing)
+		return &cronWfOperationCtx{
+			wfClientset: cs,
+			wfClient:    cs.ArgoprojV1alpha1().Workflows(cronWf.Namespace),
+			cronWfIf:    cs.ArgoprojV1alpha1().CronWorkflows(cronWf.Namespace),
+			cronWf:      &cronWf,
+			log:         logging.RequireLoggerFromContext(ctx),
+			metrics:     testMetrics,
+			ctx:         ctx,
+		}, cs
+	}
+
+	t.Run("RecordsTheRunThatAlreadyHappened", func(t *testing.T) {
+		woc, cs := newWoc(t, &v1.Time{Time: scheduledRuntime.Add(-time.Hour)})
+
+		woc.run(ctx, scheduledRuntime)
+
+		persisted, err := cs.ArgoprojV1alpha1().CronWorkflows(woc.cronWf.Namespace).Get(ctx, woc.cronWf.Name, v1.GetOptions{})
+		require.NoError(t, err)
+		require.NotNil(t, persisted.Status.LastScheduledTime)
+		assert.Equal(t, scheduledRuntime.Unix(), persisted.Status.LastScheduledTime.Unix(),
+			"the existing Workflow is proof this run happened, so lastScheduledTime must move to it")
+		assert.Empty(t, persisted.Status.Conditions, "an already-existing Workflow is not a submission error")
+
+		missed, err := woc.shouldOutstandingWorkflowsBeRun(ctx)
+		require.NoError(t, err)
+		assert.True(t, missed.IsZero(), "the run must not be reported as missed again, got %v", missed)
+
+		wfs, err := cs.ArgoprojV1alpha1().Workflows(woc.cronWf.Namespace).List(ctx, v1.ListOptions{})
+		require.NoError(t, err)
+		assert.Len(t, wfs.Items, 1)
+	})
+
+	t.Run("DoesNotMoveLastScheduledTimeBackwards", func(t *testing.T) {
+		later := scheduledRuntime.Add(time.Hour)
+		woc, cs := newWoc(t, &v1.Time{Time: later})
+
+		woc.run(ctx, scheduledRuntime)
+
+		persisted, err := cs.ArgoprojV1alpha1().CronWorkflows(woc.cronWf.Namespace).Get(ctx, woc.cronWf.Name, v1.GetOptions{})
+		require.NoError(t, err)
+		require.NotNil(t, persisted.Status.LastScheduledTime)
+		assert.Equal(t, later.Unix(), persisted.Status.LastScheduledTime.Unix())
+	})
+
+	t.Run("RecordsWhenNeverScheduledBefore", func(t *testing.T) {
+		woc, cs := newWoc(t, nil)
+
+		woc.run(ctx, scheduledRuntime)
+
+		persisted, err := cs.ArgoprojV1alpha1().CronWorkflows(woc.cronWf.Namespace).Get(ctx, woc.cronWf.Name, v1.GetOptions{})
+		require.NoError(t, err)
+		require.NotNil(t, persisted.Status.LastScheduledTime)
+		assert.Equal(t, scheduledRuntime.Unix(), persisted.Status.LastScheduledTime.Unix())
+	})
+}

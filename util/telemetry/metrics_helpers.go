@@ -229,6 +229,51 @@ func (m *Metrics) AddPodsTotalCount(ctx context.Context, val int64, podPhase str
 	m.AddInt(ctx, InstrumentPodsTotalCount.Name(), val, attribs)
 }
 
+// ObservePoolBacklog observes a value for the pool_backlog gauge
+// This is a helper method for use inside RegisterCallback functions
+func (m *Metrics) ObservePoolBacklog(ctx context.Context, o metric.Observer, val int64, poolNamespace string, poolName string, poolHash string) {
+	inst := m.GetInstrument(InstrumentPoolBacklog.Name())
+	if inst == nil {
+		return
+	}
+	attribs := Attributes{
+		{Name: AttribPoolNamespace, Value: poolNamespace},
+		{Name: AttribPoolName, Value: poolName},
+		{Name: AttribPoolHash, Value: poolHash},
+	}
+	inst.ObserveInt(ctx, o, val, attribs)
+}
+
+// ObservePoolClaimedTasks observes a value for the pool_claimed_tasks gauge
+// This is a helper method for use inside RegisterCallback functions
+func (m *Metrics) ObservePoolClaimedTasks(ctx context.Context, o metric.Observer, val int64, poolNamespace string, poolName string, poolHash string) {
+	inst := m.GetInstrument(InstrumentPoolClaimedTasks.Name())
+	if inst == nil {
+		return
+	}
+	attribs := Attributes{
+		{Name: AttribPoolNamespace, Value: poolNamespace},
+		{Name: AttribPoolName, Value: poolName},
+		{Name: AttribPoolHash, Value: poolHash},
+	}
+	inst.ObserveInt(ctx, o, val, attribs)
+}
+
+// ObservePoolReadyPods observes a value for the pool_ready_pods gauge
+// This is a helper method for use inside RegisterCallback functions
+func (m *Metrics) ObservePoolReadyPods(ctx context.Context, o metric.Observer, val int64, poolNamespace string, poolName string, poolHash string) {
+	inst := m.GetInstrument(InstrumentPoolReadyPods.Name())
+	if inst == nil {
+		return
+	}
+	attribs := Attributes{
+		{Name: AttribPoolNamespace, Value: poolNamespace},
+		{Name: AttribPoolName, Value: poolName},
+		{Name: AttribPoolHash, Value: poolHash},
+	}
+	inst.ObserveInt(ctx, o, val, attribs)
+}
+
 // AddQueueAddsCount adds a value to the queue_adds_count counter
 func (m *Metrics) AddQueueAddsCount(ctx context.Context, val int64, queueName string) {
 	attribs := Attributes{
@@ -332,6 +377,11 @@ func (m *Metrics) AddWorkersBusyCount(ctx context.Context, val int64, workerType
 	m.AddInt(ctx, InstrumentWorkersBusyCount.Name(), val, attribs)
 }
 
+// RecordWorkflowCompletionRequeueDelay records a value to the workflow_completion_requeue_delay histogram
+func (m *Metrics) RecordWorkflowCompletionRequeueDelay(ctx context.Context, val float64) {
+	m.Record(ctx, InstrumentWorkflowCompletionRequeueDelay.Name(), val, Attributes{})
+}
+
 // ObserveWorkflowCondition observes a value for the workflow_condition gauge
 // This is a helper method for use inside RegisterCallback functions
 func (m *Metrics) ObserveWorkflowCondition(ctx context.Context, o metric.Observer, val int64, workflowType string, workflowStatus string) {
@@ -344,6 +394,11 @@ func (m *Metrics) ObserveWorkflowCondition(ctx context.Context, o metric.Observe
 		{Name: AttribWorkflowStatus, Value: workflowStatus},
 	}
 	inst.ObserveInt(ctx, o, val, attribs)
+}
+
+// RecordWorkflowReconcileUtilization records a value to the workflow_reconcile_utilization histogram
+func (m *Metrics) RecordWorkflowReconcileUtilization(ctx context.Context, val float64) {
+	m.Record(ctx, InstrumentWorkflowReconcileUtilization.Name(), val, Attributes{})
 }
 
 // RecordWorkflowtemplateRuntime records a value to the workflowtemplate_runtime histogram

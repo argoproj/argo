@@ -245,6 +245,18 @@ The protobuf wire encoding of existing messages is unchanged, but there are API-
   Programs that import `pkg/apiclient` must still keep the Kubernetes client libraries (`k8s.io/*`) at v0.35.
   `pkg/apiclient` does not compile against `k8s.io/client-go` v0.36.
 
+### Idle in-memory locks no longer report `locks_held` and `locks_pending`
+
+The controller now forgets a mutex or semaphore within about a minute of nothing holding it or waiting for it, and sets it up again when a workflow next uses it ([#17629](https://github.com/argoproj/argo-workflows/pull/17629)).
+While an in-memory (`configmap`) lock is idle, its `locks_held` and `locks_pending` series are absent.
+Previously they read `0`.
+If an alert or dashboard expects these series to read `0` for an idle lock, treat a missing series as `0`.
+Database locks are reported as before.
+
+A semaphore that the controller has forgotten also loses its last known limit.
+If its limit has been removed from its ConfigMap or database, the next workflow that uses it as a workflow-level lock fails, and the next node that uses it as a template-level lock ends `Error`.
+Previously the controller kept using the last known limit until it restarted.
+
 ## Upgrading to v4.1.2
 
 ### SSO users are logged out once on upgrade
