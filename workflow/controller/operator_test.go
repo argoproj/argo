@@ -60,8 +60,7 @@ func TestOperateWorkflowPanicRecover(t *testing.T) {
 	_, err := controller.wfclientset.ArgoprojV1alpha1().Workflows("").Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	operate(ctx, wf, controller)
 }
 
 func Test_wfOperationCtx_reapplyUpdate(t *testing.T) {
@@ -146,16 +145,11 @@ func Test_wfOperationCtx_reapplyUpdate(t *testing.T) {
 
 func TestResourcesDuration(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/resources-duration.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.NotEmpty(t, woc.wf.Status.ResourcesDuration, "workflow duration not empty")
 	assert.False(t, woc.wf.Status.Nodes.Any(func(node wfv1.NodeStatus) bool {
@@ -165,17 +159,12 @@ func TestResourcesDuration(t *testing.T) {
 
 func TestGlobalParamDuration(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/global-param-duration.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	assert.Equal(t, "0.000000", woc.globalParams()[varkeys.WorkflowDuration.Template()])
 
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	assert.Greater(t, woc.globalParams()[varkeys.WorkflowDuration.Template()], "0.000000")
 }
 
@@ -185,12 +174,10 @@ func TestEstimatedDuration(t *testing.T) {
 	defer cancel()
 
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 	assert.Equal(t, wfv1.EstimatedDuration(1), woc.wf.Status.EstimatedDuration)
@@ -200,18 +187,13 @@ func TestEstimatedDuration(t *testing.T) {
 
 func TestDefaultProgress(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/default-progress.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 
 	assert.Equal(t, "false", woc.wf.Labels[common.LabelKeyCompleted])
 
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 	assert.Equal(t, wfv1.Progress("1/1"), woc.wf.Status.Progress)
@@ -222,16 +204,11 @@ func TestDefaultProgress(t *testing.T) {
 
 func TestLoggedProgress(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/logged-progress.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 
 	makePodsPhase(ctx, woc, apiv1.PodRunning)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	assert.Equal(t, wfv1.Progress("0/100"), woc.wf.Status.Progress)
@@ -240,8 +217,7 @@ func TestLoggedProgress(t *testing.T) {
 	assert.Equal(t, wfv1.Progress("0/100"), pod.Progress)
 
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 	assert.Equal(t, wfv1.Progress("100/100"), woc.wf.Status.Progress)
@@ -252,12 +228,8 @@ func TestLoggedProgress(t *testing.T) {
 
 func TestGlobalParams(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow(helloWorldWf)
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 	require.Contains(t, woc.globalParams(), "workflow.creationTimestamp")
 	assert.NotContains(t, woc.globalParams()["workflow.creationTimestamp"], "UTC")
 	for char := range strftime.FormatChars {
@@ -284,12 +256,8 @@ func TestGlobalParams(t *testing.T) {
 // TestSidecarWithVolume verifies ia sidecar can have a volumeMount reference to both existing or volumeClaimTemplate volumes
 func TestSidecarWithVolume(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/sidecar-with-vol.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
@@ -404,8 +372,7 @@ func TestVolumeGCStrategy(t *testing.T) {
 
 			ctx := logging.TestContext(t.Context())
 			wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-			woc := newWorkflowOperationCtx(ctx, wf, controller)
-			woc.operate(ctx)
+			operate(ctx, wf, controller)
 			wf, err := wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 			require.NoError(t, err)
 			assert.Len(t, wf.Status.PersistentVolumeClaims, tt.expectedVolumesRemaining)
@@ -1282,63 +1249,47 @@ func TestRetriesVariable(t *testing.T) {
 // TestRetriesVariableInPodSpecPatch makes sure that {{retries}} variable in pod spec patch is correctly
 // updated before each retry
 func TestRetriesVariableInPodSpecPatch(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/retries-variable-in-pod-spec-patch-template.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-	ctx := logging.TestContext(t.Context())
-	iterations := 5
-	var woc *wfOperationCtx
-	for i := 1; i <= iterations; i++ {
-		woc = newWorkflowOperationCtx(ctx, wf, controller)
-		if i != 1 {
-			makePodsPhase(ctx, woc, apiv1.PodFailed)
-		}
-		woc.operate(ctx)
-		wf = woc.wf
+	tests := []struct {
+		name     string
+		manifest string
+		// memoryStepMi is how much the memory limit grows on each retry
+		memoryStepMi int
+	}{
+		// expecting memory limit to increase after each retry: "64Mi", "128Mi", "192Mi", "256Mi", "320Mi"
+		{"RetriesVariable", "@testdata/operator/retries-variable-in-pod-spec-patch-template.yaml", 64},
+		// expecting memory limit to increase after each retry: "100Mi", "200Mi", "300Mi", "400Mi", "500Mi"
+		{"RetriesVariableWithGlobalVariable", "@testdata/operator/retries-variable-with-global-variables-in-pod-spec-patch-template.yaml", 100},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
+			cancel, controller := newController(logging.TestContext(t.Context()), wf)
+			defer cancel()
+			ctx := logging.TestContext(t.Context())
+			iterations := 5
+			var woc *wfOperationCtx
+			for i := 1; i <= iterations; i++ {
+				woc = newWorkflowOperationCtx(ctx, wf, controller)
+				if i != 1 {
+					makePodsPhase(ctx, woc, apiv1.PodFailed)
+				}
+				woc.operate(ctx)
+				wf = woc.wf
+			}
 
-	pods, err := listPods(ctx, woc)
-	require.NoError(t, err)
-	assert.Len(t, pods.Items, iterations)
-	expected := []string{}
-	actual := []string{}
-	for i := range iterations {
-		actual = append(actual, pods.Items[i].Spec.Containers[1].Resources.Limits.Memory().String())
-		expected = append(expected, fmt.Sprintf("%dMi", (i+1)*64))
+			pods, err := listPods(ctx, woc)
+			require.NoError(t, err)
+			assert.Len(t, pods.Items, iterations)
+			expected := []string{}
+			actual := []string{}
+			for i := range iterations {
+				actual = append(actual, pods.Items[i].Spec.Containers[1].Resources.Limits.Memory().String())
+				expected = append(expected, fmt.Sprintf("%dMi", (i+1)*tt.memoryStepMi))
+			}
+			// ordering not preserved
+			assert.ElementsMatch(t, actual, expected)
+		})
 	}
-	// expecting memory limit to increase after each retry: "64Mi", "128Mi", "192Mi", "256Mi", "320Mi"
-	// ordering not preserved
-	assert.ElementsMatch(t, actual, expected)
-}
-
-func TestRetriesVariableWithGlobalVariableInPodSpecPatch(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/retries-variable-with-global-variables-in-pod-spec-patch-template.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-	ctx := logging.TestContext(t.Context())
-	iterations := 5
-	var woc *wfOperationCtx
-	for i := 1; i <= iterations; i++ {
-		woc = newWorkflowOperationCtx(ctx, wf, controller)
-		if i != 1 {
-			makePodsPhase(ctx, woc, apiv1.PodFailed)
-		}
-		woc.operate(ctx)
-		wf = woc.wf
-	}
-
-	pods, err := listPods(ctx, woc)
-	require.NoError(t, err)
-	assert.Len(t, pods.Items, iterations)
-	expected := []string{}
-	actual := []string{}
-	for i := range iterations {
-		actual = append(actual, pods.Items[i].Spec.Containers[1].Resources.Limits.Memory().String())
-		expected = append(expected, fmt.Sprintf("%dMi", (i+1)*100))
-	}
-	// expecting memory limit to increase after each retry: "100Mi", "200Mi", "300Mi", "400Mi", "500Mi"
-	// ordering not preserved
-	assert.ElementsMatch(t, actual, expected)
 }
 
 func TestLastRetryVariableInPodSpecPatch(t *testing.T) {
@@ -1876,11 +1827,7 @@ func TestDaemonTeardownEndToEnd(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := logging.TestContext(t.Context())
 			wf := wfv1.MustUnmarshalWorkflow(tt.wf)
-			cancel, controller := newController(ctx, wf)
-			defer cancel()
-
-			woc := newWorkflowOperationCtx(ctx, wf, controller)
-			woc.operate(ctx)
+			controller, woc := operateWorkflow(ctx, t, wf)
 
 			daemonNode, err := woc.wf.GetNodeByName(tt.daemonNode)
 			require.NoError(t, err)
@@ -1909,8 +1856,7 @@ func TestDaemonTeardownEndToEnd(t *testing.T) {
 				// asynchronously; update the store directly so the next operate sees the new status.
 				require.NoError(t, controller.PodController.TestingPodInformer().GetStore().Update(updatedPod))
 			}
-			woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-			woc.operate(ctx)
+			woc = operate(ctx, woc.wf, controller)
 
 			daemonNode, err = woc.wf.GetNodeByName(tt.daemonNode)
 			require.NoError(t, err)
@@ -2299,8 +2245,7 @@ func TestWorkflowStepRetry(t *testing.T) {
 	require.NoError(t, err)
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Len(t, pods.Items, 1)
@@ -2318,8 +2263,7 @@ func TestWorkflowStepRetry(t *testing.T) {
 	makePodsPhase(ctx, woc, apiv1.PodFailed)
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, wf, controller)
 	pods, err = listPods(ctx, woc)
 	require.NoError(t, err)
 	require.Len(t, pods.Items, 3)
@@ -2337,8 +2281,7 @@ func TestWorkflowParallelismLimit(t *testing.T) {
 	cancel, controller := newController(logging.TestContext(t.Context()), wf)
 	defer cancel()
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Len(t, pods.Items, 2)
@@ -2346,8 +2289,7 @@ func TestWorkflowParallelismLimit(t *testing.T) {
 	makePodsPhase(ctx, woc, apiv1.PodRunning)
 
 	// operate again and make sure we don't schedule any more pods
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	pods, err = listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Len(t, pods.Items, 2)
@@ -2397,8 +2339,7 @@ func TestStepsTemplateParallelismLimit(t *testing.T) {
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Len(t, pods.Items, 2)
@@ -2409,8 +2350,7 @@ func TestStepsTemplateParallelismLimit(t *testing.T) {
 	require.NoError(t, err)
 	// wfBytes, _ := json.MarshalIndent(wf, "", "  ")
 	// log.Printf("%s", wfBytes)
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, wf, controller)
 	pods, err = listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Len(t, pods.Items, 2)
@@ -2419,19 +2359,15 @@ func TestStepsTemplateParallelismLimit(t *testing.T) {
 // TestDAGTemplateParallelismLimit verifies parallelism at a dag level is honored.
 func TestDAGTemplateParallelismLimit(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/dag-template-parallelism-limit.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Len(t, pods.Items, 2)
 
 	// operate again and make sure we don't schedule any more pods
 	makePodsPhase(ctx, woc, apiv1.PodRunning)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	pods, err = listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Len(t, pods.Items, 2)
@@ -2447,8 +2383,7 @@ func TestNestedTemplateParallelismLimit(t *testing.T) {
 	require.NoError(t, err)
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Len(t, pods.Items, 4)
@@ -2474,8 +2409,7 @@ func TestSidecarResourceLimits(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow(helloWorldWf)
 	_, err := controller.wfclientset.ArgoprojV1alpha1().Workflows("").Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	pod, err := getPod(ctx, woc, "hello-world")
 	require.NoError(t, err)
 	var waitCtr *apiv1.Container
@@ -2507,8 +2441,7 @@ func TestSuspendResume(t *testing.T) {
 	assert.True(t, *wf.Spec.Suspend)
 
 	// operate should not result in no workflows being created since it is suspended
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Empty(t, pods.Items)
@@ -2519,8 +2452,7 @@ func TestSuspendResume(t *testing.T) {
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.Nil(t, wf.Spec.Suspend)
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, wf, controller)
 	pods, err = listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Len(t, pods.Items, 2)
@@ -2545,12 +2477,8 @@ func TestTerminateOnSuspendedWorkflow(t *testing.T) {
 	t.Run("StartedSuspended", func(t *testing.T) {
 		wf := suspendedShutdownWorkflow()
 		wf.Spec.Suspend = new(true)
-		cancel, controller := newController(logging.TestContext(t.Context()), wf)
-		defer cancel()
-
 		ctx := logging.TestContext(t.Context())
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		controller, woc := operateWorkflow(ctx, t, wf)
 		assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 		assert.Empty(t, woc.wf.Status.Nodes)
 		pods, err := listPods(ctx, woc)
@@ -2559,8 +2487,7 @@ func TestTerminateOnSuspendedWorkflow(t *testing.T) {
 
 		wf = woc.wf.DeepCopy()
 		wf.Spec.Shutdown = wfv1.ShutdownStrategyTerminate
-		woc = newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, wf, controller)
 
 		node := woc.wf.Status.Nodes.FindByDisplayName("hello-world")
 		require.NotNil(t, node)
@@ -2580,12 +2507,8 @@ func TestTerminateOnSuspendedWorkflow(t *testing.T) {
 
 	t.Run("SuspendedWhileRunning", func(t *testing.T) {
 		wf := suspendedShutdownWorkflow()
-		cancel, controller := newController(logging.TestContext(t.Context()), wf)
-		defer cancel()
-
 		ctx := logging.TestContext(t.Context())
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		controller, woc := operateWorkflow(ctx, t, wf)
 		node := woc.wf.Status.Nodes.FindByDisplayName("hello-world")
 		require.NotNil(t, node)
 		assert.Equal(t, wfv1.NodePending, node.Phase)
@@ -2593,14 +2516,12 @@ func TestTerminateOnSuspendedWorkflow(t *testing.T) {
 
 		wf = woc.wf.DeepCopy()
 		wf.Spec.Suspend = new(true)
-		woc = newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, wf, controller)
 		assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 
 		wf = woc.wf.DeepCopy()
 		wf.Spec.Shutdown = wfv1.ShutdownStrategyTerminate
-		woc = newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, wf, controller)
 
 		node = woc.wf.Status.Nodes.FindByDisplayName("hello-world")
 		require.NotNil(t, node)
@@ -2620,12 +2541,8 @@ func TestStopOnSuspendedWorkflow(t *testing.T) {
 	t.Run("StartedSuspended", func(t *testing.T) {
 		wf := suspendedShutdownWorkflow()
 		wf.Spec.Suspend = new(true)
-		cancel, controller := newController(logging.TestContext(t.Context()), wf)
-		defer cancel()
-
 		ctx := logging.TestContext(t.Context())
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		controller, woc := operateWorkflow(ctx, t, wf)
 		assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 		assert.Empty(t, woc.wf.Status.Nodes)
 		pods, err := listPods(ctx, woc)
@@ -2634,8 +2551,7 @@ func TestStopOnSuspendedWorkflow(t *testing.T) {
 
 		wf = woc.wf.DeepCopy()
 		wf.Spec.Shutdown = wfv1.ShutdownStrategyStop
-		woc = newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, wf, controller)
 
 		node := woc.wf.Status.Nodes.FindByDisplayName("hello-world")
 		require.NotNil(t, node)
@@ -2649,8 +2565,7 @@ func TestStopOnSuspendedWorkflow(t *testing.T) {
 		assert.Len(t, pods.Items, 1)
 
 		makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, woc.wf, controller)
 
 		assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 		assert.Equal(t, "Stopped with strategy 'Stop'", woc.wf.Status.Message)
@@ -2661,12 +2576,8 @@ func TestStopOnSuspendedWorkflow(t *testing.T) {
 
 	t.Run("SuspendedWhileRunning", func(t *testing.T) {
 		wf := suspendedShutdownWorkflow()
-		cancel, controller := newController(logging.TestContext(t.Context()), wf)
-		defer cancel()
-
 		ctx := logging.TestContext(t.Context())
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		controller, woc := operateWorkflow(ctx, t, wf)
 		node := woc.wf.Status.Nodes.FindByDisplayName("hello-world")
 		require.NotNil(t, node)
 		assert.Equal(t, wfv1.NodePending, node.Phase)
@@ -2674,14 +2585,12 @@ func TestStopOnSuspendedWorkflow(t *testing.T) {
 
 		wf = woc.wf.DeepCopy()
 		wf.Spec.Suspend = new(true)
-		woc = newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, wf, controller)
 		assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 
 		wf = woc.wf.DeepCopy()
 		wf.Spec.Shutdown = wfv1.ShutdownStrategyStop
-		woc = newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, wf, controller)
 
 		node = woc.wf.Status.Nodes.FindByDisplayName("hello-world")
 		require.NotNil(t, node)
@@ -2697,8 +2606,7 @@ func TestStopOnSuspendedWorkflow(t *testing.T) {
 			}
 			return ""
 		})
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, woc.wf, controller)
 
 		assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 		assert.Equal(t, "Stopped with strategy 'Stop'", woc.wf.Status.Message)
@@ -2718,15 +2626,13 @@ func TestSuspendWithDeadline(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/suspend-template-with-deadline.yaml")
 	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	operate(ctx, wf, controller)
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.True(t, util.IsWorkflowSuspended(wf))
 
 	// operate again and verify no pods were scheduled
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	operate(ctx, wf, controller)
 	updatedWf, err := wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	found := false
@@ -2747,8 +2653,7 @@ func TestSuspendInputsResolution(t *testing.T) {
 
 	ctx := logging.TestContext(t.Context())
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/suspend-template-input-resolution.yaml")
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	node := woc.wf.Status.Nodes.FindByDisplayName("suspend-template")
 
@@ -2775,8 +2680,7 @@ func TestSequence(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/sequence.yaml")
 	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	operate(ctx, wf, controller)
 	updatedWf, err := wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	found100 := false
@@ -2804,8 +2708,7 @@ func TestInputParametersAsJson(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/input-parameters-as-json.yaml")
 	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	operate(ctx, wf, controller)
 	updatedWf, err := wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	found := false
@@ -2879,15 +2782,13 @@ func TestSuspendTemplate(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/suspend-template.yaml")
 	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	operate(ctx, wf, controller)
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.True(t, util.IsWorkflowSuspended(wf))
 
 	// operate again and verify no pods were scheduled
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Empty(t, pods.Items)
@@ -2900,8 +2801,7 @@ func TestSuspendTemplate(t *testing.T) {
 	assert.False(t, util.IsWorkflowSuspended(wf))
 
 	// operate the workflow. it should reach the second step
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, wf, controller)
 	pods, err = listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Len(t, pods.Items, 1)
@@ -2917,15 +2817,13 @@ func TestSuspendTemplateWithFailedResume(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/suspend-template.yaml")
 	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	operate(ctx, wf, controller)
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.True(t, util.IsWorkflowSuspended(wf))
 
 	// operate again and verify no pods were scheduled
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Empty(t, pods.Items)
@@ -2938,8 +2836,7 @@ func TestSuspendTemplateWithFailedResume(t *testing.T) {
 	assert.False(t, util.IsWorkflowSuspended(wf))
 
 	// operate the workflow. it should be failed and not reach the second step
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, wf, controller)
 	assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 	pods, err = listPods(ctx, woc)
 	require.NoError(t, err)
@@ -2956,15 +2853,13 @@ func TestSuspendTemplateWithFilteredResume(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/suspend-template.yaml")
 	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	operate(ctx, wf, controller)
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.True(t, util.IsWorkflowSuspended(wf))
 
 	// operate again and verify no pods were scheduled
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Empty(t, pods.Items)
@@ -2974,8 +2869,7 @@ func TestSuspendTemplateWithFilteredResume(t *testing.T) {
 	require.Error(t, err)
 
 	// operate the workflow. nothing should have happened
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, wf, controller)
 	pods, err = listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Empty(t, pods.Items)
@@ -2989,8 +2883,7 @@ func TestSuspendTemplateWithFilteredResume(t *testing.T) {
 	assert.False(t, util.IsWorkflowSuspended(wf))
 
 	// operate the workflow. it should reach the second step
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, wf, controller)
 	pods, err = listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Len(t, pods.Items, 1)
@@ -3006,15 +2899,13 @@ func TestSuspendResumeAfterTemplate(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/suspend-resume-after-template.yaml")
 	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	operate(ctx, wf, controller)
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.True(t, util.IsWorkflowSuspended(wf))
 
 	// operate again and verify no pods were scheduled
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Empty(t, pods.Items)
@@ -3023,8 +2914,7 @@ func TestSuspendResumeAfterTemplate(t *testing.T) {
 	time.Sleep(4 * time.Second)
 
 	// operate the workflow. it should reach the second step
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, wf, controller)
 	pods, err = listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Len(t, pods.Items, 1)
@@ -3040,15 +2930,13 @@ func TestSuspendResumeAfterTemplateNoWait(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/suspend-resume-after-template.yaml")
 	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	operate(ctx, wf, controller)
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.True(t, util.IsWorkflowSuspended(wf))
 
 	// operate again and verify no pods were scheduled
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Empty(t, pods.Items)
@@ -3056,8 +2944,7 @@ func TestSuspendResumeAfterTemplateNoWait(t *testing.T) {
 	// don't wait
 
 	// operate the workflow. it should have not reached the second step since not enough time passed
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, wf, controller)
 	pods, err = listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Empty(t, pods.Items)
@@ -3076,8 +2963,7 @@ func TestSuspendTimeoutWithInputDefaults(t *testing.T) {
 	require.NoError(t, err)
 
 	// operate the workflow - it should create the suspend node and immediately timeout (duration: 0s)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	operate(ctx, wf, controller)
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 
@@ -3109,8 +2995,7 @@ func TestSuspendTimeoutWithInputDefaults(t *testing.T) {
 	assert.Equal(t, "default", selectParam.Value.String())
 
 	// Verify the workflow eventually succeeds (continues to next step)
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Len(t, pods.Items, 1)
@@ -3126,9 +3011,7 @@ func TestWorkflowSpecParam(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/volume-with-param.yaml")
 	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	pod, err := getPod(ctx, woc, wf.Name)
 	require.NoError(t, err)
 	found := false
@@ -3143,63 +3026,41 @@ func TestWorkflowSpecParam(t *testing.T) {
 	assert.Equal(t, "my-host", pod.Spec.NodeSelector["kubernetes.io/hostname"])
 }
 
-func TestWokflowSchedulingConstraintsDAG(t *testing.T) {
-	wftmpl := wfv1.MustUnmarshalWorkflowTemplate("@testdata/operator/workflow-scheduling-constraints-template-dag.yaml")
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-scheduling-constraints-dag.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf, wftmpl)
-	defer cancel()
-
-	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
-	pods, err := listPods(ctx, woc)
-	require.NoError(t, err)
-	assert.Len(t, pods.Items, 2)
-	for _, pod := range pods.Items {
-		assert.Equal(t, "workflows", pod.Spec.NodeSelector["pool"])
-		found := false
-		value := ""
-		for _, toleration := range pod.Spec.Tolerations {
-			if toleration.Key == "pool" {
-				found = true
-				value = toleration.Value
-			}
-		}
-		assert.True(t, found)
-		assert.Equal(t, "workflows", value)
-		assert.NotNil(t, pod.Spec.Affinity)
-		assert.Equal(t, "node_group", pod.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Key)
-		assert.Contains(t, pod.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Values, "argo-workflow")
+func TestWokflowSchedulingConstraints(t *testing.T) {
+	tests := []struct {
+		name             string
+		templateManifest string
+		manifest         string
+	}{
+		{"DAG", "@testdata/operator/workflow-scheduling-constraints-template-dag.yaml", "@testdata/operator/workflow-scheduling-constraints-dag.yaml"},
+		{"Steps", "@testdata/operator/workflow-scheduling-constraints-template-steps.yaml", "@testdata/operator/workflow-scheduling-constraints-steps.yaml"},
 	}
-}
-
-func TestWokflowSchedulingConstraintsSteps(t *testing.T) {
-	wftmpl := wfv1.MustUnmarshalWorkflowTemplate("@testdata/operator/workflow-scheduling-constraints-template-steps.yaml")
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-scheduling-constraints-steps.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf, wftmpl)
-	defer cancel()
-
-	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
-	pods, err := listPods(ctx, woc)
-	require.NoError(t, err)
-	assert.Len(t, pods.Items, 2)
-	for _, pod := range pods.Items {
-		assert.Equal(t, "workflows", pod.Spec.NodeSelector["pool"])
-		found := false
-		value := ""
-		for _, toleration := range pod.Spec.Tolerations {
-			if toleration.Key == "pool" {
-				found = true
-				value = toleration.Value
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wftmpl := wfv1.MustUnmarshalWorkflowTemplate(tt.templateManifest)
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
+			ctx := logging.TestContext(t.Context())
+			_, woc := operateWorkflow(ctx, t, wf, wftmpl)
+			pods, err := listPods(ctx, woc)
+			require.NoError(t, err)
+			assert.Len(t, pods.Items, 2)
+			for _, pod := range pods.Items {
+				assert.Equal(t, "workflows", pod.Spec.NodeSelector["pool"])
+				found := false
+				value := ""
+				for _, toleration := range pod.Spec.Tolerations {
+					if toleration.Key == "pool" {
+						found = true
+						value = toleration.Value
+					}
+				}
+				assert.True(t, found)
+				assert.Equal(t, "workflows", value)
+				assert.NotNil(t, pod.Spec.Affinity)
+				assert.Equal(t, "node_group", pod.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Key)
+				assert.Contains(t, pod.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Values, "argo-workflow")
 			}
-		}
-		assert.True(t, found)
-		assert.Equal(t, "workflows", value)
-		assert.NotNil(t, pod.Spec.Affinity)
-		assert.Equal(t, "node_group", pod.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Key)
-		assert.Contains(t, pod.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Values, "argo-workflow")
+		})
 	}
 }
 
@@ -3318,8 +3179,7 @@ func TestMetadataPassing(t *testing.T) {
 	require.NoError(t, err)
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
@@ -3432,8 +3292,7 @@ func TestResourceTemplate(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/resource-template.yaml")
 	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, wfv1.WorkflowRunning, wf.Status.Phase)
@@ -3459,8 +3318,7 @@ func TestResourceWithOwnerReferenceTemplate(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/resource-with-owner-reference-template.yaml")
 	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, wfv1.WorkflowRunning, wf.Status.Phase)
@@ -3539,17 +3397,9 @@ func TestDAGWFGetNodeName(t *testing.T) {
 }
 
 func TestWithParamAsJsonList(t *testing.T) {
-	cancel, controller := newController(logging.TestContext(t.Context()))
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
 	// Test list expansion
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/with-param-as-json-list.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/operator/with-param-as-json-list.yaml"))
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Len(t, pods.Items, 4)
@@ -3557,15 +3407,10 @@ func TestWithParamAsJsonList(t *testing.T) {
 
 func TestStepsOnExit(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/steps-on-exit.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	node := woc.wf.Status.Nodes.FindByDisplayName("leafA.onExit")
 	assert.NotNil(t, node)
@@ -3582,11 +3427,9 @@ func TestStepsOnExitFailures(t *testing.T) {
 
 	// Test list expansion
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	makePodsPhase(ctx, woc, apiv1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Contains(t, woc.globalParams()[varkeys.WorkflowFailures.Template()], `[{\"displayName\":\"exit-handlers\",\"message\":\"Pod failed\",\"templateName\":\"intentional-fail\",\"phase\":\"Failed\",\"podName\":\"exit-handlers\"`)
 	node := woc.wf.Status.Nodes.FindByDisplayName("exit-handlers")
@@ -3596,21 +3439,11 @@ func TestStepsOnExitFailures(t *testing.T) {
 }
 
 func TestStepsOnExitTimeout(t *testing.T) {
-	cancel, controller := newController(logging.TestContext(t.Context()))
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
 	// Test list expansion
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/on-exit-timeout.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
+	controller, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/operator/on-exit-timeout.yaml"))
 
-	woc.operate(ctx)
-
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	node := woc.wf.Status.Nodes.FindByDisplayName("exit-handlers.onExit")
 	require.NotNil(t, node)
@@ -3700,13 +3533,9 @@ spec:
 		wf := wfv1.MustUnmarshalWorkflow(manifest)
 		ctx := logging.TestContext(t.Context())
 		t.Run(wf.Name, func(t *testing.T) {
-			cancel, controller := newController(ctx, wf)
-			defer cancel()
-			woc := newWorkflowOperationCtx(ctx, wf, controller)
-			woc.operate(ctx)
+			controller, woc := operateWorkflow(ctx, t, wf)
 			makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-			woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-			woc.operate(ctx)
+			operate(ctx, woc.wf, controller)
 			assert.ElementsMatch(t, want, getEventsWithoutAnnotations(controller, len(want)))
 		})
 	}
@@ -3801,8 +3630,7 @@ spec:
 			createRunningPods(ctx, woc)
 			woc.operate(ctx)
 			makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-			woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-			woc.operate(ctx)
+			operate(ctx, woc.wf, controller)
 			assert.ElementsMatch(t, want, getEventsWithoutAnnotations(controller, len(want)))
 		})
 	}
@@ -3892,12 +3720,8 @@ spec:
 
 func TestPDBCreation(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/pdbwf.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
 	ctx := logging.TestContext(t.Context())
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	pdb, _ := controller.kubeclientset.PolicyV1().PodDisruptionBudgets("").Get(ctx, woc.wf.Name, metav1.GetOptions{})
 	assert.Equal(t, pdb.Name, wf.Name)
 	ctx = woc.markWorkflowSuccess(ctx)
@@ -3920,57 +3744,37 @@ func TestPDBCreation(t *testing.T) {
 	_, err = controller.kubeclientset.PolicyV1().PodDisruptionBudgets(wf.Namespace).Create(ctx, &newPDB, metav1.CreateOptions{})
 	require.NoError(t, err)
 
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, wf, controller)
 	pdb, _ = controller.kubeclientset.PolicyV1().PodDisruptionBudgets("").Get(ctx, woc.wf.Name, metav1.GetOptions{})
 	assert.Equal(t, pdb.Name, wf.Name)
 }
 
 func TestPDBCreationRaceDelete(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/pdbwf.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 	err := controller.kubeclientset.PolicyV1().PodDisruptionBudgets("").Delete(ctx, woc.wf.Name, metav1.DeleteOptions{})
 	require.NoError(t, err)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 }
 
 func TestStatusConditions(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/pdbwf.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 	assert.Empty(t, woc.wf.Status.Conditions)
 	_ = woc.markWorkflowSuccess(ctx)
 	assert.Equal(t, woc.wf.Status.Conditions[0].Status, metav1.ConditionStatus("True"))
 }
 
 func TestNestedOptionalOutputArtifacts(t *testing.T) {
-	cancel, controller := newController(logging.TestContext(t.Context()))
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
 	// Test list expansion
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/nested-optional-output-artifacts.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
+	controller, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/operator/nested-optional-output-artifacts.yaml"))
 
-	woc.operate(ctx)
-
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 }
@@ -3983,11 +3787,9 @@ func TestPodSpecLogForFailedPods(t *testing.T) {
 
 	ctx := logging.TestContext(t.Context())
 	controller.Config.PodSpecLogStrategy.FailedPod = true
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	makePodsPhase(ctx, woc, apiv1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	for _, node := range woc.wf.Status.Nodes {
 		assert.True(t, woc.shouldPrintPodSpec(&node))
 	}
@@ -4008,8 +3810,7 @@ func TestPodSpecLogForAllPods(t *testing.T) {
 	woc := newWorkflowOperationCtx(ctx, wf, controller)
 	assert.NotNil(t, woc)
 	woc.operate(ctx)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	for _, node := range woc.wf.Status.Nodes {
 		assert.True(t, woc.shouldPrintPodSpec(&node))
 	}
@@ -4098,12 +3899,8 @@ func TestContainerOutputsResult(t *testing.T) {
 
 func TestNestedStepGroupGlobalParams(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/nested-step-group-global-params.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	node := woc.wf.Status.Nodes.FindByDisplayName("generate")
 	require.NotNil(t, node)
@@ -4139,12 +3936,8 @@ func TestResolvePlaceholdersInGlobalVariables(t *testing.T) {
 
 func TestUnsuppliedArgValue(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/unsupplied-arg-value.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 	assert.Equal(t, woc.wf.Status.Conditions[0].Status, metav1.ConditionStatus("True"))
 	assert.Equal(t, "invalid spec: spec.arguments.missing.value or spec.arguments.missing.valueFrom is required", woc.wf.Status.Message)
 }
@@ -4152,12 +3945,8 @@ func TestUnsuppliedArgValue(t *testing.T) {
 // TestSuppliedArgValue ensures that supplied workflow parameters are correctly set in the global parameters
 func TestSuppliedArgValue(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/supplied-arg-value.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	assert.Equal(t, "argo", woc.globalParams()["workflow.parameters.message"])
 }
@@ -4232,20 +4021,17 @@ func TestControllerReferenceMode(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
 	controller.Config.WorkflowRestrictions = &config.WorkflowRestrictions{}
 	controller.Config.WorkflowRestrictions.TemplateReferencing = config.TemplateReferencingStrict
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 	assert.Equal(t, "workflows must use workflowTemplateRef to be executed when the controller is in reference mode", woc.wf.Status.Message)
 
 	controller.Config.WorkflowRestrictions.TemplateReferencing = config.TemplateReferencingSecure
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, wf, controller)
 	assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 	assert.Equal(t, "workflows must use workflowTemplateRef to be executed when the controller is in reference mode", woc.wf.Status.Message)
 
 	controller.Config.WorkflowRestrictions = nil
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, wf, controller)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 }
 
@@ -4258,26 +4044,22 @@ func TestValidReferenceMode(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
 	controller.Config.WorkflowRestrictions = &config.WorkflowRestrictions{}
 	controller.Config.WorkflowRestrictions.TemplateReferencing = config.TemplateReferencingSecure
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 
 	// Change stored Workflow Spec
 	woc.wf.Status.StoredWorkflowSpec.Entrypoint = "different"
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 	assert.Equal(t, "WorkflowSpec may not change during execution when the controller is set `templateReferencing: Secure`", woc.wf.Status.Message)
 
 	controller.Config.WorkflowRestrictions.TemplateReferencing = config.TemplateReferencingStrict
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, wf, controller)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 
 	// Change stored Workflow Spec
 	woc.wf.Status.StoredWorkflowSpec.Entrypoint = "different"
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 }
 
@@ -4295,8 +4077,7 @@ func TestReferenceModeBlocksDisallowedFields(t *testing.T) {
 		controller.Config.WorkflowRestrictions = &config.WorkflowRestrictions{
 			TemplateReferencing: config.TemplateReferencingStrict,
 		}
-		woc := newWorkflowOperationCtx(ctx, wfWithPatch, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wfWithPatch, controller)
 		assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 		assert.Contains(t, woc.wf.Status.Message, "PodSpecPatch")
 		assert.Contains(t, woc.wf.Status.Message, "not permitted")
@@ -4312,8 +4093,7 @@ func TestReferenceModeBlocksDisallowedFields(t *testing.T) {
 		controller.Config.WorkflowRestrictions = &config.WorkflowRestrictions{
 			TemplateReferencing: config.TemplateReferencingSecure,
 		}
-		woc := newWorkflowOperationCtx(ctx, wfWithPatch, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wfWithPatch, controller)
 		assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 		assert.Contains(t, woc.wf.Status.Message, "PodSpecPatch")
 		assert.Contains(t, woc.wf.Status.Message, "not permitted")
@@ -4329,8 +4109,7 @@ func TestReferenceModeBlocksDisallowedFields(t *testing.T) {
 		controller.Config.WorkflowRestrictions = &config.WorkflowRestrictions{
 			TemplateReferencing: config.TemplateReferencingStrict,
 		}
-		woc := newWorkflowOperationCtx(ctx, wfCopy, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wfCopy, controller)
 		assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 		assert.Contains(t, woc.wf.Status.Message, "ServiceAccountName")
 	})
@@ -4345,8 +4124,7 @@ func TestReferenceModeBlocksDisallowedFields(t *testing.T) {
 		controller.Config.WorkflowRestrictions = &config.WorkflowRestrictions{
 			TemplateReferencing: config.TemplateReferencingStrict,
 		}
-		woc := newWorkflowOperationCtx(ctx, wfCopy, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wfCopy, controller)
 		assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 		assert.Contains(t, woc.wf.Status.Message, "SecurityContext")
 	})
@@ -4361,8 +4139,7 @@ func TestReferenceModeBlocksDisallowedFields(t *testing.T) {
 		controller.Config.WorkflowRestrictions = &config.WorkflowRestrictions{
 			TemplateReferencing: config.TemplateReferencingStrict,
 		}
-		woc := newWorkflowOperationCtx(ctx, wfCopy, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wfCopy, controller)
 		assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 		assert.Contains(t, woc.wf.Status.Message, "Templates")
 	})
@@ -4377,8 +4154,7 @@ func TestReferenceModeBlocksDisallowedFields(t *testing.T) {
 		controller.Config.WorkflowRestrictions = &config.WorkflowRestrictions{
 			TemplateReferencing: config.TemplateReferencingStrict,
 		}
-		woc := newWorkflowOperationCtx(ctx, wfCopy, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wfCopy, controller)
 		assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 		assert.Contains(t, woc.wf.Status.Message, "Volumes")
 	})
@@ -4394,8 +4170,7 @@ func TestReferenceModeBlocksDisallowedFields(t *testing.T) {
 		controller.Config.WorkflowRestrictions = &config.WorkflowRestrictions{
 			TemplateReferencing: config.TemplateReferencingStrict,
 		}
-		woc := newWorkflowOperationCtx(ctx, wfCopy, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wfCopy, controller)
 		assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 		assert.Contains(t, woc.wf.Status.Message, "HostNetwork")
 	})
@@ -4408,8 +4183,7 @@ func TestReferenceModeBlocksDisallowedFields(t *testing.T) {
 
 		ctx := logging.TestContext(t.Context())
 		controller.Config.WorkflowRestrictions = nil
-		woc := newWorkflowOperationCtx(ctx, wfWithPatch, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wfWithPatch, controller)
 		assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	})
 
@@ -4425,8 +4199,7 @@ func TestReferenceModeBlocksDisallowedFields(t *testing.T) {
 		controller.Config.WorkflowRestrictions = &config.WorkflowRestrictions{
 			TemplateReferencing: config.TemplateReferencingStrict,
 		}
-		woc := newWorkflowOperationCtx(ctx, wfCopy, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wfCopy, controller)
 		// Shutdown=Terminate means it won't reach Running, but it shouldn't be Error
 		assert.NotEqual(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 	})
@@ -4439,8 +4212,7 @@ func TestReferenceModeBlocksDisallowedFields(t *testing.T) {
 		controller.Config.WorkflowRestrictions = &config.WorkflowRestrictions{
 			TemplateReferencing: config.TemplateReferencingStrict,
 		}
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wf, controller)
 		assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	})
 }
@@ -4460,28 +4232,24 @@ func TestWorkflowConditions(t *testing.T) {
 	cancel, controller := newController(logging.TestContext(t.Context()), wf)
 	defer cancel()
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	assert.Nil(t, woc.wf.Status.Conditions, "zero conditions on first reconciliation")
 	makePodsPhase(ctx, woc, apiv1.PodPending)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	assert.Equal(t, wfv1.Conditions{{Type: wfv1.ConditionTypePodRunning, Status: metav1.ConditionFalse}}, woc.wf.Status.Conditions)
 
 	makePodsPhase(ctx, woc, apiv1.PodRunning)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	assert.Equal(t, wfv1.Conditions{{Type: wfv1.ConditionTypePodRunning, Status: metav1.ConditionTrue}}, woc.wf.Status.Conditions)
 
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 	assert.Equal(t, wfv1.Conditions{
@@ -4517,8 +4285,7 @@ func TestConfigMapCacheLoadOperate(t *testing.T) {
 	_, err = controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &sampleConfigMapCacheEntry, metav1.CreateOptions{})
 	require.NoError(t, err)
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	require.Len(t, woc.wf.Status.Nodes, 1)
 	for _, node := range woc.wf.Status.Nodes {
@@ -4556,8 +4323,7 @@ func TestConfigMapCacheLoadOperateNoOutputs(t *testing.T) {
 	_, err = controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &sampleConfigMapCacheEntry, metav1.CreateOptions{})
 	require.NoError(t, err)
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	require.Len(t, woc.wf.Status.Nodes, 1)
 	for _, node := range woc.wf.Status.Nodes {
@@ -4566,98 +4332,64 @@ func TestConfigMapCacheLoadOperateNoOutputs(t *testing.T) {
 	}
 }
 
-func TestGetOutboundNodesFromCacheHitSteps(t *testing.T) {
-	myConfigMapCacheEntry := apiv1.ConfigMap{
-		Data: map[string]string{
-			"memoized-bug-steps-0": `{"nodeID":"memoized-bug-wqbj4-3475368823","outputs":null,"creationTimestamp":"2020-09-21T18:12:56Z","lastHitTimestamp":"2024-03-11T05:59:58Z"}`,
-		},
-		TypeMeta: metav1.TypeMeta{
-			Kind:       "ConfigMap",
-			APIVersion: "v1",
-		},
-		ObjectMeta: metav1.ObjectMeta{
-			Name:            "my-config",
-			ResourceVersion: "80004",
-			Labels: map[string]string{
-				common.LabelKeyConfigMapType: common.LabelValueTypeConfigMapCache,
-			},
-		},
+func TestGetOutboundNodesFromCacheHit(t *testing.T) {
+	tests := []struct {
+		name     string
+		manifest string
+		cacheKey string
+		// memoizedNode is the display name of the node that hits the cache
+		memoizedNode string
+	}{
+		{"Steps", "@testdata/operator/workflow-with-memoized-in-steps.yaml", "memoized-bug-steps-0", "hello-steps"},
+		{"DAG", "@testdata/operator/workflow-with-memoized-in-dag.yaml", "memoized-bug-dag-0", "hello-dag"},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			myConfigMapCacheEntry := apiv1.ConfigMap{
+				Data: map[string]string{
+					tt.cacheKey: `{"nodeID":"memoized-bug-wqbj4-3475368823","outputs":null,"creationTimestamp":"2020-09-21T18:12:56Z","lastHitTimestamp":"2024-03-11T05:59:58Z"}`,
+				},
+				TypeMeta: metav1.TypeMeta{
+					Kind:       "ConfigMap",
+					APIVersion: "v1",
+				},
+				ObjectMeta: metav1.ObjectMeta{
+					Name:            "my-config",
+					ResourceVersion: "80004",
+					Labels: map[string]string{
+						common.LabelKeyConfigMapType: common.LabelValueTypeConfigMapCache,
+					},
+				},
+			}
 
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-with-memoized-in-steps.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()))
-	defer cancel()
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
+			cancel, controller := newController(logging.TestContext(t.Context()))
+			defer cancel()
 
-	ctx := logging.TestContext(t.Context())
-	_, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.ObjectMeta.Namespace).Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	_, err = controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &myConfigMapCacheEntry, metav1.CreateOptions{})
-	require.NoError(t, err)
+			ctx := logging.TestContext(t.Context())
+			_, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.ObjectMeta.Namespace).Create(ctx, wf, metav1.CreateOptions{})
+			require.NoError(t, err)
+			_, err = controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &myConfigMapCacheEntry, metav1.CreateOptions{})
+			require.NoError(t, err)
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc.operate(ctx)
+			woc := operate(ctx, wf, controller)
+			makePodsPhase(ctx, woc, apiv1.PodSucceeded)
+			woc.operate(ctx)
 
-	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
+			assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 
-	hitCache := 0
-	for _, node := range woc.wf.Status.Nodes {
-		if node.DisplayName == "hello-steps" {
-			hitCache++
-			assert.NotNil(t, node.MemoizationStatus)
-			assert.True(t, node.MemoizationStatus.Hit)
-			assert.Len(t, node.Children, 1)
-		}
+			hitCache := 0
+			for _, node := range woc.wf.Status.Nodes {
+				if node.DisplayName == tt.memoizedNode {
+					hitCache++
+					assert.NotNil(t, node.MemoizationStatus)
+					assert.True(t, node.MemoizationStatus.Hit)
+					assert.Len(t, node.Children, 1)
+				}
+			}
+			assert.Equal(t, 1, hitCache)
+		})
 	}
-	assert.Equal(t, 1, hitCache)
-}
-
-func TestGetOutboundNodesFromCacheHitDAG(t *testing.T) {
-	myConfigMapCacheEntry := apiv1.ConfigMap{
-		Data: map[string]string{
-			"memoized-bug-dag-0": `{"nodeID":"memoized-bug-wqbj4-3475368823","outputs":null,"creationTimestamp":"2020-09-21T18:12:56Z","lastHitTimestamp":"2024-03-11T05:59:58Z"}`,
-		},
-		TypeMeta: metav1.TypeMeta{
-			Kind:       "ConfigMap",
-			APIVersion: "v1",
-		},
-		ObjectMeta: metav1.ObjectMeta{
-			Name:            "my-config",
-			ResourceVersion: "80004",
-			Labels: map[string]string{
-				common.LabelKeyConfigMapType: common.LabelValueTypeConfigMapCache,
-			},
-		},
-	}
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-with-memoized-in-dag.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()))
-	defer cancel()
-
-	ctx := logging.TestContext(t.Context())
-	_, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.ObjectMeta.Namespace).Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	_, err = controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &myConfigMapCacheEntry, metav1.CreateOptions{})
-	require.NoError(t, err)
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc.operate(ctx)
-
-	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
-
-	hitCache := 0
-	for _, node := range woc.wf.Status.Nodes {
-		if node.DisplayName == "hello-dag" {
-			hitCache++
-			assert.NotNil(t, node.MemoizationStatus)
-			assert.True(t, node.MemoizationStatus.Hit)
-			assert.Len(t, node.Children, 1)
-		}
-	}
-	assert.Equal(t, 1, hitCache)
 }
 
 func TestConfigMapCacheLoadOperateMaxAge(t *testing.T) {
@@ -4691,8 +4423,7 @@ func TestConfigMapCacheLoadOperateMaxAge(t *testing.T) {
 	_, err = controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &nonExpiredEntry, metav1.CreateOptions{})
 	require.NoError(t, err)
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	require.Len(t, woc.wf.Status.Nodes, 1)
 	for _, node := range woc.wf.Status.Nodes {
@@ -4710,8 +4441,7 @@ func TestConfigMapCacheLoadOperateMaxAge(t *testing.T) {
 	_, err = controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &expiredEntry, metav1.CreateOptions{})
 	require.NoError(t, err)
 
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, wf, controller)
 
 	require.Len(t, woc.wf.Status.Nodes, 1)
 	for _, node := range woc.wf.Status.Nodes {
@@ -4720,44 +4450,35 @@ func TestConfigMapCacheLoadOperateMaxAge(t *testing.T) {
 	}
 }
 
-func TestStepConfigMapCacheCreateWhenHaveRetryStrategy(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-step-cached-with-retry-strategy.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()))
-	defer cancel()
+func TestConfigMapCacheCreateWhenHaveRetryStrategy(t *testing.T) {
+	tests := []struct {
+		name           string
+		manifest       string
+		cacheConfigMap string
+	}{
+		{"Step", "@testdata/operator/workflow-step-cached-with-retry-strategy.yaml", "whalesay-cache"},
+		{"DAG", "@testdata/operator/workflow-dag-cached-with-retry-strategy.yaml", "memoization-test-cache"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
+			cancel, controller := newController(logging.TestContext(t.Context()))
+			defer cancel()
 
-	ctx := logging.TestContext(t.Context())
-	_, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.ObjectMeta.Namespace).Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
+			ctx := logging.TestContext(t.Context())
+			_, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.ObjectMeta.Namespace).Create(ctx, wf, metav1.CreateOptions{})
+			require.NoError(t, err)
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc.operate(ctx)
-	cm, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Get(ctx, "whalesay-cache", metav1.GetOptions{})
-	require.NoError(t, err)
-	assert.Contains(t, cm.Labels, common.LabelKeyConfigMapType)
-	assert.Equal(t, common.LabelValueTypeConfigMapCache, cm.Labels[common.LabelKeyConfigMapType])
-	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
-}
-
-func TestDAGConfigMapCacheCreateWhenHaveRetryStrategy(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-dag-cached-with-retry-strategy.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()))
-	defer cancel()
-
-	ctx := logging.TestContext(t.Context())
-	_, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.ObjectMeta.Namespace).Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc.operate(ctx)
-	cm, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Get(ctx, "memoization-test-cache", metav1.GetOptions{})
-	require.NoError(t, err)
-	assert.Contains(t, cm.Labels, common.LabelKeyConfigMapType)
-	assert.Equal(t, common.LabelValueTypeConfigMapCache, cm.Labels[common.LabelKeyConfigMapType])
-	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
+			woc := operate(ctx, wf, controller)
+			makePodsPhase(ctx, woc, apiv1.PodSucceeded)
+			woc.operate(ctx)
+			cm, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Get(ctx, tt.cacheConfigMap, metav1.GetOptions{})
+			require.NoError(t, err)
+			assert.Contains(t, cm.Labels, common.LabelKeyConfigMapType)
+			assert.Equal(t, common.LabelValueTypeConfigMapCache, cm.Labels[common.LabelKeyConfigMapType])
+			assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
+		})
+	}
 }
 
 func TestConfigMapCacheLoadNoLabels(t *testing.T) {
@@ -4855,8 +4576,7 @@ func TestConfigMapCacheSaveOperate(t *testing.T) {
 
 	woc.operate(ctx)
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded, withExitCode(0), withOutputs(ctx, sampleOutputs))
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	operate(ctx, woc.wf, controller)
 
 	cm, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Get(ctx, "whalesay-cache", metav1.GetOptions{})
 	require.NoError(t, err)
@@ -4939,8 +4659,7 @@ func TestResubmitMemoization(t *testing.T) {
 	cancel, controller := newController(logging.TestContext(t.Context()), wf)
 	defer cancel()
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	for _, node := range woc.wf.Status.Nodes {
 		switch node.TemplateName {
@@ -4966,8 +4685,7 @@ func TestResubmitParamsOverride(t *testing.T) {
 	cancel, controller := newController(logging.TestContext(t.Context()), wf)
 	defer cancel()
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	assert.Equal(t, "modified", wf.Spec.Arguments.Parameters[0].Value.String())
 }
@@ -4981,39 +4699,29 @@ func TestRetryParamsOverride(t *testing.T) {
 	cancel, controller := newController(logging.TestContext(t.Context()), wf)
 	defer cancel()
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	operate(ctx, wf, controller)
 	assert.Equal(t, "modified", wf.Spec.Arguments.Parameters[0].Value.String())
 }
 
 func TestWorkflowOutputs(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-outputs.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 
 	// make all created pods as successful
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 
 	// reconcile
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 }
 
 func TestGlobalVarsOnExit(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/global-vars-on-exit.yaml")
 	wftmpl := wfv1.MustUnmarshalWorkflowTemplate("@testdata/operator/wftmpl-global-vars-on-exit.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf, wftmpl)
-	defer cancel()
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf, wftmpl)
 
 	node := woc.wf.Status.Nodes["hello-world-6gphm-8n22g-3224262006"]
 	require.NotNil(t, node)
@@ -5036,8 +4744,7 @@ func TestFailSuspendedAndPendingNodesAfterDeadline(t *testing.T) {
 	})
 	time.Sleep(3 * time.Second)
 	t.Run("After Deadline", func(t *testing.T) {
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, woc.wf, controller)
 		assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 		for _, node := range woc.wf.Status.Nodes {
 			assert.Equal(t, wfv1.NodeFailed, node.Phase)
@@ -5274,12 +4981,8 @@ spec:
 func TestTemplateTimeoutDuration(t *testing.T) {
 	t.Run("Step Template Deadline", func(t *testing.T) {
 		wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/step-timeout-wf.yaml")
-		cancel, controller := newController(logging.TestContext(t.Context()), wf)
-		defer cancel()
-
 		ctx := logging.TestContext(t.Context())
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		_, woc := operateWorkflow(ctx, t, wf)
 		assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 		time.Sleep(6 * time.Second)
 		makePodsPhase(ctx, woc, apiv1.PodPending)
@@ -5289,17 +4992,12 @@ func TestTemplateTimeoutDuration(t *testing.T) {
 	})
 	t.Run("DAG Template Deadline", func(t *testing.T) {
 		wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/dag-timeout-wf.yaml")
-		cancel, controller := newController(logging.TestContext(t.Context()), wf)
-		defer cancel()
-
 		ctx := logging.TestContext(t.Context())
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		controller, woc := operateWorkflow(ctx, t, wf)
 		assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 		time.Sleep(6 * time.Second)
 		makePodsPhase(ctx, woc, apiv1.PodPending)
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, woc.wf, controller)
 
 		assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 		assert.Equal(t, wfv1.NodeFailed, woc.wf.Status.Nodes.FindByDisplayName("hello-world-dag").Phase)
@@ -5309,12 +5007,8 @@ func TestTemplateTimeoutDuration(t *testing.T) {
 		tmpl := wf.Spec.Templates[1]
 		tmpl.Timeout = "23"
 		wf.Spec.Templates[1] = tmpl
-		cancel, controller := newController(logging.TestContext(t.Context()), wf)
-		defer cancel()
-
 		ctx := logging.TestContext(t.Context())
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		_, woc := operateWorkflow(ctx, t, wf)
 		assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 		jsonByte, err := json.Marshal(woc.wf)
 		require.NoError(t, err)
@@ -5326,12 +5020,8 @@ func TestTemplateTimeoutDuration(t *testing.T) {
 		tmpl := wf.Spec.Templates[0]
 		tmpl.Timeout = "23"
 		wf.Spec.Templates[0] = tmpl
-		cancel, controller := newController(logging.TestContext(t.Context()), wf)
-		defer cancel()
-
 		ctx := logging.TestContext(t.Context())
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		_, woc := operateWorkflow(ctx, t, wf)
 		assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 		jsonByte, err := json.Marshal(woc.wf)
 		require.NoError(t, err)
@@ -5342,12 +5032,8 @@ func TestTemplateTimeoutDuration(t *testing.T) {
 		tmpl := wf.Spec.Templates[0]
 		tmpl.PendingTimeout = "23s"
 		wf.Spec.Templates[0] = tmpl
-		cancel, controller := newController(logging.TestContext(t.Context()), wf)
-		defer cancel()
-
 		ctx := logging.TestContext(t.Context())
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		_, woc := operateWorkflow(ctx, t, wf)
 		assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 		jsonByte, err := json.Marshal(woc.wf)
 		require.NoError(t, err)
@@ -5355,17 +5041,12 @@ func TestTemplateTimeoutDuration(t *testing.T) {
 	})
 	t.Run("PendingTimeout", func(t *testing.T) {
 		wf := wfv1.MustUnmarshalWorkflow(pendingTimeoutWf)
-		cancel, controller := newController(logging.TestContext(t.Context()), wf)
-		defer cancel()
-
 		ctx := logging.TestContext(t.Context())
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		controller, woc := operateWorkflow(ctx, t, wf)
 		assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 		makePodsPhase(ctx, woc, apiv1.PodPending)
 		time.Sleep(6 * time.Second)
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, woc.wf, controller)
 
 		assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 		assert.Equal(t, wfv1.NodeFailed, woc.wf.Status.Nodes.FindByDisplayName("hello-world-dag").Phase)
@@ -5401,19 +5082,14 @@ func TestRetryTimeoutVariables(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			wf := wfv1.MustUnmarshalWorkflow(tt.wf)
-			cancel, controller := newController(logging.TestContext(t.Context()), wf)
-			defer cancel()
-
 			ctx := logging.TestContext(t.Context())
-			woc := newWorkflowOperationCtx(ctx, wf, controller)
-			woc.operate(ctx)
+			controller, woc := operateWorkflow(ctx, t, wf)
 			// the workflow runs instead of failing with a parse error
 			assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 
 			// run again: the retry node must still be Running, not failed by
 			// the raw, unsubstituted timeout
-			woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-			woc.operate(ctx)
+			woc = operate(ctx, woc.wf, controller)
 			assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 			retry := woc.wf.Status.Nodes.FindByDisplayName("stuck")
 			require.NotNil(t, retry)
@@ -5457,23 +5133,20 @@ func TestRetryTimeoutVarsWaitingForLock(t *testing.T) {
 			holder.Spec.Templates[0].Synchronization.Mutexes[0].Name = "retry-timeout-lock"
 			holder, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(holder.Namespace).Create(ctx, holder, metav1.CreateOptions{})
 			require.NoError(t, err)
-			wocHolder := newWorkflowOperationCtx(ctx, holder, controller)
-			wocHolder.operate(ctx)
+			wocHolder := operate(ctx, holder, controller)
 			require.NotNil(t, wocHolder.wf.Status.Synchronization)
 			require.Len(t, wocHolder.wf.Status.Synchronization.Mutex.Holding, 1)
 
 			wf := wfv1.MustUnmarshalWorkflow(tt.wf)
 			wf, err = controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
 			require.NoError(t, err)
-			woc := newWorkflowOperationCtx(ctx, wf, controller)
-			woc.operate(ctx)
+			woc := operate(ctx, wf, controller)
 			assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 
 			// The second pass parses the Pending node's timeouts: the raw
 			// retry variables must not fail it with a parse error while it
 			// waits for the lock.
-			woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-			woc.operate(ctx)
+			woc = operate(ctx, woc.wf, controller)
 			assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 			retry := woc.wf.Status.Nodes.FindByDisplayName("stuck")
 			require.NotNil(t, retry)
@@ -5485,8 +5158,7 @@ func TestRetryTimeoutVarsWaitingForLock(t *testing.T) {
 			// 11s ago.
 			retry.StartedAt = metav1.NewTime(time.Now().Add(-11 * time.Second))
 			woc.wf.Status.Nodes.Set(ctx, retry.ID, *retry)
-			woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-			woc.operate(ctx)
+			woc = operate(ctx, woc.wf, controller)
 			retry = woc.wf.Status.Nodes.FindByDisplayName("stuck")
 			require.NotNil(t, retry)
 			assert.Equal(t, wfv1.NodeFailed, retry.Phase)
@@ -5506,8 +5178,7 @@ func TestStorageQuota(t *testing.T) {
 	})
 
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	assert.Equal(t, wfv1.WorkflowPending, woc.wf.Status.Phase)
 	assert.Contains(t, woc.wf.Status.Message, "Waiting for a PVC to be created.")
 
@@ -5628,12 +5299,8 @@ func TestInferFailedReason_SupervisorSuccessMainFailure(t *testing.T) {
 func TestResubmitPendingPods(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/resubmit-pending-pods.yaml")
 	wftmpl := wfv1.MustUnmarshalWorkflowTemplate("@testdata/operator/wftmpl-global-vars-on-exit.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf, wftmpl)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf, wftmpl)
 
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	assert.True(t, woc.wf.Status.Nodes.Any(func(node wfv1.NodeStatus) bool {
@@ -5643,8 +5310,7 @@ func TestResubmitPendingPods(t *testing.T) {
 	time.Sleep(time.Second)
 	deletePods(ctx, woc)
 
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	assert.True(t, woc.wf.Status.Nodes.Any(func(node wfv1.NodeStatus) bool {
@@ -5654,8 +5320,7 @@ func TestResubmitPendingPods(t *testing.T) {
 	time.Sleep(time.Second)
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 }
@@ -5663,12 +5328,8 @@ func TestResubmitPendingPods(t *testing.T) {
 func TestWFWithRetryAndWithParam(t *testing.T) {
 	t.Run("IncludeScriptOutputInRetryAndWithParam", func(t *testing.T) {
 		wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/wf-retry-with-param.yaml")
-		cancel, controller := newController(logging.TestContext(t.Context()), wf)
-		defer cancel()
-
 		ctx := logging.TestContext(t.Context())
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		_, woc := operateWorkflow(ctx, t, wf)
 		pods, err := listPods(ctx, woc)
 		require.NoError(t, err)
 		assert.NotEmpty(t, pods.Items)
@@ -5683,12 +5344,8 @@ func TestWFWithRetryAndWithParam(t *testing.T) {
 
 func TestParamAggregation(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/param-aggregation.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	evenNode := woc.wf.Status.Nodes.FindByDisplayName("print-evenness")
 	require.NotNil(t, evenNode)
@@ -5932,12 +5589,8 @@ func TestRetryOnDiffHost(t *testing.T) {
 
 func TestRetryOnNodeAntiAffinity(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/node-anti-affinity-workflow.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
@@ -6010,12 +5663,8 @@ func TestRetryOnNodeAntiAffinity(t *testing.T) {
 
 func TestRetryOnNodeAntiAffinitySteps(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/node-anti-affinity-steps-workflow.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
@@ -6056,12 +5705,8 @@ func TestRetryOnNodeAntiAffinitySteps(t *testing.T) {
 
 func TestNoPodsWhenShutdown(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/no-pods-when-shutdown.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	node := woc.wf.Status.Nodes.FindByDisplayName("hello-world")
 	require.NotNil(t, node)
@@ -6071,34 +5716,22 @@ func TestNoPodsWhenShutdown(t *testing.T) {
 
 func TestWorkflowScheduledTimeVariable(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/wfsche-variable.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 	assert.Equal(t, "2006-01-02T15:04:05-07:00", woc.globalParams()[varkeys.WorkflowScheduledTime.Template()])
 }
 
 func TestWorkflowMainEntrypointVariable(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/wf-main-entrypoint-variable.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 	assert.Equal(t, "whalesay", woc.globalParams()[varkeys.WorkflowMainEntrypoint.Template()])
 }
 
 func TestWorkflowInterpolatesNodeNameField(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/wf-node-name-field.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	foundPod := false
 	for _, element := range woc.wf.Status.Nodes {
@@ -6120,8 +5753,7 @@ func TestWorkflowShutdownStrategy(t *testing.T) {
 	defer cancel()
 	t.Run("StopStrategy", func(t *testing.T) {
 		ctx := logging.TestContext(t.Context())
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wf, controller)
 
 		for _, node := range woc.wf.Status.Nodes {
 			assert.Equal(t, wfv1.NodePending, node.Phase)
@@ -6131,8 +5763,7 @@ func TestWorkflowShutdownStrategy(t *testing.T) {
 		// Simulate the Stop command
 		wfstop := woc.wf
 		wfstop.Spec.Shutdown = wfv1.ShutdownStrategyStop
-		woc1 := newWorkflowOperationCtx(ctx, wfstop, controller)
-		woc1.operate(ctx)
+		woc1 := operate(ctx, wfstop, controller)
 
 		node := woc1.wf.Status.Nodes.FindByDisplayName("whalesay")
 		require.NotNil(t, node)
@@ -6142,8 +5773,7 @@ func TestWorkflowShutdownStrategy(t *testing.T) {
 
 	t.Run("TerminateStrategy", func(t *testing.T) {
 		ctx := logging.TestContext(t.Context())
-		woc := newWorkflowOperationCtx(ctx, wf1, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wf1, controller)
 
 		for _, node := range woc.wf.Status.Nodes {
 			assert.Equal(t, wfv1.NodePending, node.Phase)
@@ -6153,8 +5783,7 @@ func TestWorkflowShutdownStrategy(t *testing.T) {
 		// Simulate the Terminate command
 		wfOut := woc.wf
 		wfOut.Spec.Shutdown = wfv1.ShutdownStrategyTerminate
-		woc1 := newWorkflowOperationCtx(ctx, wfOut, controller)
-		woc1.operate(ctx)
+		woc1 := operate(ctx, wfOut, controller)
 		for _, node := range woc1.wf.Status.Nodes {
 			require.NotNil(t, node)
 			assert.Contains(t, node.Message, "workflow shutdown with strategy")
@@ -6176,12 +5805,8 @@ func TestHasOutputResultRef(t *testing.T) {
 
 func TestStepsFailFast(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/steps-fail-fast.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 	node := woc.wf.Status.Nodes.FindByDisplayName("iteration(0:a)")
@@ -6200,11 +5825,7 @@ func TestStepsFailFast(t *testing.T) {
 func TestDAGFailFastItems(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/dag-fail-fast-items.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	first := true
 	setPodPhases(ctx, woc, func(*wfv1.NodeStatus) apiv1.PodPhase {
 		if first {
@@ -6213,8 +5834,7 @@ func TestDAGFailFastItems(t *testing.T) {
 		}
 		return apiv1.PodRunning
 	})
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	setPodPhases(ctx, woc, func(n *wfv1.NodeStatus) apiv1.PodPhase {
 		if n.Fulfilled() {
 			return ""
@@ -6222,8 +5842,7 @@ func TestDAGFailFastItems(t *testing.T) {
 		return apiv1.PodSucceeded
 	})
 	for range 3 {
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, woc.wf, controller)
 	}
 	assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 	for _, n := range woc.wf.Status.Nodes {
@@ -6247,24 +5866,16 @@ func TestGetStepOrDAGTaskName(t *testing.T) {
 
 func TestRootRetryStrategyCompletes(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/root-retry-strategy-completes.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 }
 
 func TestRootRetryStrategyWithInlineTemplateRetries(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/root-retry-strategy-with-inline-template-completes.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	assert.Equal(t, wfv1.NodePending, woc.wf.Status.Nodes.FindByDisplayName("hello(0)").Phase)
@@ -6272,12 +5883,8 @@ func TestRootRetryStrategyWithInlineTemplateRetries(t *testing.T) {
 
 func TestInlineTemplateReferenceOuterTemplateWorkflow(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/inline-template-reference-outer-template-workflow.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	assert.Equal(t, wfv1.NodeRunning, woc.wf.Status.Nodes.FindByDisplayName("step1").Phase)
@@ -6387,12 +5994,8 @@ func TestSubstituteGlobalVariablesLabelsAnnotations(t *testing.T) {
 
 func TestWfPendingWithNoPod(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/wf-pending.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
@@ -6410,9 +6013,7 @@ func TestMutexWfPendingWithNoPod(t *testing.T) {
 	// preempt lock
 	_, _, _, _, err := controller.syncManager.TryAcquire(ctx, wf, "test", &wfv1.Synchronization{Mutexes: []*wfv1.Mutex{{Name: "welcome"}}})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	assert.Equal(t, wfv1.NodePending, woc.wf.Status.Nodes.FindByDisplayName("hello-world-mpdht").Phase)
 	assert.Equal(t, "Waiting for argo/Mutex/welcome lock. Lock status: 0/1", woc.wf.Status.Nodes.FindByDisplayName("hello-world-mpdht").Message)
@@ -6424,12 +6025,8 @@ func TestMutexWfPendingWithNoPod(t *testing.T) {
 
 func TestWFGlobalArtifactNil(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/wf-global-artifact-nil.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodRunning)
 	woc.operate(ctx)
 	makePodsPhase(ctx, woc, apiv1.PodFailed, func(pod *apiv1.Pod, _ *wfOperationCtx) {
@@ -6451,13 +6048,8 @@ func TestWFGlobalArtifactNil(t *testing.T) {
 
 func TestDagTwoChildrenWithNonExpectedNodeType(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/dag-two-children-with-non-expected-node-type.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	sentNode := woc.wf.Status.Nodes.FindByDisplayName("sent")
 
@@ -6469,13 +6061,8 @@ func TestDagTwoChildrenWithNonExpectedNodeType(t *testing.T) {
 // and "main" should be the outbound node.
 func TestDagTwoChildrenContainerSet(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/dag-two-children-container-set.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 	woc.operate(ctx)
 
 	sentNode := woc.wf.Status.Nodes.FindByDisplayName("a")
@@ -6488,13 +6075,8 @@ func TestDagTwoChildrenContainerSet(t *testing.T) {
 // last exit code is NOT 2. We expect the retryStrategy to fail (even though it has 8 tries remainng).
 func TestOperatorRetryExpression(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/operator-retry-expression.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 	retryNode, err := woc.wf.GetNodeByName("retry-script-9z9pv[1].retry")
@@ -6541,12 +6123,8 @@ func TestBuildRetryStrategyLocalScopeLegacyGap(t *testing.T) {
 // we are proving that the policy applied was Always not OnFailure
 func TestOperatorRetryExpressionError(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/operator-retry-expression-error.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	retryNode, err := woc.wf.GetNodeByName("retry-script-9z9pv[1].retry")
@@ -6559,12 +6137,8 @@ func TestOperatorRetryExpressionError(t *testing.T) {
 // OnFailure by having no expression and no explicit retryPolicy
 func TestOperatorRetryExpressionErrorNoExpr(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/operator-retry-expression-error-no-expr.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 	retryNode, err := woc.wf.GetNodeByName("retry-script-9z9pv[1].retry")
@@ -6577,13 +6151,8 @@ func TestOperatorRetryExpressionErrorNoExpr(t *testing.T) {
 
 func TestExitHandlerWithRetryNodeParam(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/exit-handler-with-retry-node-param.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 	retryStepNode, err := woc.wf.GetNodeByName("exit-handler-with-param-xbh52[0].step-1")
 	require.NoError(t, err)
 	assert.Len(t, retryStepNode.Outputs.Parameters, 1)
@@ -6618,13 +6187,8 @@ func TestSetWFPodNamesAnnotation(t *testing.T) {
 			t.Setenv("POD_NAMES", tt.podNameVersion)
 
 			wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/exit-handler-with-retry-node-param.yaml")
-			cancel, controller := newController(logging.TestContext(t.Context()), wf)
-			defer cancel()
-
 			ctx := logging.TestContext(t.Context())
-			woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-			woc.operate(ctx)
+			_, woc := operateWorkflow(ctx, t, wf)
 			annotations := woc.wf.GetAnnotations()
 			assert.Equal(t, annotations[common.AnnotationKeyPodNameVersion], tt.podNameVersion)
 		})
@@ -6633,13 +6197,8 @@ func TestSetWFPodNamesAnnotation(t *testing.T) {
 
 func TestRetryLoopWithOutputParam(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/retry-loop-with-output-param.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 }
 
@@ -6682,41 +6241,43 @@ func TestFailNodesWithoutCreatedPodsAfterDeadlineOrShutdown(t *testing.T) {
 		assert.Equal(t, wfv1.NodeFailed, woc.wf.Status.Nodes[step2NodeName].Phase)
 	})
 
-	t.Run("RetryNodeMarkedFailedOnTerminate", func(t *testing.T) {
-		workflow := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-shutting-down-with-nodes-in-pending-after-reconciliation.yaml")
-		woc := newWorkflowOperationCtx(ctx, workflow, controller)
+	for _, strategy := range []wfv1.ShutdownStrategy{wfv1.ShutdownStrategyTerminate, wfv1.ShutdownStrategyStop} {
+		t.Run("RetryNodeMarkedFailedOn"+string(strategy), func(t *testing.T) {
+			workflow := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-shutting-down-with-nodes-in-pending-after-reconciliation.yaml")
+			woc := newWorkflowOperationCtx(ctx, workflow, controller)
 
-		woc.execWf.Spec.Shutdown = "Terminate"
-		woc.execWf.Spec.ActiveDeadlineSeconds = nil
+			woc.execWf.Spec.Shutdown = strategy
+			woc.execWf.Spec.ActiveDeadlineSeconds = nil
 
-		retryNodeName := "retry-node"
-		childNodeName := "retry-node(0)"
-		retryNodeID := woc.wf.NodeID(retryNodeName)
-		childNodeID := woc.wf.NodeID(childNodeName)
+			retryNodeName := "retry-node"
+			childNodeName := "retry-node(0)"
+			retryNodeID := woc.wf.NodeID(retryNodeName)
+			childNodeID := woc.wf.NodeID(childNodeName)
 
-		childNode := wfv1.NodeStatus{
-			ID:    childNodeID,
-			Name:  childNodeName,
-			Type:  wfv1.NodeTypePod,
-			Phase: wfv1.NodeFailed,
-		}
-		retryNode := wfv1.NodeStatus{
-			ID:       retryNodeID,
-			Name:     retryNodeName,
-			Type:     wfv1.NodeTypeRetry,
-			Phase:    wfv1.NodeRunning,
-			Children: []string{childNodeID},
-		}
-		woc.wf.Status.Nodes.Set(ctx, childNodeID, childNode)
-		woc.wf.Status.Nodes.Set(ctx, retryNodeID, retryNode)
+			childNode := wfv1.NodeStatus{
+				ID:    childNodeID,
+				Name:  childNodeName,
+				Type:  wfv1.NodeTypePod,
+				Phase: wfv1.NodeFailed,
+			}
+			retryNode := wfv1.NodeStatus{
+				ID:       retryNodeID,
+				Name:     retryNodeName,
+				Type:     wfv1.NodeTypeRetry,
+				Phase:    wfv1.NodeRunning,
+				Children: []string{childNodeID},
+			}
+			woc.wf.Status.Nodes.Set(ctx, childNodeID, childNode)
+			woc.wf.Status.Nodes.Set(ctx, retryNodeID, retryNode)
 
-		assert.Equal(t, wfv1.NodeRunning, woc.wf.Status.Nodes[retryNodeID].Phase)
+			assert.Equal(t, wfv1.NodeRunning, woc.wf.Status.Nodes[retryNodeID].Phase)
 
-		woc.failNodesWithoutCreatedPodsAfterDeadlineOrShutdown(ctx)
+			woc.failNodesWithoutCreatedPodsAfterDeadlineOrShutdown(ctx)
 
-		assert.Equal(t, wfv1.NodeFailed, woc.wf.Status.Nodes[retryNodeID].Phase)
-		assert.Equal(t, "Stopped with strategy 'Terminate'", woc.wf.Status.Nodes[retryNodeID].Message)
-	})
+			assert.Equal(t, wfv1.NodeFailed, woc.wf.Status.Nodes[retryNodeID].Phase)
+			assert.Equal(t, fmt.Sprintf("Stopped with strategy '%s'", strategy), woc.wf.Status.Nodes[retryNodeID].Message)
+		})
+	}
 
 	t.Run("RetryNodeStaysRunningWhenChildStillRunning", func(t *testing.T) {
 		workflow := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-shutting-down-with-nodes-in-pending-after-reconciliation.yaml")
@@ -6749,42 +6310,6 @@ func TestFailNodesWithoutCreatedPodsAfterDeadlineOrShutdown(t *testing.T) {
 		woc.failNodesWithoutCreatedPodsAfterDeadlineOrShutdown(ctx)
 
 		assert.Equal(t, wfv1.NodeRunning, woc.wf.Status.Nodes[retryNodeID].Phase)
-	})
-
-	t.Run("RetryNodeMarkedFailedOnStop", func(t *testing.T) {
-		workflow := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-shutting-down-with-nodes-in-pending-after-reconciliation.yaml")
-		woc := newWorkflowOperationCtx(ctx, workflow, controller)
-
-		woc.execWf.Spec.Shutdown = "Stop"
-		woc.execWf.Spec.ActiveDeadlineSeconds = nil
-
-		retryNodeName := "retry-node"
-		childNodeName := "retry-node(0)"
-		retryNodeID := woc.wf.NodeID(retryNodeName)
-		childNodeID := woc.wf.NodeID(childNodeName)
-
-		childNode := wfv1.NodeStatus{
-			ID:    childNodeID,
-			Name:  childNodeName,
-			Type:  wfv1.NodeTypePod,
-			Phase: wfv1.NodeFailed,
-		}
-		retryNode := wfv1.NodeStatus{
-			ID:       retryNodeID,
-			Name:     retryNodeName,
-			Type:     wfv1.NodeTypeRetry,
-			Phase:    wfv1.NodeRunning,
-			Children: []string{childNodeID},
-		}
-		woc.wf.Status.Nodes.Set(ctx, childNodeID, childNode)
-		woc.wf.Status.Nodes.Set(ctx, retryNodeID, retryNode)
-
-		assert.Equal(t, wfv1.NodeRunning, woc.wf.Status.Nodes[retryNodeID].Phase)
-
-		woc.failNodesWithoutCreatedPodsAfterDeadlineOrShutdown(ctx)
-
-		assert.Equal(t, wfv1.NodeFailed, woc.wf.Status.Nodes[retryNodeID].Phase)
-		assert.Equal(t, "Stopped with strategy 'Stop'", woc.wf.Status.Nodes[retryNodeID].Message)
 	})
 
 	t.Run("Deadline", func(t *testing.T) {
@@ -6826,12 +6351,8 @@ func TestFailNodesWithoutCreatedPodsAfterDeadlineOrShutdown(t *testing.T) {
 func TestWorkflowTemplateOnExitValidation(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-template-on-exit-validation.yaml")
 	wft := wfv1.MustUnmarshalWorkflowTemplate("@testdata/workflow-template-invalid-onexit.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf, wft)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf, wft)
 	t.Log(woc.wf)
 	assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 	assert.Contains(t, woc.wf.Status.Message, "invalid spec")
@@ -6840,12 +6361,8 @@ func TestWorkflowTemplateOnExitValidation(t *testing.T) {
 func TestWorkflowTemplateEntryPointValidation(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-template-entry-point-validation.yaml")
 	wft := wfv1.MustUnmarshalWorkflowTemplate("@testdata/workflow-template-invalid-entrypoint.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf, wft)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf, wft)
 	t.Log(woc.wf)
 	assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 	assert.Contains(t, woc.wf.Status.Message, "invalid spec")
@@ -6855,75 +6372,82 @@ func nodeWithTemplateName(name string) func(n wfv1.NodeStatus) bool {
 	return func(n wfv1.NodeStatus) bool { return n.TemplateName == name }
 }
 
-func TestMemoizationTemplateLevelCacheWithStepWithoutCache(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-with-template-level-memoization-and-child-step.yaml")
-
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
-	ctx := logging.TestContext(t.Context())
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc.operate(ctx)
-
-	// Expect both workflowTemplate and the step to be executed
-	for _, node := range woc.wf.Status.Nodes {
-		t.Logf("%+v", node)
-	}
-	node := woc.wf.Status.Nodes.Find(nodeWithTemplateName("entrypoint"))
-	require.NotNil(t, node, "Entrypoint should exist")
-	assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
-	assert.False(t, node.MemoizationStatus.Hit)
-	node = woc.wf.Status.Nodes.Find(nodeWithTemplateName("whalesay"))
-	require.NotNil(t, node, "Whalesay step should exist")
-	assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
+// memoizationTemplateLevelCacheTests are the workflows of the TestMemoizationTemplateLevelCache
+// tests: a memoized template whose child is a step or a DAG task.
+var memoizationTemplateLevelCacheTests = []struct {
+	name     string
+	manifest string
+}{
+	{"Step", "@testdata/operator/workflow-with-template-level-memoization-and-child-step.yaml"},
+	{"Dag", "@testdata/operator/workflow-with-template-level-memoization-and-child-dag.yaml"},
 }
 
-func TestMemoizationTemplateLevelCacheWithStepWithCache(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-with-template-level-memoization-and-child-step.yaml")
+func TestMemoizationTemplateLevelCacheWithoutCache(t *testing.T) {
+	for _, tt := range memoizationTemplateLevelCacheTests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
 
-	// Assume cache is already set
-	sampleConfigMapCacheEntry := apiv1.ConfigMap{
-		Data: map[string]string{
-			"entrypoint-key-1": `{"ExpiresAt":"2020-06-18T17:11:05Z","NodeID":"memoize-abx4124-123129321123","Outputs":{}}`,
-		},
-		TypeMeta: metav1.TypeMeta{
-			Kind:       "ConfigMap",
-			APIVersion: "v1",
-		},
-		ObjectMeta: metav1.ObjectMeta{
-			Name:            "cache-top-entrypoint",
-			ResourceVersion: "1630732",
-			Labels: map[string]string{
-				common.LabelKeyConfigMapType: common.LabelValueTypeConfigMapCache,
-			},
-		},
+			ctx := logging.TestContext(t.Context())
+			_, woc := operateWorkflow(ctx, t, wf)
+			makePodsPhase(ctx, woc, apiv1.PodSucceeded)
+			woc.operate(ctx)
+
+			// Expect both workflowTemplate and the child to be executed
+			node := woc.wf.Status.Nodes.Find(nodeWithTemplateName("entrypoint"))
+			require.NotNil(t, node, "Entrypoint should exist")
+			assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
+			assert.False(t, node.MemoizationStatus.Hit)
+			node = woc.wf.Status.Nodes.Find(nodeWithTemplateName("whalesay"))
+			require.NotNil(t, node, "Whalesay %s should exist", tt.name)
+			assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
+		})
 	}
+}
 
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
+func TestMemoizationTemplateLevelCacheWithCache(t *testing.T) {
+	for _, tt := range memoizationTemplateLevelCacheTests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
 
-	ctx := logging.TestContext(t.Context())
+			// Assume cache is already set
+			sampleConfigMapCacheEntry := apiv1.ConfigMap{
+				Data: map[string]string{
+					"entrypoint-key-1": `{"ExpiresAt":"2020-06-18T17:11:05Z","NodeID":"memoize-abx4124-123129321123","Outputs":{}}`,
+				},
+				TypeMeta: metav1.TypeMeta{
+					Kind:       "ConfigMap",
+					APIVersion: "v1",
+				},
+				ObjectMeta: metav1.ObjectMeta{
+					Name:            "cache-top-entrypoint",
+					ResourceVersion: "1630732",
+					Labels: map[string]string{
+						common.LabelKeyConfigMapType: common.LabelValueTypeConfigMapCache,
+					},
+				},
+			}
 
-	_, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &sampleConfigMapCacheEntry, metav1.CreateOptions{})
-	require.NoError(t, err)
+			cancel, controller := newController(logging.TestContext(t.Context()), wf)
+			defer cancel()
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
+			ctx := logging.TestContext(t.Context())
 
-	woc.operate(ctx)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc.operate(ctx)
+			_, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &sampleConfigMapCacheEntry, metav1.CreateOptions{})
+			require.NoError(t, err)
 
-	// Only parent node should exist and it should be a memoization cache hit
-	node := woc.wf.Status.Nodes.Find(nodeWithTemplateName("entrypoint"))
-	require.NotNil(t, node, "Entrypoint should exist")
-	assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
-	assert.True(t, node.MemoizationStatus.Hit)
-	node = woc.wf.Status.Nodes.Find(nodeWithTemplateName("whalesay"))
-	require.Nil(t, node, "Whalesay step should not have been executed")
+			woc := operate(ctx, wf, controller)
+			makePodsPhase(ctx, woc, apiv1.PodSucceeded)
+			woc.operate(ctx)
+
+			// Only parent node should exist and it should be a memoization cache hit
+			node := woc.wf.Status.Nodes.Find(nodeWithTemplateName("entrypoint"))
+			require.NotNil(t, node, "Entrypoint should exist")
+			assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
+			assert.True(t, node.MemoizationStatus.Hit)
+			node = woc.wf.Status.Nodes.Find(nodeWithTemplateName("whalesay"))
+			require.Nil(t, node, "Whalesay %s should not have been executed", tt.name)
+		})
+	}
 }
 
 // TestMemoizationTemplateLevelCacheStepSavesOutputs ensures that the outputs of a memoized
@@ -6931,14 +6455,8 @@ func TestMemoizationTemplateLevelCacheWithStepWithCache(t *testing.T) {
 func TestMemoizationTemplateLevelCacheStepSavesOutputs(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-with-template-level-memoization-and-child-step.yaml")
 
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 	woc.operate(ctx)
 
@@ -6960,74 +6478,6 @@ func TestMemoizationTemplateLevelCacheStepSavesOutputs(t *testing.T) {
 	assert.Contains(t, entry.Outputs.Parameters[0].Value.String(), "https://argo-workflows.company.com/workflows/namepace/")
 }
 
-func TestMemoizationTemplateLevelCacheWithDagWithoutCache(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-with-template-level-memoization-and-child-dag.yaml")
-
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
-	ctx := logging.TestContext(t.Context())
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc.operate(ctx)
-
-	// Expect both workflowTemplate and the dag to be executed
-	node := woc.wf.Status.Nodes.Find(nodeWithTemplateName("entrypoint"))
-	require.NotNil(t, node, "Entrypoint should exist")
-	assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
-	assert.False(t, node.MemoizationStatus.Hit)
-	node = woc.wf.Status.Nodes.Find(nodeWithTemplateName("whalesay"))
-	require.NotNil(t, node, "Whalesay dag should exist")
-	assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
-}
-
-func TestMemoizationTemplateLevelCacheWithDagWithCache(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-with-template-level-memoization-and-child-dag.yaml")
-
-	// Assume cache is already set
-	sampleConfigMapCacheEntry := apiv1.ConfigMap{
-		Data: map[string]string{
-			"entrypoint-key-1": `{"ExpiresAt":"2020-06-18T17:11:05Z","NodeID":"memoize-abx4124-123129321123","Outputs":{}}`,
-		},
-		TypeMeta: metav1.TypeMeta{
-			Kind:       "ConfigMap",
-			APIVersion: "v1",
-		},
-		ObjectMeta: metav1.ObjectMeta{
-			Name:            "cache-top-entrypoint",
-			ResourceVersion: "1630732",
-			Labels: map[string]string{
-				common.LabelKeyConfigMapType: common.LabelValueTypeConfigMapCache,
-			},
-		},
-	}
-
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
-	ctx := logging.TestContext(t.Context())
-
-	_, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &sampleConfigMapCacheEntry, metav1.CreateOptions{})
-	require.NoError(t, err)
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
-	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc.operate(ctx)
-
-	// Only parent node should exist and it should be a memoization cache hit
-	node := woc.wf.Status.Nodes.Find(nodeWithTemplateName("entrypoint"))
-	require.NotNil(t, node, "Entrypoint should exist")
-	assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
-	assert.True(t, node.MemoizationStatus.Hit)
-	node = woc.wf.Status.Nodes.Find(nodeWithTemplateName("whalesay"))
-	require.Nil(t, node, "Whalesay dag should not have been executed")
-}
-
 func TestMaxDepth(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/max-depth.yaml")
 	cancel, controller := newController(logging.TestContext(t.Context()), wf)
@@ -7036,9 +6486,7 @@ func TestMaxDepth(t *testing.T) {
 	// Max depth is too small, error expected
 	controller.maxStackDepth = 2
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 	node := woc.wf.Status.Nodes["hello-world-713168755"]
@@ -7048,9 +6496,7 @@ func TestMaxDepth(t *testing.T) {
 
 	// Max depth is enabled, but not too small, no error expected
 	controller.maxStackDepth = 3
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	woc = operate(ctx, wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	node = woc.wf.Status.Nodes["hello-world-713168755"]
@@ -7206,9 +6652,7 @@ func TestRetryWhenEncounterExceededQuota(t *testing.T) {
 		return true, pod, nil
 	})
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	operate(ctx, wf, controller)
 }
 
 // TestWorkflowNeedReconcile test whether a workflow need reconcile taskresults.
@@ -7222,8 +6666,7 @@ func TestWorkflowNeedReconcile(t *testing.T) {
 	require.NoError(t, err)
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Len(t, pods.Items, 1)
@@ -7263,8 +6706,7 @@ func TestWorkflowNeedReconcile(t *testing.T) {
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
-	woc = newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, wf, controller)
 	pods, err = listPods(ctx, woc)
 	require.NoError(t, err)
 	require.Len(t, pods.Items, 2)
@@ -7320,101 +6762,61 @@ func TestWorkflowRunningButLabelCompleted(t *testing.T) {
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 }
 
-// TestContainerSetWhenPodDeleted tests whether all its children(container) deleted when pod deleted if containerSet is used.
+// TestContainerSetWhenPodDeleted tests whether all its children(container) deleted when pod deleted if containerSet
+// is used, with and without dependencies between the containers.
 func TestContainerSetWhenPodDeleted(t *testing.T) {
-	t.Setenv("RECENTLY_STARTED_POD_DURATION", "0")
-	cancel, controller := newController(logging.TestContext(t.Context()))
-	defer cancel()
-	ctx := logging.TestContext(t.Context())
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/wf-has-container-set.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
-	pods, err := listPods(ctx, woc)
-	require.NoError(t, err)
-	assert.Len(t, pods.Items, 1)
-
-	// mark pod Running
-	makePodsPhase(ctx, woc, apiv1.PodRunning)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
-	for _, node := range woc.wf.Status.Nodes {
-		if node.Type == wfv1.NodeTypePod {
-			assert.Equal(t, wfv1.NodeRunning, node.Phase)
-		}
+	tests := []struct {
+		name     string
+		manifest string
+	}{
+		{"ContainerSet", "@testdata/operator/wf-has-container-set.yaml"},
+		{"ContainerSetWithDependencies", "@testdata/operator/wf-has-container-set-with-dependencies.yaml"},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("RECENTLY_STARTED_POD_DURATION", "0")
+			cancel, controller := newController(logging.TestContext(t.Context()))
+			defer cancel()
+			ctx := logging.TestContext(t.Context())
+			wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
+			wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
+			require.NoError(t, err)
+			wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
+			require.NoError(t, err)
+			woc := operate(ctx, wf, controller)
+			pods, err := listPods(ctx, woc)
+			require.NoError(t, err)
+			assert.Len(t, pods.Items, 1)
 
-	// delete pod
-	deletePods(ctx, woc)
-	pods, err = listPods(ctx, woc)
-	require.NoError(t, err)
-	assert.Empty(t, pods.Items)
+			// mark pod Running
+			makePodsPhase(ctx, woc, apiv1.PodRunning)
+			woc = operate(ctx, woc.wf, controller)
+			for _, node := range woc.wf.Status.Nodes {
+				if node.Type == wfv1.NodeTypePod {
+					assert.Equal(t, wfv1.NodeRunning, node.Phase)
+				}
+			}
 
-	// reconcile
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
-	assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
-	for _, node := range woc.wf.Status.Nodes {
-		assert.Equal(t, wfv1.NodeError, node.Phase)
-		if node.Type == wfv1.NodeTypePod {
-			assert.Equal(t, "pod deleted", node.Message)
-		}
-		if node.Type == wfv1.NodeTypeContainer {
-			assert.Equal(t, "container deleted", node.Message)
-		}
-	}
-}
+			// delete pod
+			deletePods(ctx, woc)
+			pods, err = listPods(ctx, woc)
+			require.NoError(t, err)
+			assert.Empty(t, pods.Items)
 
-// TestContainerSetWithDependenciesWhenPodDeleted tests whether all its children(container) deleted when pod deleted if containerSet with dependencies is used.
-func TestContainerSetWithDependenciesWhenPodDeleted(t *testing.T) {
-	t.Setenv("RECENTLY_STARTED_POD_DURATION", "0")
-	cancel, controller := newController(logging.TestContext(t.Context()))
-	defer cancel()
-	ctx := logging.TestContext(t.Context())
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/wf-has-container-set-with-dependencies.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	wf, err = wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
-	pods, err := listPods(ctx, woc)
-	require.NoError(t, err)
-	assert.Len(t, pods.Items, 1)
-
-	// mark pod Running
-	makePodsPhase(ctx, woc, apiv1.PodRunning)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
-	for _, node := range woc.wf.Status.Nodes {
-		if node.Type == wfv1.NodeTypePod {
-			assert.Equal(t, wfv1.NodeRunning, node.Phase)
-		}
-	}
-
-	// delete pod
-	deletePods(ctx, woc)
-	pods, err = listPods(ctx, woc)
-	require.NoError(t, err)
-	assert.Empty(t, pods.Items)
-
-	// reconcile
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
-	assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
-	for _, node := range woc.wf.Status.Nodes {
-		assert.Equal(t, wfv1.NodeError, node.Phase)
-		if node.Type == wfv1.NodeTypePod {
-			assert.Equal(t, "pod deleted", node.Message)
-		}
-		if node.Type == wfv1.NodeTypeContainer {
-			assert.Equal(t, "container deleted", node.Message)
-		}
+			// reconcile
+			woc = operate(ctx, woc.wf, controller)
+			assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
+			for _, node := range woc.wf.Status.Nodes {
+				assert.Equal(t, wfv1.NodeError, node.Phase)
+				if node.Type == wfv1.NodeTypePod {
+					assert.Equal(t, "pod deleted", node.Message)
+				}
+				if node.Type == wfv1.NodeTypeContainer {
+					assert.Equal(t, "container deleted", node.Message)
+				}
+			}
+		})
 	}
 }
 
@@ -7429,19 +6831,11 @@ func withRejection(pod *apiv1.Pod, _ *wfOperationCtx) {
 // TestContainerSetWhenPodRejected tests that the container nodes of a containerSet pod that
 // kubelet rejected (no container statuses) are failed instead of staying Pending.
 func TestContainerSetWhenPodRejected(t *testing.T) {
-	cancel, controller := newController(logging.TestContext(t.Context()))
-	defer cancel()
 	ctx := logging.TestContext(t.Context())
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/wf-has-container-set-with-dependencies.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/operator/wf-has-container-set-with-dependencies.yaml"))
 
 	makePodsPhase(ctx, woc, apiv1.PodFailed, withRejection)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 	containers := 0
@@ -7489,12 +6883,10 @@ func TestContainerSetParameterizedNameWhenPodRejected(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow(wfContainerSetParameterizedNameRejected)
 	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	makePodsPhase(ctx, woc, apiv1.PodFailed, withRejection)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 	node, err := woc.wf.GetNodeByName("wf-containerset-parameterized-rejected.A.main")
@@ -7541,12 +6933,10 @@ func TestContainerSetRetryWhenPodRejected(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow(wfContainerSetRetryRejected)
 	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	makePodsPhase(ctx, woc, apiv1.PodFailed, withRejection)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
 	require.Len(t, pods.Items, 2)
@@ -7557,8 +6947,7 @@ func TestContainerSetRetryWhenPodRejected(t *testing.T) {
 		}
 		return apiv1.PodSucceeded
 	}, withExitCode(0))
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 	for _, node := range woc.wf.Status.Nodes {
@@ -7571,12 +6960,8 @@ func TestContainerSetRetryWhenPodRejected(t *testing.T) {
 
 func TestGetOutboundNodesFromDAGContainerset(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/dag-containerset-wf.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	found := false
 	for _, node := range woc.wf.Status.Nodes {
@@ -7590,12 +6975,8 @@ func TestGetOutboundNodesFromDAGContainerset(t *testing.T) {
 
 func TestWithItemsOptionalArtStepsWF(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/with-items-optional-art-steps-wf.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 	woc.operate(ctx)
 	node := woc.wf.Status.Nodes.FindByDisplayName("consume-artifact(0:hello world)")
@@ -7605,12 +6986,8 @@ func TestWithItemsOptionalArtStepsWF(t *testing.T) {
 
 func TestWithItemsOptionalArtDAGWF(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/with-items-optional-art-dag-wf.yaml")
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 	woc.operate(ctx)
 	node := woc.wf.Status.Nodes.FindByDisplayName("consume-artifact(0:hello world)")
@@ -7622,11 +6999,8 @@ func TestWithItemsOptionalArtDAGWF(t *testing.T) {
 func TestSetGlobalParametersOverriding(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/wf-with-value-overriding.yaml")
 	t.Run("CheckArgumentFromWF", func(t *testing.T) {
-		cancel, controller := newController(logging.TestContext(t.Context()), wf)
-		defer cancel()
 		ctx := logging.TestContext(t.Context())
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		_, woc := operateWorkflow(ctx, t, wf)
 		assert.Equal(t, "configmap argument overwrite with argument", woc.execWf.Spec.Arguments.Parameters[0].Value.String())
 	})
 }
@@ -7683,8 +7057,7 @@ func TestPendingTimeoutFailsNode(t *testing.T) {
 	wf.Spec.Templates[1].Timeout = "1h"
 	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	makePodsPhase(ctx, woc, apiv1.PodPending)
 
 	// pendingTimeout is 2s: start the node 3s ago rather than sleeping
@@ -7693,8 +7066,7 @@ func TestPendingTimeoutFailsNode(t *testing.T) {
 	node.StartedAt = metav1.NewTime(time.Now().Add(-3 * time.Second))
 	woc.wf.Status.Nodes.Set(ctx, node.ID, *node)
 
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	node, err = woc.wf.GetNodeByName("hello-world-dag.dag1")
 	require.NoError(t, err)
@@ -7718,8 +7090,7 @@ func TestTimeoutFailsPendingNodeBeforePendingTimeout(t *testing.T) {
 	wf.Spec.Templates[1].PendingTimeout = "1h"
 	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	makePodsPhase(ctx, woc, apiv1.PodPending)
 
 	// timeout is 4s: start the node 5s ago rather than sleeping
@@ -7728,8 +7099,7 @@ func TestTimeoutFailsPendingNodeBeforePendingTimeout(t *testing.T) {
 	node.StartedAt = metav1.NewTime(time.Now().Add(-5 * time.Second))
 	woc.wf.Status.Nodes.Set(ctx, node.ID, *node)
 
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	node, err = woc.wf.GetNodeByName("hello-world-dag.dag1")
 	require.NoError(t, err)

@@ -20,11 +20,7 @@ func TestExecuteWfLifeCycleHook(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/hooks/execute-wf-life-cycle-hook.yaml")
 
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 	node := woc.wf.Status.Nodes.FindByDisplayName("lifecycle-hook-bgsf6.hooks.error")
 	assert.NotNil(t, node)
 	assert.True(t, node.NodeFlag.Hooked)
@@ -37,11 +33,7 @@ func TestExecuteTmplLifeCycleHook(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/hooks/execute-tmpl-life-cycle-hook.yaml")
 
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 	node := woc.wf.Status.Nodes.FindByDisplayName("step1.hooks.error")
 	assert.NotNil(t, node)
 	assert.True(t, node.NodeFlag.Hooked)
@@ -52,11 +44,7 @@ func TestExecuteTmplLifeCycleHook(t *testing.T) {
 func TestWorkflowTemplateRefWithHook(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/hooks/workflow-template-ref-with-hook.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf, wfv1.MustUnmarshalWorkflowTemplate("@testdata/hooks/wft-with-hook.yaml"))
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf, wfv1.MustUnmarshalWorkflowTemplate("@testdata/hooks/wft-with-hook.yaml"))
 	node := woc.wf.Status.Nodes.FindByDisplayName("step-1.hooks.error")
 	assert.NotNil(t, node)
 	assert.True(t, node.NodeFlag.Hooked)
@@ -65,11 +53,7 @@ func TestWorkflowTemplateRefWithHook(t *testing.T) {
 func TestTemplateRefWithHook(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/hooks/template-ref-with-hook.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf, wfv1.MustUnmarshalWorkflowTemplate("@testdata/hooks/wft-with-hook.yaml"))
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf, wfv1.MustUnmarshalWorkflowTemplate("@testdata/hooks/wft-with-hook.yaml"))
 	for _, node := range woc.wf.Status.Nodes {
 		fmt.Println(node.DisplayName, node.Phase)
 	}
@@ -81,11 +65,7 @@ func TestTemplateRefWithHook(t *testing.T) {
 func TestWfTemplateRefWithHook(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/hooks/wf-template-ref-with-hook.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf, wfv1.MustUnmarshalWorkflowTemplate("@testdata/hooks/wft-with-hook.yaml"))
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf, wfv1.MustUnmarshalWorkflowTemplate("@testdata/hooks/wft-with-hook.yaml"))
 	node := woc.wf.Status.Nodes.FindByDisplayName("lifecycle-hook-fh7t4.hooks.Failed")
 	assert.NotNil(t, node)
 	assert.True(t, node.NodeFlag.Hooked)
@@ -95,15 +75,10 @@ func TestWfHookHasFailures(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/hooks/wf-hook-has-failures.yaml")
 
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodFailed)
 
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	node := woc.wf.Status.Nodes.FindByDisplayName("hook-failures.hooks.failure")
 	assert.NotNil(t, node)
 	assert.Contains(t,
@@ -125,15 +100,10 @@ func TestWfHookNoExpression(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/hooks/wf-hook-no-expression.yaml")
 
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodFailed)
 
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 	assert.Equal(t, "invalid spec: hooks.failure Expression required", woc.wf.Status.Message)
 }
@@ -142,15 +112,10 @@ func TestStepHookNoExpression(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/hooks/step-hook-no-expression.yaml")
 
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodFailed)
 
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 	assert.Equal(t, "invalid spec: templates.main.steps[0].step-1.foo Expression required", woc.wf.Status.Message)
 }
@@ -160,15 +125,11 @@ func TestWfHookWfWaitForTriggeredHook(t *testing.T) {
 
 	// Setup
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodRunning)
 
 	// Check if running hook is triggered
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	node := woc.wf.Status.Nodes.FindByDisplayName("hook-running.hooks.running")
 	assert.NotNil(t, node)
 	assert.Equal(t, wfv1.NodePending, node.Phase)
@@ -176,8 +137,7 @@ func TestWfHookWfWaitForTriggeredHook(t *testing.T) {
 
 	// Make all pods running
 	makePodsPhase(ctx, woc, apiv1.PodRunning)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	node = woc.wf.Status.Nodes.FindByDisplayName("hook-running.hooks.running")
 	assert.Equal(t, wfv1.NodeRunning, node.Phase)
 	assert.True(t, node.NodeFlag.Hooked)
@@ -189,8 +149,7 @@ func TestWfHookWfWaitForTriggeredHook(t *testing.T) {
 	updatedPod, _ := podcs.Update(ctx, pod, metav1.UpdateOptions{})
 	woc.wf.Status.MarkTaskResultComplete(ctx, woc.nodeID(pod))
 	_ = woc.controller.PodController.TestingPodInformer().GetStore().Update(updatedPod)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	assert.Equal(t, wfv1.Progress("1/2"), woc.wf.Status.Progress)
 	node = woc.wf.Status.Nodes.FindByDisplayName("hook-running")
 	assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
@@ -202,8 +161,7 @@ func TestWfHookWfWaitForTriggeredHook(t *testing.T) {
 
 	// Make all pod completed
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	assert.Equal(t, wfv1.Progress("2/2"), woc.wf.Status.Progress)
 	node = woc.wf.Status.Nodes.FindByDisplayName("hook-running.hooks.running")
 	assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
@@ -219,15 +177,11 @@ func TestWfTemplHookWfWaitForTriggeredHook(t *testing.T) {
 
 	// Setup
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodRunning)
 
 	// Check if running hook is triggered
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	node := woc.wf.Status.Nodes.FindByDisplayName("job.hooks.running")
 	assert.NotNil(t, node)
 	assert.True(t, node.NodeFlag.Hooked)
@@ -235,8 +189,7 @@ func TestWfTemplHookWfWaitForTriggeredHook(t *testing.T) {
 
 	// Make all pods running
 	makePodsPhase(ctx, woc, apiv1.PodRunning)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	node = woc.wf.Status.Nodes.FindByDisplayName("job.hooks.running")
 	assert.Equal(t, wfv1.NodeRunning, node.Phase)
 	assert.True(t, node.NodeFlag.Hooked)
@@ -249,8 +202,7 @@ func TestWfTemplHookWfWaitForTriggeredHook(t *testing.T) {
 	updatedPod, _ := podcs.Update(ctx, &pod, metav1.UpdateOptions{})
 	_ = woc.controller.PodController.TestingPodInformer().GetStore().Update(updatedPod)
 	woc.wf.Status.MarkTaskResultComplete(ctx, woc.nodeID(&pod))
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	assert.Equal(t, wfv1.Progress("1/2"), woc.wf.Status.Progress)
 	node = woc.wf.Status.Nodes.FindByDisplayName("job")
 	assert.Equal(t, wfv1.NodeSucceeded, node.Phase)
@@ -262,8 +214,7 @@ func TestWfTemplHookWfWaitForTriggeredHook(t *testing.T) {
 
 	// Make all pod completed
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	assert.Equal(t, wfv1.Progress("2/2"), woc.wf.Status.Progress)
 	node = woc.wf.Status.Nodes.FindByDisplayName("job.hooks.running")
 	assert.Equal(t, wfv1.NodeSucceeded, node.Phase)

@@ -23,10 +23,7 @@ func TestExecuteTaskSet(t *testing.T) {
 
 	t.Run("CreateTaskSet", func(t *testing.T) {
 		ctx := logging.TestContext(t.Context())
-		cancel, controller := newController(ctx, wf, ts, defaultServiceAccount)
-		defer cancel()
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		_, woc := operateWorkflow(ctx, t, wf, ts, defaultServiceAccount)
 		tslist, err := woc.controller.wfclientset.ArgoprojV1alpha1().WorkflowTaskSets("default").List(ctx, v1.ListOptions{})
 		require.NoError(t, err)
 		assert.NotEmpty(t, tslist.Items)
@@ -52,8 +49,7 @@ func TestExecuteTaskSet(t *testing.T) {
 		cancel, controller := newController(ctx, wf, ts, defaultServiceAccount)
 		defer cancel()
 		controller.Config.InstanceID = "testID"
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wf, controller)
 		tslist, err := woc.controller.wfclientset.ArgoprojV1alpha1().WorkflowTaskSets("default").List(ctx, v1.ListOptions{})
 		require.NoError(t, err)
 		assert.NotEmpty(t, tslist.Items)

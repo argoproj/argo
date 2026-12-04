@@ -564,8 +564,7 @@ func Test_createWorkflowPod_rateLimited(t *testing.T) {
 				c.Config.ResourceRateLimit = &limit
 			})
 			defer cancel()
-			woc := newWorkflowOperationCtx(ctx, wf, controller)
-			woc.operate(ctx)
+			woc := operate(ctx, wf, controller)
 			x := woc.wf.Status.Nodes[woc.wf.Name]
 			assert.Equal(t, wfv1.NodePending, x.Phase)
 			if limited {

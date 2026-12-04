@@ -67,8 +67,7 @@ func TestWithItemsRetryBackoffKeepsDAGRunning(t *testing.T) {
 	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
@@ -83,8 +82,7 @@ func TestWithItemsRetryBackoffKeepsDAGRunning(t *testing.T) {
 	attempt.FinishedAt = metav1.Time{Time: time.Now()}
 	woc.wf.Status.Nodes[attempt.ID] = *attempt
 
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	retryNode := woc.wf.Status.Nodes.FindByDisplayName("A(0:x)")
 	require.NotNil(t, retryNode)

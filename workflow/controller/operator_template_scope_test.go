@@ -16,12 +16,8 @@ func TestTemplateScope(t *testing.T) {
 	wftmpl1 := wfv1.MustUnmarshalWorkflowTemplate("@testdata/operator_template_scope/workflow-template-1.yaml")
 	wftmpl2 := wfv1.MustUnmarshalWorkflowTemplate("@testdata/operator_template_scope/workflow-template-2.yaml")
 
-	cancel, controller := newController(logging.TestContext(t.Context()), wf, wftmpl1, wftmpl2)
-	defer cancel()
-
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf, wftmpl1, wftmpl2)
 
 	wf = woc.wf
 
@@ -65,8 +61,7 @@ func TestTemplateScopeWithParam(t *testing.T) {
 	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("default")
 
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	operate(ctx, wf, controller)
 
 	wf, err := wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
@@ -106,8 +101,7 @@ func TestTemplateScopeNestedStepsWithParams(t *testing.T) {
 	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("default")
 
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	operate(ctx, wf, controller)
 
 	wf, err := wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
@@ -157,8 +151,7 @@ func TestTemplateScopeDAG(t *testing.T) {
 	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("default")
 
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	operate(ctx, wf, controller)
 
 	wf, err := wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
@@ -213,8 +206,7 @@ func TestTemplateClusterScope(t *testing.T) {
 	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("default")
 
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	operate(ctx, wf, controller)
 	wf, err := wfcset.Get(ctx, wf.Name, metav1.GetOptions{})
 	require.NoError(t, err)
 

@@ -242,10 +242,7 @@ status:
 func TestDataTemplateCreatesPod(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow(fmt.Sprintf(inMemoryDataNode, `artifactPaths: {s3: {bucket: "test"}}`))
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	node := woc.wf.Status.Nodes.FindByDisplayName("collect-artifact")
 	require.NotNil(t, node)

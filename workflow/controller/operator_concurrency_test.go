@@ -59,124 +59,72 @@ func getSyncLimitFunc(_ context.Context, kube kubernetes.Interface) sync.GetSync
 }
 
 func TestSemaphoreTmplLevel(t *testing.T) {
-	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	controller.syncManager, _ = sync.NewLockManager(ctx, controller.kubeclientset, controller.namespace, nil, getSyncLimitFunc(ctx, controller.kubeclientset), func(key string) {
-	}, workflowExistenceFunc, false)
-	var cm apiv1.ConfigMap
-	wfv1.MustUnmarshal(configMap, &cm)
-	_, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &cm, metav1.CreateOptions{})
-	require.NoError(t, err)
+	tests := []struct {
+		name     string
+		manifest string
+	}{
+		{"TmplLevelAcquireAndRelease", wfWithSemaphore},
+		{"ScriptTmplLevelAcquireAndRelease", ScriptWfWithSemaphore},
+		{"ResourceTmplLevelAcquireAndRelease", ResourceWfWithSemaphore},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := logging.TestContext(t.Context())
+			cancel, controller := newController(ctx)
+			defer cancel()
+			controller.syncManager, _ = sync.NewLockManager(ctx, controller.kubeclientset, controller.namespace, nil, getSyncLimitFunc(ctx, controller.kubeclientset), func(key string) {
+			}, workflowExistenceFunc, false)
+			var cm apiv1.ConfigMap
+			wfv1.MustUnmarshal(configMap, &cm)
+			_, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &cm, metav1.CreateOptions{})
+			require.NoError(t, err)
 
-	t.Run("TmplLevelAcquireAndRelease", func(t *testing.T) {
-		wf := wfv1.MustUnmarshalWorkflow(wfWithSemaphore)
-		wf.Name = "one"
-		wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
-		require.NoError(t, err)
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
+			wf := wfv1.MustUnmarshalWorkflow(tt.manifest)
+			wf.Name = "one"
+			wf, err = controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
+			require.NoError(t, err)
+			woc := newWorkflowOperationCtx(ctx, wf, controller)
 
-		// acquired the lock
-		woc.operate(ctx)
-		assert.NotNil(t, woc.wf.Status.Synchronization)
-		assert.NotNil(t, woc.wf.Status.Synchronization.Semaphore)
-		assert.Len(t, woc.wf.Status.Synchronization.Semaphore.Holding, 1)
+			// acquired the lock
+			woc.operate(ctx)
+			assert.NotNil(t, woc.wf.Status.Synchronization)
+			assert.NotNil(t, woc.wf.Status.Synchronization.Semaphore)
+			assert.Len(t, woc.wf.Status.Synchronization.Semaphore.Holding, 1)
 
-		for _, node := range woc.wf.Status.Nodes {
-			assert.Equal(t, wfv1.NodePending, node.Phase)
-		}
+			for _, node := range woc.wf.Status.Nodes {
+				assert.Equal(t, wfv1.NodePending, node.Phase)
+			}
 
-		// Try to Acquire the lock, But lock is not available
-		wfTwo := wf.DeepCopy()
-		wfTwo.Name = "two"
-		wfTwo, err = controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wfTwo, metav1.CreateOptions{})
-		require.NoError(t, err)
-		wocTwo := newWorkflowOperationCtx(ctx, wfTwo, controller)
-		// Try Acquire the lock
-		wocTwo.operate(ctx)
+			// Try to Acquire the lock, But lock is not available
+			wfTwo := wf.DeepCopy()
+			wfTwo.Name = "two"
+			wfTwo, err = controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wfTwo, metav1.CreateOptions{})
+			require.NoError(t, err)
+			wocTwo := newWorkflowOperationCtx(ctx, wfTwo, controller)
+			// Try Acquire the lock
+			wocTwo.operate(ctx)
 
-		// Check Node status
-		_, err = wocTwo.podReconciliation(ctx)
-		require.NoError(t, err)
-		for _, node := range wocTwo.wf.Status.Nodes {
-			assert.Equal(t, wfv1.NodePending, node.Phase)
-		}
+			// Check Node status
+			_, err = wocTwo.podReconciliation(ctx)
+			require.NoError(t, err)
+			for _, node := range wocTwo.wf.Status.Nodes {
+				assert.Equal(t, wfv1.NodePending, node.Phase)
+			}
 
-		// Updating Pod state
-		makePodsPhase(ctx, woc, apiv1.PodFailed)
+			// Updating Pod state
+			makePodsPhase(ctx, woc, apiv1.PodFailed)
 
-		// Release the lock
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
-		assert.Nil(t, woc.wf.Status.Synchronization)
+			// Release the lock
+			woc = operate(ctx, woc.wf, controller)
+			assert.Nil(t, woc.wf.Status.Synchronization)
 
-		// Try to acquired the lock
-		wocTwo = newWorkflowOperationCtx(ctx, wocTwo.wf, controller)
-		wocTwo.operate(ctx)
-		assert.NotNil(t, wocTwo.wf.Status.Synchronization)
-		assert.NotNil(t, wocTwo.wf.Status.Synchronization.Semaphore)
-		assert.Len(t, wocTwo.wf.Status.Synchronization.Semaphore.Holding, 1)
-	})
-}
-
-func TestSemaphoreScriptTmplLevel(t *testing.T) {
-	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	controller.syncManager, _ = sync.NewLockManager(ctx, controller.kubeclientset, controller.namespace, nil, getSyncLimitFunc(ctx, controller.kubeclientset), func(key string) {
-	}, workflowExistenceFunc, false)
-	var cm apiv1.ConfigMap
-	wfv1.MustUnmarshal(configMap, &cm)
-	_, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &cm, metav1.CreateOptions{})
-	require.NoError(t, err)
-
-	t.Run("ScriptTmplLevelAcquireAndRelease", func(t *testing.T) {
-		wf := wfv1.MustUnmarshalWorkflow(ScriptWfWithSemaphore)
-		wf.Name = "one"
-		wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
-		require.NoError(t, err)
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-		// acquired the lock
-		woc.operate(ctx)
-		assert.NotNil(t, woc.wf.Status.Synchronization)
-		assert.NotNil(t, woc.wf.Status.Synchronization.Semaphore)
-		assert.Len(t, woc.wf.Status.Synchronization.Semaphore.Holding, 1)
-
-		for _, node := range woc.wf.Status.Nodes {
-			assert.Equal(t, wfv1.NodePending, node.Phase)
-		}
-
-		// Try to Acquire the lock, But lock is not available
-		wfTwo := wf.DeepCopy()
-		wfTwo.Name = "two"
-		wfTwo, err = controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wfTwo, metav1.CreateOptions{})
-		require.NoError(t, err)
-		wocTwo := newWorkflowOperationCtx(ctx, wfTwo, controller)
-		// Try Acquire the lock
-		wocTwo.operate(ctx)
-
-		// Check Node status
-		_, err = wocTwo.podReconciliation(ctx)
-		require.NoError(t, err)
-		for _, node := range wocTwo.wf.Status.Nodes {
-			assert.Equal(t, wfv1.NodePending, node.Phase)
-		}
-		// Updating Pod state
-		makePodsPhase(ctx, woc, apiv1.PodFailed)
-
-		// Release the lock
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
-		assert.Nil(t, woc.wf.Status.Synchronization)
-
-		// Try to acquired the lock
-		wocTwo = newWorkflowOperationCtx(ctx, wocTwo.wf, controller)
-		wocTwo.operate(ctx)
-		assert.NotNil(t, wocTwo.wf.Status.Synchronization)
-		assert.NotNil(t, wocTwo.wf.Status.Synchronization.Semaphore)
-		assert.Len(t, wocTwo.wf.Status.Synchronization.Semaphore.Holding, 1)
-	})
+			// Try to acquired the lock
+			wocTwo = operate(ctx, wocTwo.wf, controller)
+			assert.NotNil(t, wocTwo.wf.Status.Synchronization)
+			assert.NotNil(t, wocTwo.wf.Status.Synchronization.Semaphore)
+			assert.Len(t, wocTwo.wf.Status.Synchronization.Semaphore.Holding, 1)
+		})
+	}
 }
 
 func TestSemaphoreScriptConfigMapInDifferentNamespace(t *testing.T) {
@@ -228,74 +176,11 @@ func TestSemaphoreScriptConfigMapInDifferentNamespace(t *testing.T) {
 		makePodsPhase(ctx, woc, apiv1.PodFailed)
 
 		// Release the lock
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, woc.wf, controller)
 		assert.Nil(t, woc.wf.Status.Synchronization)
 
 		// Try to acquired the lock
-		wocTwo = newWorkflowOperationCtx(ctx, wocTwo.wf, controller)
-		wocTwo.operate(ctx)
-		assert.NotNil(t, wocTwo.wf.Status.Synchronization)
-		assert.NotNil(t, wocTwo.wf.Status.Synchronization.Semaphore)
-		assert.Len(t, wocTwo.wf.Status.Synchronization.Semaphore.Holding, 1)
-	})
-}
-
-func TestSemaphoreResourceTmplLevel(t *testing.T) {
-	cancel, controller := newController(logging.TestContext(t.Context()))
-	defer cancel()
-	ctx := logging.TestContext(t.Context())
-	controller.syncManager, _ = sync.NewLockManager(ctx, controller.kubeclientset, controller.namespace, nil, getSyncLimitFunc(ctx, controller.kubeclientset), func(key string) {
-	}, workflowExistenceFunc, false)
-	var cm apiv1.ConfigMap
-	wfv1.MustUnmarshal(configMap, &cm)
-	_, err := controller.kubeclientset.CoreV1().ConfigMaps("default").Create(ctx, &cm, metav1.CreateOptions{})
-	require.NoError(t, err)
-
-	t.Run("ResourceTmplLevelAcquireAndRelease", func(t *testing.T) {
-		wf := wfv1.MustUnmarshalWorkflow(ResourceWfWithSemaphore)
-		wf.Name = "one"
-		wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
-		require.NoError(t, err)
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-		// acquired the lock
-		woc.operate(ctx)
-		assert.NotNil(t, woc.wf.Status.Synchronization)
-		assert.NotNil(t, woc.wf.Status.Synchronization.Semaphore)
-		assert.Len(t, woc.wf.Status.Synchronization.Semaphore.Holding, 1)
-
-		for _, node := range woc.wf.Status.Nodes {
-			assert.Equal(t, wfv1.NodePending, node.Phase)
-		}
-
-		// Try to Acquire the lock, But lock is not available
-		wfTwo := wf.DeepCopy()
-		wfTwo.Name = "two"
-		wfTwo, err = controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wfTwo, metav1.CreateOptions{})
-		require.NoError(t, err)
-		wocTwo := newWorkflowOperationCtx(ctx, wfTwo, controller)
-		// Try Acquire the lock
-		wocTwo.operate(ctx)
-
-		// Check Node status
-		_, err = wocTwo.podReconciliation(ctx)
-		require.NoError(t, err)
-		for _, node := range wocTwo.wf.Status.Nodes {
-			assert.Equal(t, wfv1.NodePending, node.Phase)
-		}
-
-		// Updating Pod state
-		makePodsPhase(ctx, woc, apiv1.PodFailed)
-
-		// Release the lock
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
-		assert.Nil(t, woc.wf.Status.Synchronization)
-
-		// Try to acquired the lock
-		wocTwo = newWorkflowOperationCtx(ctx, wocTwo.wf, controller)
-		wocTwo.operate(ctx)
+		wocTwo = operate(ctx, wocTwo.wf, controller)
 		assert.NotNil(t, wocTwo.wf.Status.Synchronization)
 		assert.NotNil(t, wocTwo.wf.Status.Synchronization.Semaphore)
 		assert.Len(t, wocTwo.wf.Status.Synchronization.Semaphore.Holding, 1)
@@ -344,8 +229,7 @@ func TestMutexInDAG(t *testing.T) {
 		wf := wfv1.MustUnmarshalWorkflow(DAGWithMutex)
 		wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
 		require.NoError(t, err)
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wf, controller)
 		for _, node := range woc.wf.Status.Nodes {
 			if node.Name == "dag-mutex.A" {
 				assert.Equal(wfv1.NodePending, node.Phase)
@@ -354,8 +238,7 @@ func TestMutexInDAG(t *testing.T) {
 		assert.Equal(wfv1.WorkflowRunning, woc.wf.Status.Phase)
 		makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 
-		woc1 := newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc1.operate(ctx)
+		woc1 := operate(ctx, woc.wf, controller)
 		for _, node := range woc1.wf.Status.Nodes {
 			if node.Name == "dag-mutex.B" {
 				assert.Nil(node.SynchronizationStatus)
@@ -379,8 +262,7 @@ func TestMutexInDAGWithInterpolation(t *testing.T) {
 		wf := wfv1.MustUnmarshalWorkflow(DAGWithInterpolatedMutex)
 		wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
 		require.NoError(t, err)
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wf, controller)
 		for _, node := range woc.wf.Status.Nodes {
 			if node.Name == "dag-mutex.A" {
 				assert.Equal(wfv1.NodePending, node.Phase)
@@ -389,8 +271,7 @@ func TestMutexInDAGWithInterpolation(t *testing.T) {
 		assert.Equal(wfv1.WorkflowRunning, woc.wf.Status.Phase)
 		makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 
-		woc1 := newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc1.operate(ctx)
+		woc1 := operate(ctx, woc.wf, controller)
 		for _, node := range woc1.wf.Status.Nodes {
 			assert.NotEqual(wfv1.NodeError, node.Phase)
 			if node.Name == "dag-mutex.B" {
@@ -418,8 +299,7 @@ func TestSynchronizationWithRetry(t *testing.T) {
 		wf := wfv1.MustUnmarshalWorkflow(RetryWfWithSemaphore)
 		wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
 		require.NoError(t, err)
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wf, controller)
 		for _, node := range woc.wf.Status.Nodes {
 			if node.Name == "hello1" {
 				assert.Equal(wfv1.NodePending, node.Phase)
@@ -430,8 +310,7 @@ func TestSynchronizationWithRetry(t *testing.T) {
 		makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 
 		// Release the lock from hello1
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, woc.wf, controller)
 		for _, node := range woc.wf.Status.Nodes {
 			if node.Name == "hello1" {
 				assert.Equal(wfv1.NodeSucceeded, node.Phase)
@@ -444,8 +323,7 @@ func TestSynchronizationWithRetry(t *testing.T) {
 		makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 
 		// Release the lock  from hello2
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, woc.wf, controller)
 		// Nobody is waiting for the lock
 		assert.Nil(woc.wf.Status.Synchronization)
 	})
@@ -472,8 +350,7 @@ func TestSynchronizationWithStep(t *testing.T) {
 		wf := wfv1.MustUnmarshalWorkflow(StepWithSync)
 		wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows("default").Create(ctx, wf, metav1.CreateOptions{})
 		require.NoError(t, err)
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wf, controller)
 		assert.NotNil(woc.wf.Status.Synchronization)
 		assert.NotNil(woc.wf.Status.Synchronization.Semaphore)
 		assert.Len(woc.wf.Status.Synchronization.Semaphore.Holding, 1)
@@ -483,8 +360,7 @@ func TestSynchronizationWithStep(t *testing.T) {
 		wf1.Name = "step2"
 		wf1, err = controller.wfclientset.ArgoprojV1alpha1().Workflows("default").Create(ctx, wf1, metav1.CreateOptions{})
 		require.NoError(t, err)
-		woc1 := newWorkflowOperationCtx(ctx, wf1, controller)
-		woc1.operate(ctx)
+		woc1 := operate(ctx, wf1, controller)
 		assert.NotNil(woc1.wf.Status.Synchronization)
 		assert.NotNil(woc1.wf.Status.Synchronization.Semaphore)
 		assert.Nil(woc1.wf.Status.Synchronization.Semaphore.Holding)
@@ -492,13 +368,11 @@ func TestSynchronizationWithStep(t *testing.T) {
 
 		// Finished all StepGroup in step
 		wf = wfv1.MustUnmarshalWorkflow(StepWithSyncStatus)
-		woc = newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, wf, controller)
 		assert.Nil(woc.wf.Status.Synchronization)
 
 		// Second workflow acquire the lock
-		woc1 = newWorkflowOperationCtx(ctx, woc1.wf, controller)
-		woc1.operate(ctx)
+		woc1 = operate(ctx, woc1.wf, controller)
 		assert.NotNil(woc1.wf.Status.Synchronization)
 		assert.NotNil(woc1.wf.Status.Synchronization.Semaphore)
 		assert.NotNil(woc1.wf.Status.Synchronization.Semaphore.Holding)
@@ -525,8 +399,7 @@ func TestSynchronizationWithStepRetry(t *testing.T) {
 		wf := wfv1.MustUnmarshalWorkflow(wfWithStepRetry)
 		wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows("default").Create(ctx, wf, metav1.CreateOptions{})
 		require.NoError(t, err)
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wf, controller)
 		for _, n := range woc.wf.Status.Nodes {
 			if n.Name == "[0].step1(0)" {
 				assert.Equal(wfv1.NodePending, n.Phase)
@@ -570,8 +443,7 @@ func TestSynchronizationForPendingShuttingdownWfs(t *testing.T) {
 		wf.Spec.Synchronization.Mutexes[0].Name = "terminating-test"
 		wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
 		require.NoError(t, err)
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wf, controller)
 		assert.NotNil(t, woc.wf.Status.Synchronization)
 		assert.NotNil(t, woc.wf.Status.Synchronization.Mutex)
 		assert.Len(t, woc.wf.Status.Synchronization.Mutex.Holding, 1)
@@ -582,8 +454,7 @@ func TestSynchronizationForPendingShuttingdownWfs(t *testing.T) {
 		wfTwo, err = controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wfTwo, metav1.CreateOptions{})
 		require.NoError(t, err)
 		// This workflow should be pending since the first workflow still holds the lock.
-		wocTwo := newWorkflowOperationCtx(ctx, wfTwo, controller)
-		wocTwo.operate(ctx)
+		wocTwo := operate(ctx, wfTwo, controller)
 		assert.Equal(t, wfv1.WorkflowPending, wocTwo.wf.Status.Phase)
 
 		// Shutdown the second workflow that's pending.
@@ -598,8 +469,7 @@ func TestSynchronizationForPendingShuttingdownWfs(t *testing.T) {
 		require.NoError(t, err)
 
 		// The pending workflow that's being shutdown should have failed and released the lock.
-		wocTwo = newWorkflowOperationCtx(ctx, wfTwo, controller)
-		wocTwo.operate(ctx)
+		wocTwo = operate(ctx, wfTwo, controller)
 		assert.Equal(t, wfv1.WorkflowFailed, wocTwo.wf.Status.Phase)
 		assert.Equal(t, "Stopped with strategy 'Terminate'", wocTwo.wf.Status.Message)
 		assert.Nil(t, wocTwo.wf.Status.Synchronization)
@@ -617,8 +487,7 @@ func TestSynchronizationForPendingShuttingdownWfs(t *testing.T) {
 		wfThree.Name = "three-terminating"
 		wfThree, err = controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wfThree, metav1.CreateOptions{})
 		require.NoError(t, err)
-		wocThree := newWorkflowOperationCtx(ctx, wfThree, controller)
-		wocThree.operate(ctx)
+		wocThree := operate(ctx, wfThree, controller)
 		assert.Equal(t, wfv1.WorkflowRunning, wocThree.wf.Status.Phase)
 		require.NotNil(t, wocThree.wf.Status.Synchronization)
 		require.NotNil(t, wocThree.wf.Status.Synchronization.Mutex)
@@ -635,8 +504,7 @@ func TestSynchronizationForPendingShuttingdownWfs(t *testing.T) {
 		wf.Spec.Synchronization.Mutexes[0].Name = "stopping-test"
 		wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
 		require.NoError(t, err)
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wf, controller)
 		assert.NotNil(t, woc.wf.Status.Synchronization)
 		assert.NotNil(t, woc.wf.Status.Synchronization.Mutex)
 		assert.Len(t, woc.wf.Status.Synchronization.Mutex.Holding, 1)
@@ -647,8 +515,7 @@ func TestSynchronizationForPendingShuttingdownWfs(t *testing.T) {
 		wfTwo, err = controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wfTwo, metav1.CreateOptions{})
 		require.NoError(t, err)
 		// This workflow should be pending since the first workflow still holds the lock.
-		wocTwo := newWorkflowOperationCtx(ctx, wfTwo, controller)
-		wocTwo.operate(ctx)
+		wocTwo := operate(ctx, wfTwo, controller)
 		assert.Equal(t, wfv1.WorkflowPending, wocTwo.wf.Status.Phase)
 
 		// Shutdown the second workflow that's pending.
@@ -663,8 +530,7 @@ func TestSynchronizationForPendingShuttingdownWfs(t *testing.T) {
 		require.NoError(t, err)
 
 		// The pending workflow that's being shutdown should still be pending and waiting to acquire the lock.
-		wocTwo = newWorkflowOperationCtx(ctx, wfTwo, controller)
-		wocTwo.operate(ctx)
+		wocTwo = operate(ctx, wfTwo, controller)
 		assert.Equal(t, wfv1.WorkflowPending, wocTwo.execWf.Status.Phase)
 		assert.NotNil(t, wocTwo.wf.Status.Synchronization)
 		assert.NotNil(t, wocTwo.wf.Status.Synchronization.Mutex)
@@ -684,11 +550,7 @@ func TestWorkflowMemoizationWithMutex(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator_concurrency/wf-memoization-with-mutex.yaml")
 	wf.Name = "example-steps-simple-gas12"
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	holdingJobs := make(map[string]string)
 	for _, node := range woc.wf.Status.Nodes {
@@ -766,8 +628,7 @@ func TestShutdownWaitingForTmplLevelLock(t *testing.T) {
 			holder.Spec.Templates[0].Synchronization.Mutexes[0].Name = mutexName
 			holder, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(holder.Namespace).Create(ctx, holder, metav1.CreateOptions{})
 			require.NoError(t, err)
-			wocHolder := newWorkflowOperationCtx(ctx, holder, controller)
-			wocHolder.operate(ctx)
+			wocHolder := operate(ctx, holder, controller)
 			require.NotNil(t, wocHolder.wf.Status.Synchronization)
 			require.Len(t, wocHolder.wf.Status.Synchronization.Mutex.Holding, 1)
 
@@ -781,8 +642,7 @@ func TestShutdownWaitingForTmplLevelLock(t *testing.T) {
 			}
 			waiter, err = controller.wfclientset.ArgoprojV1alpha1().Workflows(waiter.Namespace).Create(ctx, waiter, metav1.CreateOptions{})
 			require.NoError(t, err)
-			wocWaiter := newWorkflowOperationCtx(ctx, waiter, controller)
-			wocWaiter.operate(ctx)
+			wocWaiter := operate(ctx, waiter, controller)
 			waitingNode := findWaitingSyncNode(wocWaiter.wf)
 			require.NotNil(t, waitingNode, "expected a node waiting for the lock")
 			require.Equal(t, wfv1.NodePending, waitingNode.Phase)
@@ -799,8 +659,7 @@ func TestShutdownWaitingForTmplLevelLock(t *testing.T) {
 			wf, err = controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Patch(ctx, wf.Name, types.MergePatchType, patch, metav1.PatchOptions{})
 			require.NoError(t, err)
 
-			wocWaiter = newWorkflowOperationCtx(ctx, wf, controller)
-			wocWaiter.operate(ctx)
+			wocWaiter = operate(ctx, wf, controller)
 
 			message := fmt.Sprintf("Stopped with strategy '%s'", tt.strategy)
 			node := findWaitingSyncNodeByID(wocWaiter.wf, waitingNode.ID)
@@ -873,8 +732,7 @@ func TestSynchronizationWithDAGWithSequence(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow(dagWithSequenceMutex)
 	wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	// First child should be Pending (acquired the mutex). The other two should be
 	// either created and Pending (waiting for the lock) or not yet expanded.
@@ -888,8 +746,7 @@ func TestSynchronizationWithDAGWithSequence(t *testing.T) {
 	// Re-operate. The lock held by client(0:0) must be released so client(1:0) can
 	// acquire it. The bug we're fixing: the engine never releases sync locks for
 	// fulfilled children of a withSequence task, so the mutex stays held forever.
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// client(0:0) should be Succeeded, and the workflow status must no longer list
 	// it as holding the mutex.
@@ -974,8 +831,7 @@ func TestSynchronizationWithDAGWithItems(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow(dagWithItemsMutex)
 	wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	require.NotNil(t, woc.wf.Status.Synchronization)
 	require.NotNil(t, woc.wf.Status.Synchronization.Mutex)
@@ -983,8 +839,7 @@ func TestSynchronizationWithDAGWithItems(t *testing.T) {
 		"exactly one withItems child should hold the mutex initially")
 
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	displayToID := make(map[string]string)
 	for _, node := range woc.wf.Status.Nodes {
@@ -1028,8 +883,7 @@ func TestSynchronizationWithDAGWithSequenceCompletesAll(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow(dagWithSequenceMutex)
 	wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	allChildren := map[string]bool{"client(0:0)": true, "client(1:1)": true, "client(2:2)": true}
 
@@ -1064,8 +918,7 @@ func TestSynchronizationWithDAGWithSequenceCompletesAll(t *testing.T) {
 
 		// Complete the current holder's pod.
 		makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, woc.wf, controller)
 
 		// The just-completed holder must be Succeeded.
 		for _, n := range woc.wf.Status.Nodes {
@@ -1145,16 +998,14 @@ func TestSynchronizationWithDAGWithParam(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow(dagWithParamMutex)
 	wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	// Drive the source task to Succeeded with a JSON-array output so that
 	// withParam can resolve. The output comes back via the task-result path,
 	// so we mark both pod phase and the task result manually.
 	resultStr := `["a","b","c"]`
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded, withOutputs(ctx, wfv1.Outputs{Result: &resultStr}))
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// At this point the children should be expanded and one of them holding the mutex.
 	require.NotNil(t, woc.wf.Status.Synchronization)
@@ -1164,8 +1015,7 @@ func TestSynchronizationWithDAGWithParam(t *testing.T) {
 
 	// Complete the lock-holding pod and reoperate. The lock must transfer.
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	require.NotNil(t, woc.wf.Status.Synchronization)
 	require.NotNil(t, woc.wf.Status.Synchronization.Mutex)
@@ -1210,8 +1060,7 @@ func TestSynchronizationWithStepsWithSequence(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow(stepsWithSequenceMutex)
 	wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	require.NotNil(t, woc.wf.Status.Synchronization)
 	require.NotNil(t, woc.wf.Status.Synchronization.Mutex)
@@ -1219,8 +1068,7 @@ func TestSynchronizationWithStepsWithSequence(t *testing.T) {
 		"one Steps withSequence child should hold the mutex initially")
 
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	require.NotNil(t, woc.wf.Status.Synchronization)
 	require.NotNil(t, woc.wf.Status.Synchronization.Mutex)
@@ -1267,8 +1115,7 @@ func TestSynchronizationFailedFirstChildReleasesLock(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow(dagSequenceMutexFailFirstChild)
 	wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	// First child holds the lock.
 	require.NotNil(t, woc.wf.Status.Synchronization)
@@ -1277,8 +1124,7 @@ func TestSynchronizationFailedFirstChildReleasesLock(t *testing.T) {
 
 	// Mark the holder's pod as Failed. assessNodeStatus must release the lock.
 	makePodsPhase(ctx, woc, apiv1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	// Find the failed child and confirm it's terminal AND not still a holder.
 	var firstID string
@@ -1339,8 +1185,7 @@ spec:
 `)
 	wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	require.NotNil(t, woc.wf.Status.Synchronization, "the mutex is held")
 
 	makePodsPhase(ctx, woc, apiv1.PodFailed)
@@ -1353,8 +1198,7 @@ spec:
 	require.False(t, node.Fulfilled(), "the node waits for its task result")
 	assert.Equal(t, "Pod failed", node.Message)
 
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	node, err = woc.wf.Status.Nodes.Get(woc.wf.NodeID(wf.Name))
 	require.NoError(t, err)
 	assert.Equal(t, "Pod failed", node.Message, "still, on the next reconcile")
