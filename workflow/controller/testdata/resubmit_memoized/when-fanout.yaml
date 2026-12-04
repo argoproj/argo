@@ -1,0 +1,32 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: whenfan
+  namespace: default
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    dag:
+      tasks:
+      - name: fan
+        template: run
+        withItems: [a, b, c]
+        when: "{{item}} != a"
+        arguments:
+          parameters:
+          - name: item
+            value: "{{item}}"
+      - name: after
+        template: run
+        dependencies: [fan]
+        arguments:
+          parameters:
+          - name: item
+            value: after
+  - name: run
+    inputs:
+      parameters:
+      - name: item
+    container:
+      image: busybox

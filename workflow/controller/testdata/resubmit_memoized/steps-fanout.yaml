@@ -1,0 +1,46 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: stepsfan
+  namespace: default
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    steps:
+    - - name: fan
+        template: inner
+        withItems: [a, b, c]
+        arguments:
+          parameters:
+          - name: item
+            value: "{{item}}"
+    - - name: after
+        template: run
+        arguments:
+          parameters:
+          - name: item
+            value: after
+  - name: inner
+    inputs:
+      parameters:
+      - name: item
+    steps:
+    - - name: first
+        template: run
+        arguments:
+          parameters:
+          - name: item
+            value: "{{inputs.parameters.item}}-first"
+    - - name: second
+        template: run
+        arguments:
+          parameters:
+          - name: item
+            value: "{{inputs.parameters.item}}-second"
+  - name: run
+    inputs:
+      parameters:
+      - name: item
+    container:
+      image: busybox

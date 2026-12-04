@@ -198,62 +198,9 @@ func TestMemoizedResubmitFanoutRetryBudget(t *testing.T) {
 // Before memoized resubmit shared the retry reset logic this stayed Running forever: the omitted
 // "after" node was deleted, but the leaf pods of every inner DAG still listed it as a child, so the
 // inner DAGs' phase assessment never completed.
-const memoizedNestedFanoutWf = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: nested
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    dag:
-      tasks:
-      - name: fan
-        template: inner
-        withItems: [a, b, c]
-        arguments:
-          parameters:
-          - name: item
-            value: "{{item}}"
-      - name: after
-        template: run
-        dependencies: [fan]
-        arguments:
-          parameters:
-          - name: item
-            value: after
-  - name: inner
-    inputs:
-      parameters:
-      - name: item
-    dag:
-      tasks:
-      - name: first
-        template: run
-        arguments:
-          parameters:
-          - name: item
-            value: "{{inputs.parameters.item}}-first"
-      - name: second
-        template: run
-        dependencies: [first]
-        arguments:
-          parameters:
-          - name: item
-            value: "{{inputs.parameters.item}}-second"
-  - name: run
-    inputs:
-      parameters:
-      - name: item
-    container:
-      image: busybox
-`
-
 func TestMemoizedResubmitNestedFanout(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(memoizedNestedFanoutWf)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/resubmit_memoized/nested-fanout.yaml")
 	cancel, controller, newWf := memoizedResubmit(ctx, t, wf, func(node *wfv1.NodeStatus) apiv1.PodPhase {
 		if strings.Contains(node.Name, "(1:b).second") {
 			return apiv1.PodFailed
@@ -271,44 +218,9 @@ func TestMemoizedResubmitNestedFanout(t *testing.T) {
 
 // A "when"-skipped fanout item followed by a failed dependant. The skipped item is off the failed
 // path, so it is carried over as Skipped rather than re-evaluated or run.
-const memoizedWhenFanoutWf = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: whenfan
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    dag:
-      tasks:
-      - name: fan
-        template: run
-        withItems: [a, b, c]
-        when: "{{item}} != a"
-        arguments:
-          parameters:
-          - name: item
-            value: "{{item}}"
-      - name: after
-        template: run
-        dependencies: [fan]
-        arguments:
-          parameters:
-          - name: item
-            value: after
-  - name: run
-    inputs:
-      parameters:
-      - name: item
-    container:
-      image: busybox
-`
-
 func TestMemoizedResubmitFanoutWhenSkipped(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(memoizedWhenFanoutWf)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/resubmit_memoized/when-fanout.yaml")
 	cancel, controller, newWf := memoizedResubmit(ctx, t, wf, func(node *wfv1.NodeStatus) apiv1.PodPhase {
 		if strings.HasSuffix(node.Name, ".after") {
 			return apiv1.PodFailed
@@ -328,58 +240,9 @@ func TestMemoizedResubmitFanoutWhenSkipped(t *testing.T) {
 }
 
 // The same fanout expressed as steps with withItems, failing item b.
-const memoizedStepsFanoutWf = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: stepsfan
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    steps:
-    - - name: fan
-        template: inner
-        withItems: [a, b, c]
-        arguments:
-          parameters:
-          - name: item
-            value: "{{item}}"
-    - - name: after
-        template: run
-        arguments:
-          parameters:
-          - name: item
-            value: after
-  - name: inner
-    inputs:
-      parameters:
-      - name: item
-    steps:
-    - - name: first
-        template: run
-        arguments:
-          parameters:
-          - name: item
-            value: "{{inputs.parameters.item}}-first"
-    - - name: second
-        template: run
-        arguments:
-          parameters:
-          - name: item
-            value: "{{inputs.parameters.item}}-second"
-  - name: run
-    inputs:
-      parameters:
-      - name: item
-    container:
-      image: busybox
-`
-
 func TestMemoizedResubmitStepsNestedFanout(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wf := wfv1.MustUnmarshalWorkflow(memoizedStepsFanoutWf)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/resubmit_memoized/steps-fanout.yaml")
 	cancel, controller, newWf := memoizedResubmit(ctx, t, wf, func(node *wfv1.NodeStatus) apiv1.PodPhase {
 		if strings.Contains(node.Name, "(1:b)") && strings.Contains(node.Name, ".second") {
 			return apiv1.PodFailed
