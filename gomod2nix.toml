@@ -800,14 +800,14 @@ schema = 3
     version = "v0.45.0"
     hash = "sha256-hCZtcSqUSiabwHYzdoDzEg7UwOAjngWGOKk9sjcyz6o="
   [mod."github.com/tidwall/gjson"]
-    version = "v1.21.0"
-    hash = "sha256-/jI+S+kPP+7X3vAU0JetaLxSwXe3wZhDGptqOa6zk4g="
+    version = "v1.21.2"
+    hash = "sha256-DTB7Ojwhx4MIB0Gyq7ezTT57ztu1+qkU2Lfrp+pDPag="
   [mod."github.com/tidwall/match"]
-    version = "v1.1.1"
-    hash = "sha256-M2klhPId3Q3T3VGkSbOkYl/2nLHnsG+yMbXkPkyrRdg="
+    version = "v1.2.0"
+    hash = "sha256-O2wTU0SmNIEEOxfncl2BW2czgWeIW5vqR6+A7dtNtXI="
   [mod."github.com/tidwall/pretty"]
-    version = "v1.3.0"
-    hash = "sha256-Z4vtn2M/5nPGWLnEGrnhKmxfj1CnqsszPLanijZ/X0M="
+    version = "v1.3.1"
+    hash = "sha256-9JlGSqb0FsvxrgykkZVSvcHYg/u62XJCm3PeOrfXSqQ="
   [mod."github.com/tinylib/msgp"]
     version = "v1.6.4"
     hash = "sha256-obRMzgNod1WvJCEquhze0v3Yu9L+6uSnXA5ogTCw3gc="
