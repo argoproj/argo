@@ -42,6 +42,47 @@ func RemoveDuplicates(strSlice []string) []string {
 	return outputList
 }
 
+// PreferredHostAntiAffinityWeight is the weight given to the preferred scheduling term that
+// steers a retry away from the hosts previous attempts ran on. It is the maximum weight, so
+// the term outranks any other preference a user configured with a lower weight, while still
+// leaving the retry schedulable when no other host is available.
+const PreferredHostAntiAffinityWeight int32 = 100
+
+// AddHostnamesToPreferredAffinity appends a preferred scheduling term that steers the pod away
+// from hostNames. It never merges into a term the user wrote, which would lend that term's other
+// expressions the anti-affinity weight; the scheduler sums separate terms, so nothing is lost.
+// Unlike AddHostnamesToAffinity the term is only a preference, so a retry remains schedulable
+// once every eligible host has been tried.
+func AddHostnamesToPreferredAffinity(hostSelector string, hostNames []string, targetAffinity *apiv1.Affinity) *apiv1.Affinity {
+	if len(hostNames) == 0 {
+		return targetAffinity
+	}
+
+	if targetAffinity == nil {
+		targetAffinity = &apiv1.Affinity{}
+	}
+	if targetAffinity.NodeAffinity == nil {
+		targetAffinity.NodeAffinity = &apiv1.NodeAffinity{}
+	}
+
+	nodeAffinity := targetAffinity.NodeAffinity
+	nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution = append(
+		nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution,
+		apiv1.PreferredSchedulingTerm{
+			Weight: PreferredHostAntiAffinityWeight,
+			Preference: apiv1.NodeSelectorTerm{
+				MatchExpressions: []apiv1.NodeSelectorRequirement{{
+					Key:      hostSelector,
+					Operator: apiv1.NodeSelectorOpNotIn,
+					Values:   hostNames,
+				}},
+			},
+		},
+	)
+
+	return targetAffinity
+}
+
 // AddHostnamesToAffinity will add unique hostNames to existing matchExpressions in targetAffinity with
 // key hostSelector or insert new matchExpressions with operator NotIn.
 func AddHostnamesToAffinity(hostSelector string, hostNames []string, targetAffinity *apiv1.Affinity) *apiv1.Affinity {

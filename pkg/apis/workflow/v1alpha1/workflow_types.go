@@ -2384,9 +2384,33 @@ type Backoff struct {
 	Cap string `json:"cap,omitempty" protobuf:"varint,4,opt,name=cap"`
 }
 
-// RetryNodeAntiAffinity is a placeholder for future expansion, only empty nodeAntiAffinity is allowed.
-// In order to prevent running steps on the same host, it uses "kubernetes.io/hostname".
-type RetryNodeAntiAffinity struct{}
+// RetryNodeAntiAffinityType determines how strictly a retry avoids the hosts that
+// previous attempts ran on. An omitted or empty value is treated as "Required", which
+// is the behaviour of releases before this field existed.
+// +kubebuilder:validation:Enum="";Required;Preferred
+type RetryNodeAntiAffinityType string
+
+const (
+	// RetryNodeAntiAffinityRequired excludes previously used hosts outright. A retry stays
+	// unschedulable once every eligible host has been tried. This is the default, and is
+	// what an omitted or empty type resolves to.
+	RetryNodeAntiAffinityRequired RetryNodeAntiAffinityType = "Required"
+	// RetryNodeAntiAffinityPreferred only de-prioritises previously used hosts, so a retry
+	// can still be scheduled onto a previously used host once every eligible host has been
+	// tried. It expresses a preference, not a guarantee: other scheduling constraints can
+	// still leave the retry pending.
+	RetryNodeAntiAffinityPreferred RetryNodeAntiAffinityType = "Preferred"
+)
+
+// RetryNodeAntiAffinity avoids running steps on the hosts that previous attempts ran on.
+// In order to identify hosts, it uses "kubernetes.io/hostname".
+type RetryNodeAntiAffinity struct {
+	// Type determines whether a retry excludes previously used hosts outright ("Required",
+	// the default) or merely de-prioritises them ("Preferred"). Use "Preferred" when a retry should
+	// still be able to run on a previously used host once every eligible host has been
+	// tried, rather than staying pending.
+	Type RetryNodeAntiAffinityType `json:"type,omitempty" protobuf:"bytes,1,opt,name=type,casttype=RetryNodeAntiAffinityType"`
+}
 
 // RetryAffinity prevents running steps on the same host.
 type RetryAffinity struct {

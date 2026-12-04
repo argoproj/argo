@@ -718,6 +718,14 @@ func (tctx *templateValidationCtx) validateTemplateHolder(ctx context.Context, t
 		default:
 			return nil, fmt.Errorf("%s is not a valid RetryPolicy", resolvedTmpl.RetryStrategy.RetryPolicy)
 		}
+		if affinity := resolvedTmpl.RetryStrategy.Affinity; affinity != nil && affinity.NodeAntiAffinity != nil {
+			switch affinity.NodeAntiAffinity.Type {
+			case wfv1.RetryNodeAntiAffinityRequired, wfv1.RetryNodeAntiAffinityPreferred, "":
+				// Passes validation
+			default:
+				return nil, fmt.Errorf("%s is not a valid nodeAntiAffinity type, must be Required or Preferred", affinity.NodeAntiAffinity.Type)
+			}
+		}
 	}
 
 	return resolvedTmpl, tctx.validateTemplate(ctx, resolvedTmpl, tmplCtx, args, workflowTemplateValidation)

@@ -4,9 +4,12 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	apiv1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
+	wfretry "github.com/argoproj/argo-workflows/v4/workflow/util/retry"
 )
 
 func TestFindRetryNode(t *testing.T) {
@@ -159,4 +162,77 @@ func TestRetryParentName(t *testing.T) {
 		assert.Equal(t, want != "", ok, name)
 		assert.Equal(t, want, got, name)
 	}
+}
+
+// TestRetryOnDifferentHostAntiAffinityType checks that the configured nodeAntiAffinity
+// type decides whether the failed host lands in the required or the preferred node
+// affinity term.
+func TestRetryOnDifferentHostAntiAffinityType(t *testing.T) {
+	const (
+		retryNodeName = "retry-node"
+		hostSelector  = "kubernetes.io/hostname"
+		failedHost    = "test-fail-hostname"
+	)
+
+	nodes := wfv1.Nodes{
+		retryNodeName: wfv1.NodeStatus{
+			ID:       retryNodeName,
+			Type:     wfv1.NodeTypeRetry,
+			Phase:    wfv1.NodeRunning,
+			Children: []string{"child"},
+		},
+		"child": wfv1.NodeStatus{
+			ID:           "child",
+			HostNodeName: failedHost,
+			Type:         wfv1.NodeTypePod,
+			Phase:        wfv1.NodeFailed,
+		},
+	}
+
+	expectedRequirement := apiv1.NodeSelectorRequirement{
+		Key:      hostSelector,
+		Operator: apiv1.NodeSelectorOpNotIn,
+		Values:   []string{failedHost},
+	}
+
+	tweak := func(t *testing.T, antiAffinity *wfv1.RetryNodeAntiAffinity) *apiv1.Affinity {
+		t.Helper()
+
+		pod := &apiv1.Pod{Spec: apiv1.PodSpec{Affinity: &apiv1.Affinity{}}}
+		retryStrategy := wfv1.RetryStrategy{
+			Affinity: &wfv1.RetryAffinity{NodeAntiAffinity: antiAffinity},
+		}
+		RetryOnDifferentHost(retryNodeName)(retryStrategy, nodes, pod)
+
+		return pod.Spec.Affinity
+	}
+
+	t.Run("DefaultIsRequired", func(t *testing.T) {
+		affinity := tweak(t, &wfv1.RetryNodeAntiAffinity{})
+		required := affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution
+		require.NotNil(t, required, "an unset type must keep the pre-existing required behaviour")
+		assert.Equal(t, expectedRequirement, required.NodeSelectorTerms[0].MatchExpressions[0])
+		assert.Empty(t, affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution)
+	})
+	t.Run("ExplicitRequired", func(t *testing.T) {
+		affinity := tweak(t, &wfv1.RetryNodeAntiAffinity{Type: wfv1.RetryNodeAntiAffinityRequired})
+		required := affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution
+		require.NotNil(t, required)
+		assert.Equal(t, expectedRequirement, required.NodeSelectorTerms[0].MatchExpressions[0])
+		assert.Empty(t, affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution)
+	})
+	t.Run("Preferred", func(t *testing.T) {
+		affinity := tweak(t, &wfv1.RetryNodeAntiAffinity{Type: wfv1.RetryNodeAntiAffinityPreferred})
+		preferred := affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution
+		require.Len(t, preferred, 1)
+		assert.Equal(t, wfretry.PreferredHostAntiAffinityWeight, preferred[0].Weight)
+		assert.Equal(t, expectedRequirement, preferred[0].Preference.MatchExpressions[0])
+		// the required term must stay empty, otherwise the retry would still be unschedulable
+		// once every host has been tried, which is the whole point of the preferred type
+		assert.Nil(t, affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution)
+	})
+	t.Run("NoNodeAntiAffinity", func(t *testing.T) {
+		affinity := tweak(t, nil)
+		assert.Nil(t, affinity.NodeAffinity)
+	})
 }
