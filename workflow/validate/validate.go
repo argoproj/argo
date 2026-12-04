@@ -131,18 +131,23 @@ var _ wfv1.ArgumentsProvider = &FakeArguments{}
 var resourceManifestExpressionPattern = regexp.MustCompile(`{{\s*=\s*(.+?)\s*}}`)
 
 func SubstituteResourceManifestExpressions(manifest string) string {
+	matches := resourceManifestExpressionPattern.FindAllStringSubmatchIndex(manifest, -1)
 	var substitutions = make(map[string]string)
-	for _, match := range resourceManifestExpressionPattern.FindAllStringSubmatch(manifest, -1) {
-		substitutions[match[1]] = placeholderGenerator.NextPlaceholder()
+	for _, match := range matches {
+		substitutions[manifest[match[2]:match[3]]] = placeholderGenerator.NextPlaceholder()
 	}
 
-	// since we don't need to resolve/evaluate here we can do just a simple replacement
-	for expr, placeholder := range substitutions {
-		rmatch, _ := regexp.Compile(`{{\s*=\s*` + regexp.QuoteMeta(expr) + `\s*}}`)
-		manifest = rmatch.ReplaceAllString(manifest, placeholder)
+	// since we don't need to resolve/evaluate here we can do just a simple replacement,
+	// in one pass over the manifest so the cost stays linear in its size
+	var replaced strings.Builder
+	end := 0
+	for _, match := range matches {
+		replaced.WriteString(manifest[end:match[0]])
+		replaced.WriteString(substitutions[manifest[match[2]:match[3]]])
+		end = match[1]
 	}
-
-	return manifest
+	replaced.WriteString(manifest[end:])
+	return replaced.String()
 }
 
 // validateHooks takes an array of hooks to validate and the name of the
