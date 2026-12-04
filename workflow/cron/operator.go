@@ -130,8 +130,14 @@ func (woc *cronWfOperationCtx) run(ctx context.Context, scheduledRuntime time.Ti
 
 	runWf, err := util.SubmitWorkflow(ctx, woc.wfClient, woc.wfClientset, woc.cronWf.Namespace, wf, woc.wfDefaults, &v1alpha1.SubmitOpts{})
 	if err != nil {
-		// If the workflow already exists (i.e. this is a duplicate submission), do not report an error
+		// If the workflow already exists (i.e. this is a duplicate submission), do not report an error.
+		// The name is derived from the scheduled time, so the run happened and only the status update
+		// was lost. Record it, or this run is seen as missed again and resubmitted once the workflow is gone.
 		if apierrors.IsAlreadyExists(err) {
+			last := woc.cronWf.Status.LastScheduledTime
+			if last == nil || last.Before(&v1.Time{Time: scheduledRuntime}) {
+				woc.cronWf.Status.LastScheduledTime = &v1.Time{Time: scheduledRuntime}
+			}
 			return
 		}
 		woc.reportCronWorkflowError(ctx, v1alpha1.ConditionTypeSubmissionError, fmt.Sprintf("Failed to submit Workflow: %s", err))
