@@ -28,10 +28,7 @@ func TestCreateTaskSet(t *testing.T) {
 	wfv1.MustUnmarshal("@testdata/taskset/create-task-set-taskset.yaml", &ts)
 
 	t.Run("CreateTaskSet", func(t *testing.T) {
-		cancel, controller := newController(ctx, wf, ts, defaultServiceAccount)
-		defer cancel()
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		_, woc := operateWorkflow(ctx, t, wf, ts, defaultServiceAccount)
 		tslist, err := woc.controller.wfclientset.ArgoprojV1alpha1().WorkflowTaskSets("default").List(ctx, v1.ListOptions{})
 		require.NoError(t, err)
 		assert.NotEmpty(t, tslist.Items)
@@ -55,8 +52,7 @@ func TestCreateTaskSet(t *testing.T) {
 		cancel, controller := newController(ctx, wf, ts, defaultServiceAccount)
 		defer cancel()
 		controller.Config.InstanceID = "testID"
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wf, controller)
 		tslist, err := woc.controller.wfclientset.ArgoprojV1alpha1().WorkflowTaskSets("default").List(ctx, v1.ListOptions{})
 		require.NoError(t, err)
 		assert.NotEmpty(t, tslist.Items)
@@ -238,8 +234,7 @@ func TestTaskSetRequestEntityTooLarge(t *testing.T) {
 			creates++
 			return true, nil, tooLarge
 		})
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wf, controller)
 
 		node := woc.wf.Status.Nodes[wf.Name]
 		assert.Equal(t, wfv1.NodeError, node.Phase)
@@ -248,8 +243,7 @@ func TestTaskSetRequestEntityTooLarge(t *testing.T) {
 		_, err := controller.kubeclientset.CoreV1().Pods(wf.Namespace).Get(ctx, woc.getAgentPodName(), v1.GetOptions{})
 		assert.True(t, apierr.IsNotFound(err), "no agent pod is created for a taskset that was never written")
 
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, woc.wf, controller)
 		assert.Equal(t, wfv1.WorkflowError, woc.wf.Status.Phase)
 		assert.Equal(t, 1, creates, "the errored task is not written again")
 	})
@@ -270,8 +264,7 @@ func TestTaskSetRequestEntityTooLarge(t *testing.T) {
 		controller.wfclientset.(*fakewfclientset.Clientset).PrependReactor("patch", "workflowtasksets", func(k8stesting.Action) (bool, runtime.Object, error) {
 			return true, nil, tooLarge
 		})
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wf, controller)
 
 		running := woc.wf.Status.Nodes[runningID]
 		assert.Equal(t, wfv1.NodePending, running.Phase, "a task already in the taskset is left to the agent")

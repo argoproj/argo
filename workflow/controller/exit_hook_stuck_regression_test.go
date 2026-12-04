@@ -40,16 +40,11 @@ spec:
 `)
 
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 
 	for range 5 {
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, woc.wf, controller)
 		if woc.wf.Status.Fulfilled() {
 			break
 		}

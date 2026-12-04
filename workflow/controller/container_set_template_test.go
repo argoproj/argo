@@ -15,10 +15,7 @@ import (
 func TestContainerSetTemplate(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/container_set_template/basic.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	assert.Len(t, woc.wf.Status.Nodes, 2)
@@ -56,10 +53,7 @@ func TestContainerSetTemplate(t *testing.T) {
 func TestContainerSetTemplateWithInputArtifacts(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/container_set_template/input-artifacts.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	assert.Len(t, woc.wf.Status.Nodes, 2)
@@ -107,10 +101,7 @@ func TestContainerSetTemplateWithInputArtifacts(t *testing.T) {
 func TestContainerSetTemplateWithOutputArtifacts(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/container_set_template/output-artifacts.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	assert.Len(t, woc.wf.Status.Nodes, 2)

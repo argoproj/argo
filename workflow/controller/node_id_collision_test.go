@@ -62,11 +62,8 @@ func TestNodeIDCollisionIssue16376(t *testing.T) {
 	leafName := "custom-job-thbh7[0].custom-job[0].custom-job-main"
 	require.Equal(t, wf.NodeID(outerSG), wf.NodeID(leafName), "the names this test relies on must collide")
 
-	cancel, controller := newController(logging.TestContext(t.Context()), wf, wftmpl)
-	defer cancel()
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf, wftmpl)
 
 	assertAcyclic(t, woc.wf)
 	assertNodeIDInvariant(t, woc.wf)
@@ -90,8 +87,7 @@ func TestNodeIDCollisionIssue16376(t *testing.T) {
 	assert.NotEqual(t, wfutil.GeneratePodName(wf.Name, outerSG, "custom-job-main", winner.ID, wfutil.GetWorkflowPodNameVersion(woc.wf)), pod.Name)
 
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	assertAcyclic(t, woc.wf)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 	for _, n := range woc.wf.Status.Nodes {
@@ -109,11 +105,8 @@ func TestNodeIDCollisionSubtree(t *testing.T) {
 	require.Equal(t, wf.NodeID(a), wf.NodeID(b), "the names this test relies on must collide")
 	require.Equal(t, wf.NodeID(a+"[0].x"), wf.NodeID(b+"[0].x"))
 
-	cancel, controller := newController(logging.TestContext(t.Context()), wf)
-	defer cancel()
 	ctx := logging.TestContext(t.Context())
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 
 	assertAcyclic(t, woc.wf)
 	assertNodeIDInvariant(t, woc.wf)
@@ -140,8 +133,7 @@ func TestNodeIDCollisionSubtree(t *testing.T) {
 	assert.NotEqual(t, pods.Items[0].Name, pods.Items[1].Name)
 
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	assertAcyclic(t, woc.wf)
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 }

@@ -38,8 +38,7 @@ spec:
 	ctx := logging.TestContext(t.Context())
 	cancel, wfc := newController(ctx, wf)
 	defer cancel()
-	woc := newWorkflowOperationCtx(ctx, wf, wfc)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, wfc)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 }
 
@@ -70,8 +69,7 @@ spec:
 	ctx := logging.TestContext(t.Context())
 	cancel, wfc := newController(ctx, wf)
 	defer cancel()
-	woc := newWorkflowOperationCtx(ctx, wf, wfc)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, wfc)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 
 	node := woc.wf.Status.Nodes.FindByDisplayName("a")
@@ -164,11 +162,7 @@ func TestCallTemplateWithInlineSteps(t *testing.T) {
 	wftmpl := wfv1.MustUnmarshalWorkflowTemplate(workflowTemplateWithInlineSteps)
 	wf := wfv1.MustUnmarshalWorkflow(workflowCallTemplateWithInline)
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf, wftmpl)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf, wftmpl)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Len(t, pods.Items, 4)
@@ -266,11 +260,7 @@ func TestCallTemplateWithInlineDAG(t *testing.T) {
 	wftmpl := wfv1.MustUnmarshalWorkflowTemplate(workflowTemplateWithInlineDAG)
 	wf := wfv1.MustUnmarshalWorkflow(workflowCallTemplateWithInline)
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf, wftmpl)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf, wftmpl)
 	pods, err := listPods(ctx, woc)
 	require.NoError(t, err)
 	assert.Len(t, pods.Items, 4)

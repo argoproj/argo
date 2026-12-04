@@ -22,17 +22,14 @@ func TestBasicMetric(t *testing.T) {
 	wf := v1alpha1.MustUnmarshalWorkflow("@testdata/operator_metrics/basic-metric.yaml")
 	_, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	// Schedule first pod and mark completed
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 
 	// Process first metrics
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	operate(ctx, woc.wf, controller)
 
 	metricName := wf.Spec.Templates[0].Metrics.Prometheus[0].Name
 	assert.True(t, controller.metrics.CustomMetricExists(metricName))
@@ -44,17 +41,12 @@ func TestBasicMetric(t *testing.T) {
 func TestGaugeMetric(t *testing.T) {
 	wf := v1alpha1.MustUnmarshalWorkflow("@testdata/operator_metrics/gauge-metric.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
 	// Schedule first pod and mark completed
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodFailed)
 
 	// Process first metrics
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	attribs := attribute.NewSet(attribute.String("name", "random-int"))
 
@@ -78,17 +70,12 @@ func TestGaugeMetric(t *testing.T) {
 func TestCounterMetric(t *testing.T) {
 	wf := v1alpha1.MustUnmarshalWorkflow("@testdata/operator_metrics/counter-metric.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
 	// Schedule first pod and mark completed
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodFailed)
 
 	// Process first metrics
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	attribs := attribute.NewSet(attribute.String("name", "flakey"))
 
@@ -109,9 +96,7 @@ func TestMetricEmissionSameOperationCreationAndFailure(t *testing.T) {
 	wf := v1alpha1.MustUnmarshalWorkflow("@testdata/operator_metrics/metric-emission-same-operation-creation-and-failure.yaml")
 	_, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	attribs := attribute.NewSet()
 
@@ -123,10 +108,7 @@ func TestMetricEmissionSameOperationCreationAndFailure(t *testing.T) {
 func TestRetryStrategyMetric(t *testing.T) {
 	wf := v1alpha1.MustUnmarshalWorkflow("@testdata/operator_metrics/retry-strategy-metric.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 
 	// Ensure no metrics have been emitted yet
 	metricErrorDesc := wf.Spec.Templates[0].Metrics.Prometheus[0].GetKey()
@@ -138,8 +120,7 @@ func TestRetryStrategyMetric(t *testing.T) {
 	podNode := woc.wf.Status.Nodes["workflow-template-whalesay-9pk8f-1966833540"]
 	podNode.Phase = v1alpha1.NodeSucceeded
 	woc.wf.Status.Nodes["workflow-template-whalesay-9pk8f-1966833540"] = podNode
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	attribs := attribute.NewSet()
 
@@ -160,9 +141,7 @@ func TestDAGTmplMetrics(t *testing.T) {
 	wf := v1alpha1.MustUnmarshalWorkflow("@testdata/operator_metrics/dag-tmpl-metrics.yaml")
 	_, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 	woc.operate(ctx)
 
@@ -191,9 +170,7 @@ func TestRealtimeWorkflowMetric(t *testing.T) {
 	wf := v1alpha1.MustUnmarshalWorkflow("@testdata/operator_metrics/realtime-workflow-metric.yaml")
 	_, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	attribs := attribute.NewSet(attribute.String("label", "foobar"), attribute.String("workflowName", "test-foobar"))
 	value, err := testExporter.GetFloat64GaugeValue(ctx, woc.wf.Spec.Metrics.Prometheus[0].Name, &attribs)
@@ -227,9 +204,7 @@ func TestRealtimeWorkflowMetricWithGlobalParameters(t *testing.T) {
 	wf := v1alpha1.MustUnmarshalWorkflow("@testdata/operator_metrics/realtime-workflow-metric-with-global-parameters.yaml")
 	_, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	attribs := attribute.NewSet(attribute.String("label", "foobar"), attribute.String("workflowName", "test-foobar"))
 	_, err = testExporter.GetFloat64GaugeValue(ctx, woc.wf.Spec.Metrics.Prometheus[0].Name, &attribs)
@@ -244,9 +219,7 @@ func TestProcessedRetryNode(t *testing.T) {
 	wf := v1alpha1.MustUnmarshalWorkflow("@testdata/operator_metrics/processed-retry-node.yaml")
 	_, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	attribs := attribute.NewSet(attribute.String("work_unit", "metrics-eg::A"), attribute.String("workflow_result", "Succeeded"))
 	value, err := testExporter.GetFloat64CounterValue(ctx, woc.wf.Spec.Templates[1].Metrics.Prometheus[0].Name, &attribs)
@@ -262,9 +235,7 @@ func TestControllerRestartWithRunningWorkflow(t *testing.T) {
 	wf := v1alpha1.MustUnmarshalWorkflow("@testdata/operator_metrics/suspend-wf-with-metrics.yaml")
 	_, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	attribs := attribute.NewSet(attribute.String("name", "model_a"))
 	_, err = testExporter.GetFloat64GaugeValue(ctx, woc.wf.Spec.Metrics.Prometheus[0].Name, &attribs)
 	require.NoError(t, err)
@@ -333,18 +304,12 @@ spec:
 func TestPodNameMetricRetried(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
 	wf := v1alpha1.MustUnmarshalWorkflow(podNameMetricRetried)
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 	for range 2 {
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, woc.wf, controller)
 	}
 	require.Equal(t, v1alpha1.WorkflowSucceeded, woc.wf.Status.Phase)
 	for _, c := range woc.wf.Status.Conditions {

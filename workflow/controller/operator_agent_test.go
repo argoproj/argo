@@ -39,8 +39,7 @@ func TestHTTPTemplate(t *testing.T) {
 
 	t.Run("ExecuteHTTPTemplate", func(t *testing.T) {
 		ctx := logging.TestContext(t.Context())
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wf, controller)
 		pod, err := controller.kubeclientset.CoreV1().Pods(woc.wf.Namespace).Get(ctx, woc.getAgentPodName(), metav1.GetOptions{})
 		require.NoError(t, err)
 		assert.NotNil(t, pod)
@@ -94,8 +93,7 @@ func TestHTTPTemplateWithoutServiceAccount(t *testing.T) {
 
 	t.Run("ExecuteHTTPTemplateWithoutServiceAccount", func(t *testing.T) {
 		ctx := logging.TestContext(t.Context())
-		woc := newWorkflowOperationCtx(ctx, wf, controller)
-		woc.operate(ctx)
+		woc := operate(ctx, wf, controller)
 		_, err := controller.kubeclientset.CoreV1().Pods(woc.wf.Namespace).Get(ctx, woc.getAgentPodName(), metav1.GetOptions{})
 		require.Error(t, err, `pods "%s" not found`, woc.getAgentPodName())
 		ts, err := controller.wfclientset.ArgoprojV1alpha1().WorkflowTaskSets(wf.Namespace).Get(ctx, "hello-world", metav1.GetOptions{})
@@ -137,15 +135,10 @@ func failAgentPod(ctx context.Context, t *testing.T, woc *wfOperationCtx, mutate
 func TestAgentPodRecreatedWhenFailed(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow(httpwf)
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf, defaultServiceAccount)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf, defaultServiceAccount)
 	failed := failAgentPod(ctx, t, woc, nil)
 
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	require.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	require.False(t, woc.wf.Status.Nodes["hello-world"].Fulfilled(), "the agent's node must not be errored")
 
@@ -157,8 +150,7 @@ func TestAgentPodRecreatedWhenFailed(t *testing.T) {
 	waitForPodGone(ctx, t, woc, failed.Name)
 
 	// and the next reconciliation creates its replacement
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	replacement, err := pods.Get(ctx, woc.getAgentPodName(), metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.Empty(t, replacement.Status.Phase)
@@ -194,15 +186,10 @@ spec:
         url: https://www.google.com/
 `)
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf, defaultServiceAccount)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf, defaultServiceAccount)
 	failAgentPod(ctx, t, woc, nil)
 	for range 3 {
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, woc.wf, controller)
 	}
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	for _, node := range woc.wf.Status.Nodes {
@@ -217,8 +204,7 @@ func newFailedAgentPodWoc(ctx context.Context, t *testing.T) (*wfOperationCtx, *
 	wf := wfv1.MustUnmarshalWorkflow(httpwf)
 	cancel, controller := newController(ctx, wf, defaultServiceAccount)
 	t.Cleanup(cancel)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	pod, err := controller.kubeclientset.CoreV1().Pods(wf.Namespace).Get(ctx, woc.getAgentPodName(), metav1.GetOptions{})
 	require.NoError(t, err)
 	pod.Status.Phase = v1.PodFailed

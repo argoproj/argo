@@ -51,15 +51,13 @@ func TestStepsNoRunningNodesAfterEarlyFailure(t *testing.T) {
 	wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
 	require.NoError(t, err)
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	require.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 
 	makePodsPhase(ctx, woc, apiv1.PodFailed)
 
 	for i := 0; i < 5 && !woc.wf.Status.Phase.Completed(); i++ {
-		woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-		woc.operate(ctx)
+		woc = operate(ctx, woc.wf, controller)
 	}
 	require.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 

@@ -42,11 +42,7 @@ spec:
 func TestLastRetryNumericDefaultsOnFirstAttempt(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow(lastRetryNumericDefaultsWorkflow)
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	require.NotEqual(t, wfv1.WorkflowError, woc.wf.Status.Phase, woc.wf.Status.Message)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)

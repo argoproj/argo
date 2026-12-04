@@ -17,14 +17,9 @@ import (
 func TestStepsOnExitTmpl(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/exit_handler/steps-on-exit-tmpl.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	onExitNodeIsPresent := false
 	for _, node := range woc.wf.Status.Nodes {
 		if strings.Contains(node.Name, "onExit") {
@@ -38,14 +33,9 @@ func TestStepsOnExitTmpl(t *testing.T) {
 func TestDAGOnExitTmpl(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/exit_handler/dag-on-exit-tmpl.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodFailed)
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 	onExitNodeIsPresent := false
 	for _, node := range woc.wf.Status.Nodes {
 		if strings.Contains(node.Name, "onExit") {
@@ -59,11 +49,7 @@ func TestDAGOnExitTmpl(t *testing.T) {
 func TestStepsOnExitTmplWithArt(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/exit_handler/steps-on-exit-tmpl-with-art.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 	for idx, node := range woc.wf.Status.Nodes {
 		if strings.Contains(node.Name, ".leafA") {
@@ -81,8 +67,7 @@ func TestStepsOnExitTmplWithArt(t *testing.T) {
 			woc.wf.Status.MarkTaskResultComplete(ctx, node.ID)
 		}
 	}
-	woc1 := newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc1.operate(ctx)
+	woc1 := operate(ctx, woc.wf, controller)
 	onExitNodeIsPresent := false
 	for _, node := range woc1.wf.Status.Nodes {
 		if strings.Contains(node.Name, "onExit") {
@@ -96,11 +81,7 @@ func TestStepsOnExitTmplWithArt(t *testing.T) {
 func TestDAGOnExitTmplWithArt(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/exit_handler/dag-on-exit-tmpl-with-art.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 	for idx, node := range woc.wf.Status.Nodes {
 		if strings.Contains(node.Name, ".leafA") {
@@ -118,8 +99,7 @@ func TestDAGOnExitTmplWithArt(t *testing.T) {
 			woc.wf.Status.MarkTaskResultComplete(ctx, node.ID)
 		}
 	}
-	woc1 := newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc1.operate(ctx)
+	woc1 := operate(ctx, woc.wf, controller)
 	onExitNodeIsPresent := false
 	for _, node := range woc1.wf.Status.Nodes {
 		if strings.Contains(node.Name, "onExit") {
@@ -133,15 +113,10 @@ func TestDAGOnExitTmplWithArt(t *testing.T) {
 func TestStepsTmplOnExit(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/exit_handler/steps-tmpl-on-exit.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc1 := newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc1.operate(ctx)
+	woc1 := operate(ctx, woc.wf, controller)
 	assert.Equal(t, wfv1.WorkflowRunning, woc1.wf.Status.Phase)
 	onExitNodeIsPresent := false
 	for _, node := range woc1.wf.Status.Nodes {
@@ -153,8 +128,7 @@ func TestStepsTmplOnExit(t *testing.T) {
 
 	assert.True(t, onExitNodeIsPresent)
 	makePodsPhase(ctx, woc1, apiv1.PodSucceeded)
-	woc2 := newWorkflowOperationCtx(ctx, woc1.wf, controller)
-	woc2.operate(ctx)
+	woc2 := operate(ctx, woc1.wf, controller)
 	assert.Equal(t, wfv1.WorkflowRunning, woc2.wf.Status.Phase)
 	makePodsPhase(ctx, woc2, apiv1.PodSucceeded)
 	for idx, node := range woc2.wf.Status.Nodes {
@@ -172,8 +146,7 @@ func TestStepsTmplOnExit(t *testing.T) {
 		}
 	}
 
-	woc3 := newWorkflowOperationCtx(ctx, woc2.wf, controller)
-	woc3.operate(ctx)
+	woc3 := operate(ctx, woc2.wf, controller)
 	assert.Equal(t, wfv1.WorkflowRunning, woc3.wf.Status.Phase)
 	onExitNodeIsPresent = false
 	for _, node := range woc3.wf.Status.Nodes {
@@ -188,15 +161,10 @@ func TestStepsTmplOnExit(t *testing.T) {
 func TestDAGOnExit(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/exit_handler/dag-on-exit.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
-	woc1 := newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc1.operate(ctx)
+	woc1 := operate(ctx, woc.wf, controller)
 	assert.Equal(t, wfv1.WorkflowRunning, woc1.wf.Status.Phase)
 	onExitNodeIsPresent := false
 	for _, node := range woc1.wf.Status.Nodes {
@@ -222,8 +190,7 @@ func TestDAGOnExit(t *testing.T) {
 			woc1.wf.Status.MarkTaskResultComplete(ctx, node.ID)
 		}
 	}
-	woc2 := newWorkflowOperationCtx(ctx, woc1.wf, controller)
-	woc2.operate(ctx)
+	woc2 := operate(ctx, woc1.wf, controller)
 	assert.Equal(t, wfv1.WorkflowRunning, woc2.wf.Status.Phase)
 	makePodsPhase(ctx, woc2, apiv1.PodSucceeded)
 	for idx, node := range woc2.wf.Status.Nodes {
@@ -240,8 +207,7 @@ func TestDAGOnExit(t *testing.T) {
 			woc.wf.Status.MarkTaskResultComplete(ctx, node.ID)
 		}
 	}
-	woc3 := newWorkflowOperationCtx(ctx, woc2.wf, controller)
-	woc3.operate(ctx)
+	woc3 := operate(ctx, woc2.wf, controller)
 	assert.Equal(t, wfv1.WorkflowRunning, woc3.wf.Status.Phase)
 	onExitNodeIsPresent = false
 	for _, node := range woc3.wf.Status.Nodes {
@@ -256,12 +222,7 @@ func TestDAGOnExit(t *testing.T) {
 func TestDagOnExitAndRetryStrategy(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/exit_handler/dag-on-exit-and-retry-strategy.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := operateWorkflow(ctx, t, wf)
 
 	assert.Equal(t, wfv1.WorkflowSucceeded, woc.wf.Status.Phase)
 }
@@ -323,16 +284,11 @@ func TestWorkflowOnExitWorkflowStatus(t *testing.T) {
 func TestStepsTemplateOnExitStatusArgument(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/exit_handler/steps-template-on-exit-status-argument.yaml")
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx, wf)
-	defer cancel()
-
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	controller, woc := operateWorkflow(ctx, t, wf)
 
 	makePodsPhase(ctx, woc, apiv1.PodFailed)
 
-	woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
-	woc.operate(ctx)
+	woc = operate(ctx, woc.wf, controller)
 
 	var hasExitNode bool
 	var exitNodeName string

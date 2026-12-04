@@ -6,7 +6,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	"github.com/argoproj/argo-workflows/v4/util/logging"
@@ -20,16 +19,7 @@ import (
 // INPUT receives the producer's declared default instead of an empty string.
 func TestDAGSkippedOutputDefault(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-skipped-output-default.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-skipped-output-default.yaml"))
 
 	producer := woc.wf.Status.Nodes.FindByDisplayName("producer")
 	require.NotNil(t, producer)
@@ -50,16 +40,7 @@ func TestDAGSkippedOutputDefault(t *testing.T) {
 // aggregator's skipped-fallback never fires).
 func TestDAGSkippedOutputDefaultAggregate(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-skipped-output-default-aggregate.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-skipped-output-default-aggregate.yaml"))
 
 	dagNode := woc.wf.Status.Nodes.FindByDisplayName("dag-skipped-output-default-aggregate")
 	require.NotNil(t, dagNode)
@@ -74,16 +55,7 @@ func TestDAGSkippedOutputDefaultAggregate(t *testing.T) {
 // error fallback (instead of silently emitting "").
 func TestDAGSkippedOutputExprDefaultAggregate(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-skipped-output-expr-default-aggregate.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-skipped-output-expr-default-aggregate.yaml"))
 
 	dagNode := woc.wf.Status.Nodes.FindByDisplayName("dag-skipped-output-expr-default-aggregate")
 	require.NotNil(t, dagNode)
@@ -130,16 +102,7 @@ func TestDAGSkippedRefDynamicTemplateName(t *testing.T) {
 // input default rather than receiving the empty skipped-marker.
 func TestDAGSkippedInputDefaultUsed(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-skipped-input-default-suppressed.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-skipped-input-default-suppressed.yaml"))
 
 	producer := woc.wf.Status.Nodes.FindByDisplayName("producer")
 	require.NotNil(t, producer)
@@ -161,16 +124,7 @@ func TestDAGSkippedInputDefaultUsed(t *testing.T) {
 // fallback applies, instead of the empty-string flattening that previously made ?? a no-op.
 func TestDAGSkippedInlineExpressionFallback(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-skipped-inline-expression-fallback.yaml")
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow("@testdata/dag/dag-skipped-inline-expression-fallback.yaml"))
 
 	producer := woc.wf.Status.Nodes.FindByDisplayName("producer")
 	require.NotNil(t, producer)
@@ -229,16 +183,7 @@ spec:
 // receives the producer's declared default instead of an empty string.
 func TestStepsSkippedOutputDefault(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	cancel, controller := newController(ctx)
-	defer cancel()
-	wfcset := controller.wfclientset.ArgoprojV1alpha1().Workflows("")
-
-	wf := wfv1.MustUnmarshalWorkflow(stepsSkippedOutputDefault)
-	wf, err := wfcset.Create(ctx, wf, metav1.CreateOptions{})
-	require.NoError(t, err)
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-
-	woc.operate(ctx)
+	_, woc := createAndOperateWorkflow(ctx, t, wfv1.MustUnmarshalWorkflow(stepsSkippedOutputDefault))
 
 	producer := woc.wf.Status.Nodes.FindByDisplayName("producer")
 	require.NotNil(t, producer)

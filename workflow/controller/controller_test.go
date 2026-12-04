@@ -303,6 +303,34 @@ func newControllerWithDefaultsVolumeClaimTemplate(ctx context.Context) (context.
 	return cancel, controller
 }
 
+// operateWorkflow starts a controller holding wf and any further newController options, stopped when the
+// test ends, and operates wf once.
+func operateWorkflow(ctx context.Context, t *testing.T, wf *wfv1.Workflow, options ...any) (*WorkflowController, *wfOperationCtx) {
+	t.Helper()
+	cancel, controller := newController(ctx, append([]any{wf}, options...)...)
+	t.Cleanup(cancel)
+	return controller, operate(ctx, wf, controller)
+}
+
+// createAndOperateWorkflow starts an empty controller, stopped when the test ends, creates wf through its
+// clientset and operates the created workflow once.
+func createAndOperateWorkflow(ctx context.Context, t *testing.T, wf *wfv1.Workflow) (*WorkflowController, *wfOperationCtx) {
+	t.Helper()
+	cancel, controller := newController(ctx)
+	t.Cleanup(cancel)
+	wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows("").Create(ctx, wf, metav1.CreateOptions{})
+	require.NoError(t, err)
+	return controller, operate(ctx, wf, controller)
+}
+
+// operate runs one operation of wf in a new operation context, as the controller does each time it
+// reconciles a workflow.
+func operate(ctx context.Context, wf *wfv1.Workflow, controller *WorkflowController) *wfOperationCtx {
+	woc := newWorkflowOperationCtx(ctx, wf, controller)
+	woc.operate(ctx)
+	return woc
+}
+
 func unmarshalArtifact(yamlStr string) *wfv1.Artifact {
 	var artifact wfv1.Artifact
 	wfv1.MustUnmarshal([]byte(yamlStr), &artifact)
@@ -1599,8 +1627,7 @@ spec:
 	ctx := logging.TestContext(t.Context())
 	assert.True(t, controller.processNextItem(ctx))
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 
@@ -1629,8 +1656,7 @@ spec:
 	ctx := logging.TestContext(t.Context())
 	assert.True(t, controller.processNextItem(ctx))
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	makePodsPhase(ctx, woc, apiv1.PodPending)
 	woc.execWf.Spec.Shutdown = wfv1.ShutdownStrategyTerminate
@@ -1655,8 +1681,7 @@ func TestPendingPodWhenTerminate(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
 	assert.True(t, controller.processNextItem(ctx))
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	assert.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
 	for _, node := range woc.wf.Status.Nodes {
 		assert.Equal(t, wfv1.NodeFailed, node.Phase)
@@ -1671,8 +1696,7 @@ func TestWorkflowReferItselfFromExpression(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
 	assert.True(t, controller.processNextItem(ctx))
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 	makePodsPhase(ctx, woc, apiv1.PodSucceeded)
 
@@ -1689,8 +1713,7 @@ func TestWorkflowWithLongArguments(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
 	assert.True(t, controller.processNextItem(ctx))
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 
 	cms, err := controller.kubeclientset.CoreV1().ConfigMaps(woc.wf.ObjectMeta.Namespace).List(ctx, metav1.ListOptions{LabelSelector: common.LabelKeyWorkflow + "=" + woc.wf.Name})
@@ -1768,8 +1791,7 @@ func TestPodSpecPatchTemplateLevel(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
 	assert.True(t, controller.processNextItem(ctx))
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 	assert.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
 
 	podcs := woc.controller.kubeclientset.CoreV1().Pods(woc.wf.GetNamespace())
@@ -1926,8 +1948,7 @@ func TestNamespaceWorkflowDefaultsWithWorkflowTemplateRef(t *testing.T) {
 	addNamespaceDefaults(t, controller, wf.Namespace, "my-defaults",
 		"spec:\n  activeDeadlineSeconds: 5\n")
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	require.NotNil(t, woc.execWf.Spec.ActiveDeadlineSeconds,
 		"namespace defaults must reach workflows using workflowTemplateRef")
@@ -1968,8 +1989,7 @@ func TestNamespaceWorkflowDefaultsCannotMarkWorkflowCompleted(t *testing.T) {
 	addNamespaceDefaults(t, controller, wf.Namespace, "my-defaults",
 		"metadata:\n  labels:\n    "+common.LabelKeyCompleted+": \"true\"\n")
 
-	woc := newWorkflowOperationCtx(ctx, wf, controller)
-	woc.operate(ctx)
+	woc := operate(ctx, wf, controller)
 
 	// Error rather than Running: the document is rejected, so the workflow fails with a
 	// message naming the label instead of being quietly treated as already finished. The
