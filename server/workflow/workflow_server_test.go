@@ -19,6 +19,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
+	ktypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/rand"
 	"k8s.io/client-go/kubernetes/fake"
 	ktesting "k8s.io/client-go/testing"
@@ -929,6 +930,30 @@ func TestDeleteWorkflowByUID(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, liveUID, string(wf.UID))
 			}
+		})
+	}
+}
+
+func TestDeleteWorkflowByUIDRejectsInvalidOptions(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		uid   ktypes.UID
+		force bool
+	}{
+		{name: "empty UID"},
+		{name: "force with UID", uid: "6522aff1-1e01-11ea-b443-42010aa80074", force: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server, ctx := getWorkflowServer(t)
+			client := auth.GetWfClient(ctx).(*v1alpha.Clientset)
+			client.ClearActions()
+			_, err := server.DeleteWorkflow(ctx, &workflowpkg.WorkflowDeleteRequest{
+				Name: "hello-world-9tql2-test", Namespace: "test", Force: tt.force,
+				DeleteOptions: &metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &tt.uid}},
+			})
+			require.Error(t, err)
+			assert.Equal(t, codes.InvalidArgument, status.Code(err))
+			assert.Empty(t, client.Actions())
 		})
 	}
 }

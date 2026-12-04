@@ -15,9 +15,9 @@ describe('bulk workflow delete', () => {
 
     afterEach(() => jest.restoreAllMocks());
 
-    function renderToolbar(deleteArchive: boolean) {
+    function renderToolbar(deleteArchive: boolean, uid = 'selected-uid', operation = 'DELETE') {
         const workflow: Workflow = {
-            metadata: {name: 'example', namespace: 'argo', uid: 'selected-uid', labels: {[archivalStatus]: 'Persisted'}},
+            metadata: {name: 'example', namespace: 'argo', uid, labels: {[archivalStatus]: 'Persisted'}},
             spec: {entrypoint: 'example', templates: [{name: 'example'}]}
         };
         const confirm = jest.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(deleteArchive);
@@ -33,7 +33,7 @@ describe('bulk workflow delete', () => {
                 />
             </Context.Provider>
         );
-        fireEvent.click(getByRole('button', {name: 'DELETE'}));
+        fireEvent.click(getByRole('button', {name: operation}));
         return {show, loadWorkflows};
     }
 
@@ -69,5 +69,38 @@ describe('bulk workflow delete', () => {
         expect(request.mock.calls).toEqual([[liveURL]]);
         expect(show).toHaveBeenCalledTimes(1);
         expect(show).toHaveBeenCalledWith(expect.objectContaining({type: NotificationType.Error}));
+    });
+
+    it('reports a missing UID without issuing a name-only delete', async () => {
+        const request = jest.spyOn(requests, 'delete').mockImplementation(() => Promise.resolve({body: {}}) as any);
+        const {loadWorkflows, show} = renderToolbar(true, '');
+        await waitFor(() => expect(loadWorkflows).toHaveBeenCalledTimes(1));
+        expect(request).not.toHaveBeenCalled();
+        expect(show).toHaveBeenCalledTimes(1);
+        expect(show).toHaveBeenCalledWith(expect.objectContaining({type: NotificationType.Error, content: expect.stringContaining('Workflow UID is missing')}));
+    });
+
+    it('reports an archive deletion failure without a success notification', async () => {
+        const request = jest
+            .spyOn(requests, 'delete')
+            .mockImplementationOnce(() => Promise.resolve({body: {}}) as any)
+            .mockImplementationOnce(() => Promise.reject(new Error('Archive unavailable')) as any);
+        const {loadWorkflows, show} = renderToolbar(true);
+        await waitFor(() => expect(loadWorkflows).toHaveBeenCalledTimes(1));
+        expect(request.mock.calls).toEqual([[liveURL], [archiveURL]]);
+        expect(show).toHaveBeenCalledTimes(1);
+        expect(show).toHaveBeenCalledWith(expect.objectContaining({type: NotificationType.Error, content: expect.stringContaining('Archive unavailable')}));
+    });
+
+    it.each([false, true])('keeps bulk suspend on the existing action path (error: %s)', async failed => {
+        const request = jest.spyOn(requests, 'put').mockImplementation(() => (failed ? Promise.reject({content: 'Suspend unavailable'}) : Promise.resolve({body: {}})) as any);
+        const {loadWorkflows, show} = renderToolbar(false, 'selected-uid', 'SUSPEND');
+        await waitFor(() => expect(loadWorkflows).toHaveBeenCalledTimes(1));
+        expect(request.mock.calls).toEqual([['api/v1/workflows/argo/example/suspend']]);
+        if (failed) {
+            expect(show).toHaveBeenCalledWith(expect.objectContaining({type: NotificationType.Error, content: expect.stringContaining('Suspend unavailable')}));
+        } else {
+            expect(show).toHaveBeenCalledWith(expect.objectContaining({type: NotificationType.Success}));
+        }
     });
 });

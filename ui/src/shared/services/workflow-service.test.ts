@@ -4,6 +4,7 @@
 import {firstValueFrom, of} from 'rxjs';
 
 import {Workflow} from '../models';
+import requests from './requests';
 import {WorkflowsService} from './workflows-service';
 
 jest.mock('./requests');
@@ -23,6 +24,12 @@ describe('workflow service', () => {
     const service = WorkflowsService;
 
     afterEach(() => jest.restoreAllMocks());
+
+    test('delete keeps the existing URL when no UID was supplied', async () => {
+        const request = jest.spyOn(requests, 'delete').mockImplementation(() => Promise.resolve({body: {}}) as any);
+        await service.delete('hello-world', 'argo');
+        expect(request.mock.calls).toEqual([['api/v1/workflows/argo/hello-world']]);
+    });
 
     test('getArtifactLogsUrl', () => {
         expect(service.getArtifactLogsPath(workflow('hello-world', 'argo', 'test-uid'), 'test-node', 'test-container', false)).toBe(
