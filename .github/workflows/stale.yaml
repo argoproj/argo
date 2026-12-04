@@ -33,6 +33,11 @@ jobs:
           # timing
           days-before-stale: 14 # 2 weeks of inactivity
           days-before-close: 14 # 2 more weeks of inactivity
+          # API request budget ceiling: high enough for one full pass over every
+          # labelled item in a single run, since the saved progress cache is usually
+          # evicted before the next run
+          operations-per-run: 500
+          ascending: true # oldest first; if the budget runs out, the newest items wait for the next run
           # labels to watch for, add, and remove
           any-of-labels: 'problem/more information needed,problem/stale,problem/old draft,problem/bot-not-ready' # only process issues/PRs that have at least one of these labels
           labels-to-remove-when-unstale: 'problem/more information needed,problem/old draft' # remove labels when unstale -- should be manually added back if still applicable
