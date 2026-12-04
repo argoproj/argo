@@ -908,11 +908,11 @@ schema = 3
     version = "v1.48.0"
     hash = "sha256-Tt8TM+DBZKyqb4ceDC+wVpxbFd7Yb+UlhyFsdQOuPvk="
   [mod."go.opentelemetry.io/otel/sdk"]
-    version = "v1.47.0"
-    hash = "sha256-f9JqSocWeQUExdeAcTvoGuJ9GeQ9KGyeDsLcsYRRu54="
+    version = "v1.48.0"
+    hash = "sha256-5IT9ZABG6hmZtU999LIR8/kIx2wjCwrb+nXZLPTSFeU="
   [mod."go.opentelemetry.io/otel/sdk/metric"]
-    version = "v1.47.0"
-    hash = "sha256-DOrHpQS/i8JmbK6NbfK9bjyYsq5AQ9cGfiQmSpBqV4A="
+    version = "v1.48.0"
+    hash = "sha256-9XHbd9VbRi3SLXyOkzJBlOkvm0rTJ8RAZR+uDr9YpbE="
   [mod."go.opentelemetry.io/otel/trace"]
     version = "v1.48.0"
     hash = "sha256-07yT8Oig1dnepuTetKWvd+TSiNEkx0J3auJNaNkpbvs="
