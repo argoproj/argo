@@ -226,12 +226,12 @@ Output parameter values are unchanged: `jsonPath` expressions still see `managed
 
 ### OpenTelemetry exporters default to `http/protobuf`
 
-When `OTEL_EXPORTER_OTLP_ENDPOINT` (or a signal-specific endpoint) is set and no protocol is set, metrics and traces are now exported over `http/protobuf` instead of gRPC.
-This is the default of the OpenTelemetry SDKs, and applies to the workflow-controller and to `argoexec`.
+When you set `OTEL_EXPORTER_OTLP_ENDPOINT` (or a signal-specific endpoint) and no protocol, the workflow-controller and `argoexec` now export over `http/protobuf` instead of gRPC.
+This is the default of the OpenTelemetry SDKs.
 
 If you export to a gRPC endpoint (usually port 4317) without setting a protocol, metrics and traces stop arriving after the upgrade.
 Set `OTEL_EXPORTER_OTLP_PROTOCOL` to `grpc` wherever you set the endpoint to keep using gRPC, or point `OTEL_EXPORTER_OTLP_ENDPOINT` at your collector's HTTP port (usually `http://collector:4318`).
-Over HTTP a signal-specific endpoint is used exactly as written, so it needs the full path: `http://collector:4318/v1/traces` for `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and `http://collector:4318/v1/metrics` for `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`.
+Over HTTP the exporters use a signal-specific endpoint exactly as written, so it needs the full path: `http://collector:4318/v1/traces` for `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and `http://collector:4318/v1/metrics` for `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`.
 
 Previously a step whose container set only an HTTP `OTEL_EXPORTER_OTLP_ENDPOINT` for its own workload took about 10 seconds longer to finish, because `argoexec` in that container tried to export to the same endpoint over gRPC ([#17546](https://github.com/argoproj/argo-workflows/issues/17546)).
 
