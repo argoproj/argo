@@ -899,8 +899,8 @@ schema = 3
     version = "v1.48.0"
     hash = "sha256-bbpv/PdgcYtLdEZXtY4/MFb6UK2XOmeM1P3Gs/yCqAY="
   [mod."go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"]
-    version = "v1.47.0"
-    hash = "sha256-ufaKTLJEPrGJXhDL5SoZ6V/BDkV6LwiFq0Twmi5T048="
+    version = "v1.48.0"
+    hash = "sha256-u/0reiTxzsDLuZjfPPfe9MRjcvm3a7UZ4sFlaY33lGw="
   [mod."go.opentelemetry.io/otel/exporters/prometheus"]
     version = "v0.70.0"
     hash = "sha256-7dc/wHa7NbrBdyjofO7QtMrUu9wKZLKwoDQzGrQNubM="
