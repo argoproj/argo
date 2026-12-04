@@ -893,11 +893,11 @@ schema = 3
     version = "v1.47.0"
     hash = "sha256-eMRVBc2PWsyX83ysN08H8Zlo+cD9rwQAS1t+DDO4Nu0="
   [mod."go.opentelemetry.io/otel/exporters/otlp/otlptrace"]
-    version = "v1.47.0"
-    hash = "sha256-upPAkVlbXKHWBritk71OSRcSCbEI7ffueMkGewtcRq4="
+    version = "v1.48.0"
+    hash = "sha256-ldLUlTJWJ9psf3lXc8WD/6LyvFsMLi+f1mAPP5L2A40="
   [mod."go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"]
-    version = "v1.47.0"
-    hash = "sha256-z/LRxCuScyH5m2mthWcCVMuaanayEPJNIfz4qQBHreg="
+    version = "v1.48.0"
+    hash = "sha256-bbpv/PdgcYtLdEZXtY4/MFb6UK2XOmeM1P3Gs/yCqAY="
   [mod."go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"]
     version = "v1.47.0"
     hash = "sha256-ufaKTLJEPrGJXhDL5SoZ6V/BDkV6LwiFq0Twmi5T048="
