@@ -6385,6 +6385,101 @@ func TestSubstituteGlobalVariablesLabelsAnnotations(t *testing.T) {
 	}
 }
 
+const labelsFromLaterReconcileSpec = `
+  entrypoint: main
+  arguments:
+    parameters:
+      - name: foo
+        value: bar
+  workflowMetadata:
+    labelsFrom:
+      foo:
+        expression: workflow.parameters.foo
+  podMetadata:
+    labels:
+      foo: "{{workflow.labels.foo}}"
+  templates:
+    - name: main
+      dag:
+        tasks:
+          - name: task1
+            template: tpl
+          - name: task2
+            template: tpl
+            depends: task1
+    - name: tpl
+      container:
+        image: alpine:latest
+        command: [echo, "{{workflow.labels.foo}}"]
+`
+
+// A label set by workflowMetadata.labelsFrom is evaluated only in the first reconcile, so
+// {{workflow.labels.<name>}} must still resolve to it in the reconciles after that (#14359).
+func TestLabelsFromResolvesInLaterReconcile(t *testing.T) {
+	wftmpl := wfv1.MustUnmarshalWorkflowTemplate(`
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: labels-from-later
+  namespace: default
+spec:` + labelsFromLaterReconcileSpec)
+
+	tests := []struct {
+		name string
+		wf   string
+	}{
+		{"inline spec", `
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: labels-from-later
+  namespace: default
+spec:` + labelsFromLaterReconcileSpec},
+		{"workflowTemplateRef", `
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: labels-from-later
+  namespace: default
+spec:
+  workflowTemplateRef:
+    name: labels-from-later
+`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := logging.TestContext(t.Context())
+			cancel, controller := newController(ctx, wftmpl.DeepCopy())
+			defer cancel()
+
+			wf := wfv1.MustUnmarshalWorkflow(tt.wf)
+			wf, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Create(ctx, wf, metav1.CreateOptions{})
+			require.NoError(t, err)
+
+			woc := newWorkflowOperationCtx(ctx, wf, controller)
+			woc.operate(ctx)
+			assert.Equal(t, "bar", woc.wf.Labels["foo"])
+
+			// task2 is only started in a later reconcile, once task1 has succeeded
+			makePodsPhase(ctx, woc, apiv1.PodSucceeded)
+			woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
+			woc.operate(ctx)
+
+			pods, err := listPods(ctx, woc)
+			require.NoError(t, err)
+			require.Len(t, pods.Items, 2)
+			for _, pod := range pods.Items {
+				assert.Equal(t, "bar", pod.Labels["foo"], "pod %s", pod.Name)
+				for _, c := range pod.Spec.Containers {
+					if c.Name == common.MainContainerName {
+						assert.Contains(t, append(c.Command, c.Args...), "bar", "pod %s", pod.Name)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestWfPendingWithNoPod(t *testing.T) {
 	wf := wfv1.MustUnmarshalWorkflow("@testdata/operator/wf-pending.yaml")
 	cancel, controller := newController(logging.TestContext(t.Context()), wf)

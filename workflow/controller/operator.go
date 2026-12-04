@@ -776,6 +776,9 @@ func (woc *wfOperationCtx) setGlobalParameters(executionParameters wfv1.Argument
 	/////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	md := woc.execWf.Spec.WorkflowMetadata
+	// LabelsFrom expressions are only evaluated in the first reconcile (updateWorkflowMetadata). After
+	// that, the workflow's own labels already hold their values, so they are set like any other label.
+	labelsFromPending := md != nil && woc.wf.Status.Phase == wfv1.WorkflowUnknown
 
 	if workflowAnnotations, err := json.Marshal(woc.wf.Annotations); err == nil {
 		varkeys.WorkflowAnnotationsAll.Set(woc.scope, string(workflowAnnotations))
@@ -790,14 +793,12 @@ func (woc *wfOperationCtx) setGlobalParameters(executionParameters wfv1.Argument
 	}
 	for k, v := range woc.wf.Labels {
 		// if the Label will get overridden by a LabelsFrom expression later, don't set it now
-		if md != nil {
-			_, existsLabelsFrom := md.LabelsFrom[k]
-			if !existsLabelsFrom {
-				varkeys.WorkflowLabelsByName.Set(woc.scope, v, k)
+		if labelsFromPending {
+			if _, existsLabelsFrom := md.LabelsFrom[k]; existsLabelsFrom {
+				continue
 			}
-		} else {
-			varkeys.WorkflowLabelsByName.Set(woc.scope, v, k)
 		}
+		varkeys.WorkflowLabelsByName.Set(woc.scope, v, k)
 	}
 
 	if md != nil {
