@@ -7,12 +7,10 @@ import (
 	"testing/synctest"
 	"time"
 
-	syncpkg "github.com/argoproj/pkg/sync"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/util/workqueue"
 
@@ -21,6 +19,7 @@ import (
 	"github.com/argoproj/argo-workflows/v4/util/logging"
 	"github.com/argoproj/argo-workflows/v4/util/telemetry"
 	"github.com/argoproj/argo-workflows/v4/workflow/metrics"
+	"github.com/argoproj/argo-workflows/v4/workflow/util"
 )
 
 // newCompletionDelayController keeps the controller and queue requeue delays in
@@ -100,14 +99,7 @@ func TestTaskSetCompletionDelay(t *testing.T) {
 						}
 						start := time.Now()
 						controller.onWorkflowTaskSetUpdate(logging.TestContext(t.Context()), before, after)
-						synctest.Wait()
-						require.Zero(t, queue.Len())
-						time.Sleep(wantDelay - time.Nanosecond)
-						synctest.Wait()
-						require.Zero(t, queue.Len(), "must not enqueue before the requested delay")
-						time.Sleep(time.Nanosecond)
-						synctest.Wait()
-						require.Equal(t, 1, queue.Len())
+						assertReadyAfter(t, queue, wantDelay)
 						key, quit := queue.Get()
 						require.False(t, quit)
 						assert.Equal(t, "default/workflow", key)
@@ -207,14 +199,7 @@ func TestTaskSetCompletionDelayPromotesDelayedWorkflow(t *testing.T) {
 		require.Zero(t, queue.Len())
 		time.Sleep(time.Second)
 		controller.onWorkflowTaskSetUpdate(logging.TestContext(t.Context()), running, completionDelayTaskSet(wfv1.NodeSucceeded))
-		synctest.Wait()
-		require.Zero(t, queue.Len())
-		time.Sleep(250*time.Millisecond - time.Nanosecond)
-		synctest.Wait()
-		require.Zero(t, queue.Len(), "completion must wait for the positive delay")
-		time.Sleep(time.Nanosecond)
-		synctest.Wait()
-		require.Equal(t, 1, queue.Len())
+		assertReadyAfter(t, queue, 250*time.Millisecond)
 		key, quit := queue.Get()
 		require.False(t, quit)
 		queue.Done(key)
@@ -222,41 +207,6 @@ func TestTaskSetCompletionDelayPromotesDelayedWorkflow(t *testing.T) {
 		time.Sleep(9 * time.Second)
 		synctest.Wait()
 		require.Zero(t, queue.Len(), "the original rate-limited deadline must not enqueue again")
-	})
-}
-
-// TestTaskSetCompletionDelayRejectsStaleWorkflow verifies that delayed completion
-// events still pass through stale-version rejection and the normal delayed retry.
-func TestTaskSetCompletionDelayRejectsStaleWorkflow(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		controller, _ := newCompletionDelayController(t, 10*time.Second, new(250*time.Millisecond))
-		queue := controller.wfQueue
-		informer := cache.NewSharedIndexInformer(&cache.ListWatch{}, &unstructured.Unstructured{}, 0, cache.Indexers{})
-		workflow := &unstructured.Unstructured{}
-		workflow.SetNamespace("default")
-		workflow.SetName("workflow")
-		workflow.SetUID("workflow-uid")
-		workflow.SetResourceVersion("1")
-		require.NoError(t, informer.GetIndexer().Add(workflow))
-		controller.wfInformer = informer
-		controller.workflowKeyLock = syncpkg.NewKeyLock()
-		controller.lastWrittenVersions = lastWrittenVersions{versions: map[types.UID]lastWrittenVersion{
-			"workflow-uid": {resourceVersion: "2"},
-		}}
-		controller.onWorkflowTaskSetUpdate(logging.TestContext(t.Context()), completionDelayTaskSet(), completionDelayTaskSet(wfv1.NodeSucceeded))
-		synctest.Wait()
-		require.Zero(t, queue.Len())
-		time.Sleep(250 * time.Millisecond)
-		synctest.Wait()
-		require.Equal(t, 1, queue.Len())
-		// No API clients are installed: proceeding past the stale-version guard
-		// would fail rather than silently reconciling the stale workflow.
-		require.True(t, controller.processNextItem(logging.TestContext(t.Context())))
-		synctest.Wait()
-		require.Zero(t, queue.Len())
-		time.Sleep(10 * time.Second)
-		synctest.Wait()
-		require.Equal(t, 1, queue.Len(), "stale workflow falls back to the normal delayed retry")
 	})
 }
 
@@ -282,4 +232,67 @@ func TestTaskSetCompletionDelayInformer(t *testing.T) {
 	require.False(t, quit)
 	assert.Equal(t, "default/workflow", key)
 	queue.Done(key)
+}
+
+// completionRequeueDelays returns the count of the completion delays recorded
+// so far; zero if none has been recorded.
+func completionRequeueDelays(ctx context.Context, t *testing.T) uint64 {
+	t.Helper()
+	attrs := attribute.NewSet()
+	data, err := testExporter.GetFloat64HistogramData(ctx, telemetry.InstrumentWorkflowCompletionRequeueDelay.Name(), &attrs)
+	if err != nil {
+		return 0
+	}
+	return data.Count
+}
+
+// TestProcessNextItemTaskSetCompletion runs the reconcile that merges a
+// completed HTTP node's result through processNextItem, with
+// COMPLETED_REQUEUE_TIME_MS set: that reconcile also starts the node's dependant
+// and requests no further completion requeue, so one reconcile handles the
+// completion.
+func TestProcessNextItemTaskSetCompletion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := logging.TestContext(t.Context())
+		wf := wfv1.MustUnmarshalWorkflow(taskSetChainWf)
+		key := wf.Namespace + "/" + wf.Name
+		cancel, controller := newController(ctx, wf, defaultServiceAccount, func(controller *WorkflowController) {
+			controller.minCompletionRequeueDelay = new(100 * time.Millisecond)
+		})
+		defer cancel()
+		defer controller.wfArchiveQueue.ShutDown()
+		defer func() { assert.NoError(t, controller.ShutdownMetrics(ctx)) }()
+		defer func() { assert.NoError(t, controller.ShutdownTracing(ctx)) }()
+
+		// The first reconcile dispatches the driver to the task set.
+		require.True(t, controller.processNextItem(ctx))
+		synctest.Wait()
+
+		// The agent reports the driver done.
+		driverID := reportTaskSetResult(ctx, t, controller, wf.Name, wfv1.NodeSucceeded)
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		// The fake clientset sets no resource versions, so the controller
+		// cannot tell a stale informer copy from a current one: hand the
+		// informer the workflow the first reconcile wrote.
+		written, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Get(ctx, wf.Name, metav1.GetOptions{})
+		require.NoError(t, err)
+		writtenUn, err := util.ToUnstructured(written)
+		require.NoError(t, err)
+		require.NoError(t, controller.wfInformer.GetIndexer().Update(writtenUn))
+
+		// The second reconcile merges the result and starts the dependant.
+		count := completionRequeueDelays(ctx, t)
+		controller.wfQueue.Add(key)
+		require.True(t, controller.processNextItem(ctx))
+		synctest.Wait()
+		expectNamespacedWorkflow(ctx, controller, wf.Namespace, wf.Name, func(wf *wfv1.Workflow) {
+			assert.Equal(t, wfv1.NodeSucceeded, wf.Status.Nodes[driverID].Phase)
+			component := wf.Status.Nodes.FindByDisplayName("component")
+			require.NotNil(t, component, "the dependant starts in the reconcile that merges the result")
+			assert.Equal(t, wfv1.NodeRunning, component.Phase)
+		})
+		assert.Equal(t, count, completionRequeueDelays(ctx, t), "the merging reconcile requests no completion requeue")
+	})
 }

@@ -290,6 +290,12 @@ func (woc *wfOperationCtx) operate(ctx context.Context) {
 
 	// Reconciliation of Outputs (Artifacts). See ReportOutputs() of executor.go.
 	woc.taskResultReconciliation(reconcileCtx)
+	// The same for HTTP and plugin nodes, whose results the agent reports in
+	// the WorkflowTaskSet. Merged here, before reconcileTemplate, the nodes
+	// that depend on them start in this operation. Like pod results, they
+	// are merged during shutdown too, and before deadline or shutdown
+	// handling fails unfinished nodes, so a result that has arrived wins.
+	woc.taskSetResultReconciliation(reconcileCtx)
 
 	// Do artifact GC if task result reconciliation is complete.
 	if woc.wf.Status.Fulfilled() {
@@ -522,7 +528,8 @@ func (woc *wfOperationCtx) operate(ctx context.Context) {
 		// transition" every reconcile until the workflow completes.
 		woc.markNodeError(ctx, node.Name, err)
 	}
-	// Reconcile TaskSet and Agent for HTTP/Plugin templates when is not shutdown
+	// Hand the HTTP/Plugin nodes dispatched this operation to the agent, unless
+	// shutting down. Their results were merged before reconcileTemplate.
 	if !woc.execWf.Spec.Shutdown.Enabled() {
 		woc.taskSetReconciliation(ctx)
 	}

@@ -178,8 +178,21 @@ func (woc *wfOperationCtx) checkAgentTaskSetName() error {
 	return nil
 }
 
+// taskSetResultReconciliation merges the agent's results for HTTP and plugin
+// nodes into the workflow. operate calls it before reconcileTemplate, next to
+// taskResultReconciliation for pod nodes, so the reconcile that sees a node
+// complete also starts the nodes that depend on it.
+func (woc *wfOperationCtx) taskSetResultReconciliation(ctx context.Context) {
+	if err := woc.mergeTaskSetResults(ctx); err != nil {
+		woc.log.WithError(err).Error(ctx, "error merging workflowtaskset results")
+	}
+}
+
+// taskSetReconciliation hands the HTTP and plugin nodes dispatched this
+// operation to the agent: it writes them to the WorkflowTaskSet and makes sure
+// the agent pod exists. It runs after reconcileTemplate has created them.
 func (woc *wfOperationCtx) taskSetReconciliation(ctx context.Context) {
-	if err := woc.reconcileTaskSet(ctx); err != nil {
+	if err := woc.createTaskSet(ctx); err != nil {
 		woc.log.WithError(err).Error(ctx, "error in workflowtaskset reconciliation")
 		// The same write fails on every reconcile, so error the tasks that do not
 		// fit rather than leave them pending with no message.
@@ -222,14 +235,16 @@ func (woc *wfOperationCtx) nodeRequiresTaskSetReconciliation(ctx context.Context
 	return false
 }
 
-func (woc *wfOperationCtx) reconcileTaskSet(ctx context.Context) error {
+// mergeTaskSetResults copies the results the agent has reported in the
+// WorkflowTaskSet onto their nodes, and finishes the nodes they complete.
+func (woc *wfOperationCtx) mergeTaskSetResults(ctx context.Context) error {
 	workflowTaskSet, err := woc.getWorkflowTaskSet()
 	if err != nil {
 		return err
 	}
 
-	woc.log.Info(ctx, "TaskSet Reconciliation")
 	if workflowTaskSet != nil && len(workflowTaskSet.Status.Nodes) > 0 {
+		woc.log.Debug(ctx, "Merging TaskSet results")
 		for nodeID, taskResult := range workflowTaskSet.Status.Nodes {
 			node, err := woc.wf.Status.Nodes.Get(nodeID)
 			if err != nil {
@@ -249,8 +264,8 @@ func (woc *wfOperationCtx) reconcileTaskSet(ctx context.Context) error {
 			node.FinishedAt = metav1.Now()
 
 			woc.wf.Status.Nodes.Set(ctx, nodeID, *node)
-			// The node is finished with the template it was dispatched with
-			// (the task set holds it), as the Engine has already run.
+			// The node is finished with the template it was dispatched with,
+			// which the task set holds.
 			tmpl := workflowTaskSet.Spec.Tasks[nodeID]
 			woc.handleNodeFulfilled(ctx, node, &tmpl)
 			// A failed save is only logged: the node is finished already.
@@ -258,7 +273,7 @@ func (woc *wfOperationCtx) reconcileTaskSet(ctx context.Context) error {
 			woc.updated = true
 		}
 	}
-	return woc.createTaskSet(ctx)
+	return nil
 }
 
 func (woc *wfOperationCtx) createTaskSet(ctx context.Context) error {
