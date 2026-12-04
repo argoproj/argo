@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/rand"
+	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/kubernetes/fake"
 	ktesting "k8s.io/client-go/testing"
 
@@ -706,6 +707,52 @@ type testWatchWorkflowServer struct {
 
 func (t testWatchWorkflowServer) Send(*workflowpkg.WorkflowWatchEvent) error {
 	panic("implement me")
+}
+
+type testWatchEventsServer struct {
+	testServerStream
+}
+
+func (s testWatchEventsServer) Send(event *workflowpkg.EventWatchEvent) error {
+	return s.SendMsg(event)
+}
+
+func TestWatchEventsInstanceID(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		options *metav1.ListOptions
+	}{
+		{name: "Show all"},
+		{name: "Filtered", options: &metav1.ListOptions{
+			FieldSelector: "involvedObject.kind=Workflow,involvedObject.name=worker,involvedObject.uid=current,type!=Normal",
+			LabelSelector: "app=test",
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			client := fake.NewClientset()
+			ctx, cancel := context.WithCancel(context.WithValue(logging.TestContext(t.Context()), auth.KubeKey, client))
+			defer cancel()
+			client.PrependWatchReactor("events", func(ktesting.Action) (bool, watch.Interface, error) {
+				cancel()
+				return true, watch.NewRaceFreeFake(), nil
+			})
+			server := &workflowServer{instanceIDService: instanceid.NewService("instance-a")}
+			req := &workflowpkg.WatchEventsRequest{Namespace: "workflows", ListOptions: tt.options.DeepCopy()}
+			require.NoError(t, server.WatchEvents(req, testWatchEventsServer{testServerStream{ctx}}))
+
+			actions := client.Actions()
+			require.Len(t, actions, 1)
+			action := actions[0].(ktesting.WatchActionImpl)
+			assert.True(t, action.Matches("watch", "events"))
+			assert.Equal(t, req.Namespace, action.GetNamespace())
+			want := metav1.ListOptions{}
+			if tt.options != nil {
+				want = *tt.options
+			}
+			want.Watch = true
+			assert.Equal(t, want, action.GetListOptions())
+		})
+	}
 }
 
 func TestWatchWorkflows(t *testing.T) {

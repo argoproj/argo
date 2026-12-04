@@ -124,6 +124,9 @@ data:
     instanceID: i1
 ```
 
+Kubernetes Events do not inherit the controller instance ID label from the object they describe.
+The Events panel filters by the selected object, and **Show All** includes events from every instance in the namespace that the request is authorized to watch.
+
 #### CLI Usage
 
 When you are using the CLI, set the `--instanceid` to interact with a specific instance.

@@ -404,13 +404,13 @@ func (s *workflowServer) WatchWorkflows(req *workflowpkg.WatchWorkflowsRequest, 
 func (s *workflowServer) WatchEvents(req *workflowpkg.WatchEventsRequest, ws workflowpkg.WorkflowService_WatchEventsServer) error {
 	ctx := ws.Context()
 	kubeClient := auth.GetKubeClient(ctx)
-	opts := &metav1.ListOptions{}
+	var opts metav1.ListOptions
 	if req.ListOptions != nil {
-		opts = req.ListOptions
+		opts = *req.ListOptions
 	}
-	s.instanceIDService.With(opts)
+	// Kubernetes Events do not inherit the instance ID label from their involved object.
 	eventInterface := kubeClient.CoreV1().Events(req.Namespace)
-	watch, err := eventInterface.Watch(ctx, *opts)
+	watch, err := eventInterface.Watch(ctx, opts)
 	if err != nil {
 		return sutils.ToStatusError(err, codes.Internal)
 	}
