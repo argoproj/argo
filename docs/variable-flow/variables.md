@@ -1,6 +1,6 @@
 # Workflow variables catalog
 
-Auto-generated from `util/variables` via `GenerateMarkdown()`. 84 variables registered.
+Auto-generated from `util/variables` via `GenerateMarkdown()`. 86 variables registered.
 
 **Skipped and omitted nodes:** when a step or task is skipped (its `when` evaluates false) or omitted (its dependencies never ran), it produces no real outputs. Its `outputs.parameters.<name>`, `outputs.result` and `outputs.artifacts.<name>` variables are still populated with empty placeholder values, so downstream references resolve to empty rather than leaving the workflow stuck on an unresolvable variable.
 
@@ -52,6 +52,7 @@ A runnable [variables-showcase.yaml](https://raw.githubusercontent.com/argoproj/
 | `steps.<name>.outputs.artifacts.<a>`      | node-ref      | wfv1.Artifact  | after-node-succeeded                                       | Named output artifact of the referenced node                                                                                                                                                                                                                                                                                                                      |
 | `steps.<name>.outputs.parameters.<p>`     | node-ref      | string         | after-node-succeeded                                       | Named output parameter of the referenced node                                                                                                                                                                                                                                                                                                                     |
 | `steps.<name>.outputs.result`             | node-ref      | string         | after-node-succeeded                                       | Captured stdout (non-loop nodes)                                                                                                                                                                                                                                                                                                                                  |
+| `steps.<name>.podName`                    | node-ref      | string         | after-node-init                                            | Name of the pod that ran the node (pod-producing templates; the last attempt's pod when retried)                                                                                                                                                                                                                                                                  |
 | `steps.<name>.startedAt`                  | node-ref      | string         | after-node-init                                            | RFC3339 start time (set at controller node-init, before pod creation; populated for all node types)                                                                                                                                                                                                                                                               |
 | `steps.<name>.status`                     | node-ref      | string         | after-node-init                                            | Node phase                                                                                                                                                                                                                                                                                                                                                        |
 | `steps.name`                              | node-ctx      | string         | pre-dispatch, during-execute                               | Name of the current step (inside a Steps template body)                                                                                                                                                                                                                                                                                                           |
@@ -66,6 +67,7 @@ A runnable [variables-showcase.yaml](https://raw.githubusercontent.com/argoproj/
 | `tasks.<name>.outputs.artifacts.<a>`      | node-ref      | wfv1.Artifact  | after-node-succeeded                                       | Named output artifact of the referenced node                                                                                                                                                                                                                                                                                                                      |
 | `tasks.<name>.outputs.parameters.<p>`     | node-ref      | string         | after-node-succeeded                                       | Named output parameter of the referenced node                                                                                                                                                                                                                                                                                                                     |
 | `tasks.<name>.outputs.result`             | node-ref      | string         | after-node-succeeded                                       | Captured stdout (non-loop nodes)                                                                                                                                                                                                                                                                                                                                  |
+| `tasks.<name>.podName`                    | node-ref      | string         | after-node-init                                            | Name of the pod that ran the node (pod-producing templates; the last attempt's pod when retried)                                                                                                                                                                                                                                                                  |
 | `tasks.<name>.startedAt`                  | node-ref      | string         | after-node-init                                            | RFC3339 start time (set at controller node-init, before pod creation; populated for all node types)                                                                                                                                                                                                                                                               |
 | `tasks.<name>.status`                     | node-ref      | string         | after-node-init                                            | Node phase                                                                                                                                                                                                                                                                                                                                                        |
 | `tasks.name`                              | node-ctx      | string         | pre-dispatch, during-execute                               | Name of the current task (inside a DAG template body)                                                                                                                                                                                                                                                                                                             |
@@ -161,6 +163,7 @@ A runnable [variables-showcase.yaml](https://raw.githubusercontent.com/argoproj/
 | `steps.<name>.outputs.artifacts.<a>`      | wfv1.Artifact | after-node-succeeded         | Named output artifact of the referenced node                                                                                                                                                                                                                                |
 | `steps.<name>.outputs.parameters.<p>`     | string        | after-node-succeeded         | Named output parameter of the referenced node                                                                                                                                                                                                                               |
 | `steps.<name>.outputs.result`             | string        | after-node-succeeded         | Captured stdout (non-loop nodes)                                                                                                                                                                                                                                            |
+| `steps.<name>.podName`                    | string        | after-node-init              | Name of the pod that ran the node (pod-producing templates; the last attempt's pod when retried)                                                                                                                                                                            |
 | `steps.<name>.startedAt`                  | string        | after-node-init              | RFC3339 start time (set at controller node-init, before pod creation; populated for all node types)                                                                                                                                                                         |
 | `steps.<name>.status`                     | string        | after-node-init              | Node phase                                                                                                                                                                                                                                                                  |
 | `tasks.<loopName>.outputs.parameters`     | json          | after-loop                   | JSON array of per-child output-parameter maps                                                                                                                                                                                                                               |
@@ -174,6 +177,7 @@ A runnable [variables-showcase.yaml](https://raw.githubusercontent.com/argoproj/
 | `tasks.<name>.outputs.artifacts.<a>`      | wfv1.Artifact | after-node-succeeded         | Named output artifact of the referenced node                                                                                                                                                                                                                                |
 | `tasks.<name>.outputs.parameters.<p>`     | string        | after-node-succeeded         | Named output parameter of the referenced node                                                                                                                                                                                                                               |
 | `tasks.<name>.outputs.result`             | string        | after-node-succeeded         | Captured stdout (non-loop nodes)                                                                                                                                                                                                                                            |
+| `tasks.<name>.podName`                    | string        | after-node-init              | Name of the pod that ran the node (pod-producing templates; the last attempt's pod when retried)                                                                                                                                                                            |
 | `tasks.<name>.startedAt`                  | string        | after-node-init              | RFC3339 start time (set at controller node-init, before pod creation; populated for all node types)                                                                                                                                                                         |
 | `tasks.<name>.status`                     | string        | after-node-init              | Node phase                                                                                                                                                                                                                                                                  |
 | `workflow.outputs.artifacts.<name>`       | wfv1.Artifact | during-execute, exit-handler | Global output artifact (lifted via outputs.artifacts[*].globalName). Exported when the producing node finishes; the node that finished last wins. When two nodes finish in the same second, which one wins is not defined. DAG and Steps template outputs can refer to it   |
@@ -279,6 +283,7 @@ Which variables are in scope for each template type. `•` = in scope, blank = n
 | `steps.<name>.outputs.artifacts.<a>`      |     |           |               |        |          | •     |     |      |         |      |        | •            |               |
 | `steps.<name>.outputs.parameters.<p>`     |     |           |               |        |          | •     |     |      |         |      |        | •            |               |
 | `steps.<name>.outputs.result`             |     |           |               |        |          | •     |     |      |         |      |        | •            |               |
+| `steps.<name>.podName`                    |     |           |               |        |          | •     |     |      |         |      |        | •            |               |
 | `steps.<name>.startedAt`                  |     |           |               |        |          | •     |     |      |         |      |        | •            |               |
 | `steps.<name>.status`                     |     |           |               |        |          | •     |     |      |         |      |        | •            |               |
 | `steps.name`                              |     |           |               |        |          | •     |     |      |         |      |        |              |               |
@@ -293,6 +298,7 @@ Which variables are in scope for each template type. `•` = in scope, blank = n
 | `tasks.<name>.outputs.artifacts.<a>`      |     |           |               |        |          |       | •   |      |         |      |        | •            |               |
 | `tasks.<name>.outputs.parameters.<p>`     |     |           |               |        |          |       | •   |      |         |      |        | •            |               |
 | `tasks.<name>.outputs.result`             |     |           |               |        |          |       | •   |      |         |      |        | •            |               |
+| `tasks.<name>.podName`                    |     |           |               |        |          |       | •   |      |         |      |        | •            |               |
 | `tasks.<name>.startedAt`                  |     |           |               |        |          |       | •   |      |         |      |        | •            |               |
 | `tasks.<name>.status`                     |     |           |               |        |          |       | •   |      |         |      |        | •            |               |
 | `tasks.name`                              |     |           |               |        |          |       | •   |      |         |      |        |              |               |
@@ -454,14 +460,16 @@ Which variables are in scope for each template type. `•` = in scope, blank = n
 | `lastRetry.status`   | retry | string |
 | `retries`            | retry | string |
 
-### after-node-init (6 variables)
+### after-node-init (8 variables)
 
 |           Key            |   Kind   |  Type  |
 |--------------------------|----------|--------|
 | `steps.<name>.id`        | node-ref | string |
+| `steps.<name>.podName`   | node-ref | string |
 | `steps.<name>.startedAt` | node-ref | string |
 | `steps.<name>.status`    | node-ref | string |
 | `tasks.<name>.id`        | node-ref | string |
+| `tasks.<name>.podName`   | node-ref | string |
 | `tasks.<name>.startedAt` | node-ref | string |
 | `tasks.<name>.status`    | node-ref | string |
 
@@ -505,7 +513,7 @@ Which variables are in scope for each template type. `•` = in scope, blank = n
 | `tasks.<loopName>.outputs.parameters.<p>` | node-ref | json |
 | `tasks.<loopName>.outputs.result`         | node-ref | json |
 
-### exit-handler (56 variables)
+### exit-handler (58 variables)
 
 |                    Key                    |   Kind   |     Type      |
 |-------------------------------------------|----------|---------------|
@@ -525,6 +533,7 @@ Which variables are in scope for each template type. `•` = in scope, blank = n
 | `steps.<name>.outputs.artifacts.<a>`      | node-ref | wfv1.Artifact |
 | `steps.<name>.outputs.parameters.<p>`     | node-ref | string        |
 | `steps.<name>.outputs.result`             | node-ref | string        |
+| `steps.<name>.podName`                    | node-ref | string        |
 | `steps.<name>.startedAt`                  | node-ref | string        |
 | `steps.<name>.status`                     | node-ref | string        |
 | `tasks.<loopName>.outputs.parameters`     | node-ref | json          |
@@ -538,6 +547,7 @@ Which variables are in scope for each template type. `•` = in scope, blank = n
 | `tasks.<name>.outputs.artifacts.<a>`      | node-ref | wfv1.Artifact |
 | `tasks.<name>.outputs.parameters.<p>`     | node-ref | string        |
 | `tasks.<name>.outputs.result`             | node-ref | string        |
+| `tasks.<name>.podName`                    | node-ref | string        |
 | `tasks.<name>.startedAt`                  | node-ref | string        |
 | `tasks.<name>.status`                     | node-ref | string        |
 | `workflow.annotations`                    | global   | json          |
