@@ -20,14 +20,20 @@ It will not be enabled unless `OTEL_EXPORTER_OTLP_ENDPOINT` or the applicable si
 
 You can configure the protocol using the environment variables documented in the [OpenTelemetry standard environment variables](https://opentelemetry.io/docs/languages/sdk-configuration/otlp-exporter/).
 
-By default, GRPC is used; to switch to HTTP, set either the `OTEL_EXPORTER_OTLP_PROTOCOL` or signal-specific `OTEL_EXPORTER_OTLP_METRICS_PROTOCOL` / `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` environment variable to `http/protobuf`.
+From v4.2, Argo exports over `http/protobuf` by default, as the OpenTelemetry SDKs do; earlier versions used gRPC.
+To switch to gRPC, set `OTEL_EXPORTER_OTLP_PROTOCOL` to `grpc`, or set the signal-specific `OTEL_EXPORTER_OTLP_METRICS_PROTOCOL` or `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` to `grpc` for one signal.
+A signal-specific protocol takes precedence, so `OTEL_EXPORTER_OTLP_PROTOCOL` only applies to a signal whose own protocol variable is unset.
 
-To use the [OpenTelemetry collector](https://opentelemetry.io/docs/collector/) you can configure it:
+`argoexec` runs inside the `main` container, so `OTEL_*` environment variables that you set on a template's container for your own workload also configure `argoexec` in that container.
+
+To use the [OpenTelemetry collector](https://opentelemetry.io/docs/collector/) you can configure it to receive both protocols, `http/protobuf` on port 4318 and gRPC on port 4317:
 
 ```yaml
 receivers:
   otlp:
     protocols:
+      http:
+        endpoint: 0.0.0.0:4318
       grpc:
         endpoint: 0.0.0.0:4317
 ```

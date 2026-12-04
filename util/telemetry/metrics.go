@@ -3,7 +3,6 @@ package telemetry
 import (
 	"context"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -67,32 +66,25 @@ func NewMetrics(ctx context.Context, serviceName, prometheusName string, config 
 	logger := logging.RequireLoggerFromContext(ctx)
 
 	if endpoint := resolveOTLPEndpoint(otlpMetricsEndpointEnv); endpoint != "" {
-		// NOTE: The OTel SDK default changed from gRPC to http/protobuf. For backwards compatibility,
-		// gRPC is preserved as the default in workflows controller, but http/protobuf can be opted-in
-		// to by setting the _PROTOCOL env var explicitly.
-		// These env vars match the official SDK: https://opentelemetry.io/docs/languages/sdk-configuration/otlp-exporter/#otel_exporter_otlp_metrics_protocol.
-		otlpProtocol := os.Getenv(`OTEL_EXPORTER_OTLP_METRICS_PROTOCOL`)
-		if otlpProtocol == "" {
-			otlpProtocol = os.Getenv(`OTEL_EXPORTER_OTLP_PROTOCOL`)
+		transport, err := resolveOTLPTransport(otlpMetricsProtocolEnv)
+		if err != nil {
+			logger.WithError(err).Error(ctx, "OTEL metric protocol invalid")
+			os.Exit(1)
 		}
-		switch {
-		case otlpProtocol == "" || otlpProtocol == "grpc":
-			logger.WithFields(logging.Fields{"protocol": "grpc", "endpoint": endpoint}).Info(ctx, "Starting OTLP metrics exporter")
+		logger.WithFields(logging.Fields{"protocol": string(transport), "endpoint": endpoint}).Info(ctx, "Starting OTLP metrics exporter")
+		switch transport {
+		case otlpTransportGRPC:
 			grpcExporter, err := otlpmetricgrpc.New(ctx, otlpmetricgrpc.WithTemporalitySelector(config.Temporality))
 			if err != nil {
 				return nil, err
 			}
 			options = append(options, metricsdk.WithReader(metricsdk.NewPeriodicReader(grpcExporter)))
-		case strings.HasPrefix(otlpProtocol, "http/"):
-			logger.WithFields(logging.Fields{"protocol": "http", "endpoint": endpoint}).Info(ctx, "Starting OTLP metrics exporter")
+		case otlpTransportHTTP:
 			httpExporter, err := otlpmetrichttp.New(ctx, otlpmetrichttp.WithTemporalitySelector(config.Temporality))
 			if err != nil {
 				return nil, err
 			}
 			options = append(options, metricsdk.WithReader(metricsdk.NewPeriodicReader(httpExporter)))
-		default:
-			logger.WithField("protocol", otlpProtocol).Error(ctx, "OTEL metric protocol invalid")
-			os.Exit(1)
 		}
 	}
 

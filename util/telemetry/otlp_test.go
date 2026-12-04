@@ -3,6 +3,7 @@ package telemetry
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -60,6 +61,67 @@ func TestResolveOTLPEndpoint(t *testing.T) {
 					t.Setenv(signalEndpointEnv, test.signalSpecificEndpoint)
 
 					require.Equal(t, test.expectedEndpoint, resolveOTLPEndpoint(signalEndpointEnv))
+				})
+			}
+		})
+	}
+}
+
+// TestResolveOTLPTransport verifies protocol precedence, the http/protobuf default and rejection of unknown values.
+func TestResolveOTLPTransport(t *testing.T) {
+	tests := []struct {
+		name                   string
+		commonProtocol         string
+		signalSpecificProtocol string
+		expectedTransport      otlpTransport
+		expectError            bool
+	}{
+		{
+			name:              "unset defaults to http/protobuf",
+			expectedTransport: otlpTransportHTTP,
+		},
+		{
+			name:              "common grpc",
+			commonProtocol:    "grpc",
+			expectedTransport: otlpTransportGRPC,
+		},
+		{
+			name:              "common http/protobuf",
+			commonProtocol:    "http/protobuf",
+			expectedTransport: otlpTransportHTTP,
+		},
+		{
+			name:                   "signal-specific grpc",
+			signalSpecificProtocol: "grpc",
+			expectedTransport:      otlpTransportGRPC,
+		},
+		{
+			name:                   "signal-specific protocol takes precedence",
+			commonProtocol:         "http/protobuf",
+			signalSpecificProtocol: "grpc",
+			expectedTransport:      otlpTransportGRPC,
+		},
+		{
+			name:           "unknown protocol",
+			commonProtocol: "thrift",
+			expectError:    true,
+		},
+	}
+
+	for _, signalProtocolEnv := range []string{otlpMetricsProtocolEnv, otlpTracesProtocolEnv} {
+		t.Run(signalProtocolEnv, func(t *testing.T) {
+			for _, test := range tests {
+				t.Run(test.name, func(t *testing.T) {
+					t.Setenv(otlpProtocolEnv, test.commonProtocol)
+					t.Setenv(signalProtocolEnv, test.signalSpecificProtocol)
+
+					transport, err := resolveOTLPTransport(signalProtocolEnv)
+					if test.expectError {
+						require.Error(t, err)
+						return
+					}
+					require.NoError(t, err)
+					assert.Equal(t, test.expectedTransport, transport)
 				})
 			}
 		})

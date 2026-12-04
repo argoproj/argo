@@ -3,7 +3,6 @@ package telemetry
 import (
 	"context"
 	"os"
-	"strings"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
@@ -93,34 +92,26 @@ func NewTracing(ctx context.Context, serviceName string, extraOpts ...tracesdk.T
 	options = append(options, extraOpts...)
 
 	if endpoint := resolveOTLPEndpoint(otlpTracesEndpointEnv); endpoint != "" {
-		// NOTE: The OTel SDK default changed from gRPC to http/protobuf. For alignment with metrics
-		// gRPC is preserved as the default in workflows controller, but http/protobuf can be opted-in
-		// to by setting the _PROTOCOL env var explicitly.
-		// These env vars match the official SDK: https://opentelemetry.io/docs/languages/sdk-configuration/otlp-exporter/#otel_exporter_otlp_traces_protocol.
-		otlpProtocol := os.Getenv(`OTEL_EXPORTER_OTLP_TRACES_PROTOCOL`)
-		if otlpProtocol == "" {
-			otlpProtocol = os.Getenv(`OTEL_EXPORTER_OTLP_PROTOCOL`)
-		}
-
 		logger := logging.RequireLoggerFromContext(ctx)
-		switch {
-		case otlpProtocol == "" || otlpProtocol == "grpc":
-			logger.WithFields(logging.Fields{"protocol": "grpc", "endpoint": endpoint}).Info(ctx, "Starting OTLP tracing exporter")
+		transport, err := resolveOTLPTransport(otlpTracesProtocolEnv)
+		if err != nil {
+			logger.WithError(err).Error(ctx, "OTEL tracing protocol invalid")
+			os.Exit(1)
+		}
+		logger.WithFields(logging.Fields{"protocol": string(transport), "endpoint": endpoint}).Info(ctx, "Starting OTLP tracing exporter")
+		switch transport {
+		case otlpTransportGRPC:
 			grpcExporter, err := otlptracegrpc.New(ctx)
 			if err != nil {
 				return nil, err
 			}
 			options = append(options, tracesdk.WithBatcher(grpcExporter))
-		case strings.HasPrefix(otlpProtocol, "http/"):
-			logger.WithFields(logging.Fields{"protocol": "http", "endpoint": endpoint}).Info(ctx, "Starting OTLP tracing exporter")
+		case otlpTransportHTTP:
 			httpExporter, err := otlptracehttp.New(ctx)
 			if err != nil {
 				return nil, err
 			}
 			options = append(options, tracesdk.WithBatcher(httpExporter))
-		default:
-			logger.WithField("protocol", otlpProtocol).Error(ctx, "OTEL tracing protocol invalid")
-			os.Exit(1)
 		}
 	}
 
