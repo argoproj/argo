@@ -5326,9 +5326,9 @@ func schema_pkg_apis_workflow_v1alpha1_PoolSpec(ref common.ReferenceCallback) co
 							Format:      "",
 						},
 					},
-					"executorServiceAccountTokenSecretName": {
+					"executorServiceAccountName": {
 						SchemaProps: spec.SchemaProps{
-							Description: "ExecutorServiceAccountTokenSecretName is the Secret holding the executor service account's token, set when the executor runs as its own service account. It is mounted only in the worker container.",
+							Description: "ExecutorServiceAccountName is the resolved service account the worker container runs as, set when the executor runs as its own service account. The pool controller mints short-lived tokens for it, which only the worker container mounts.",
 							Type:        []string{"string"},
 							Format:      "",
 						},

@@ -68,11 +68,12 @@ type PoolSpec struct {
 	// +optional
 	AutomountServiceAccountToken *bool `json:"automountServiceAccountToken,omitempty" protobuf:"varint,7,opt,name=automountServiceAccountToken"`
 
-	// ExecutorServiceAccountTokenSecretName is the Secret holding the executor
-	// service account's token, set when the executor runs as its own service
-	// account. It is mounted only in the worker container.
+	// ExecutorServiceAccountName is the resolved service account the worker
+	// container runs as, set when the executor runs as its own service account.
+	// The pool controller mints short-lived tokens for it, which only the
+	// worker container mounts.
 	// +optional
-	ExecutorServiceAccountTokenSecretName string `json:"executorServiceAccountTokenSecretName,omitempty" protobuf:"bytes,8,opt,name=executorServiceAccountTokenSecretName"`
+	ExecutorServiceAccountName string `json:"executorServiceAccountName,omitempty" protobuf:"bytes,8,opt,name=executorServiceAccountName"`
 
 	// ArtifactRepository is the selected artifact repository, with its key
 	// format as written.

@@ -136821,7 +136821,7 @@ spec:
                       type: string
                     type: array
                     x-kubernetes-list-type: atomic
-                  executorServiceAccountTokenSecretName:
+                  executorServiceAccountName:
                     type: string
                   initialReplicas:
                     format: int32

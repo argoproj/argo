@@ -247,12 +247,15 @@ func TestHotWorkersRBACComponent(t *testing.T) {
 		Value rbacv1.PolicyRule `json:"value"`
 	}
 	require.NoError(t, yaml.UnmarshalStrict(data, &patch))
-	require.Len(t, patch, 1)
-	assert.Equal(t, "add", patch[0].Op)
-	assert.Equal(t, "/rules/-", patch[0].Path)
-	assert.Equal(t, rbacv1.PolicyRule{
-		APIGroups: []string{appsv1.GroupName},
-		Resources: []string{"deployments"},
-		Verbs:     poolcontroller.DeploymentVerbs,
-	}, patch[0].Value)
+	var rules []rbacv1.PolicyRule
+	for _, op := range patch {
+		assert.Equal(t, "add", op.Op)
+		assert.Equal(t, "/rules/-", op.Path)
+		rules = append(rules, op.Value)
+	}
+	assert.Equal(t, []rbacv1.PolicyRule{
+		{APIGroups: []string{appsv1.GroupName}, Resources: []string{"deployments"}, Verbs: poolcontroller.DeploymentVerbs},
+		{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: poolcontroller.SecretVerbs},
+		{APIGroups: []string{""}, Resources: []string{"serviceaccounts/token"}, Verbs: poolcontroller.ServiceAccountTokenVerbs},
+	}, rules)
 }

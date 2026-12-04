@@ -25,10 +25,6 @@ type poolSpecExtras struct {
 	// executorLogArgs are the log flags of every argoexec container
 	// (podBuilderDeps.getExecutorLogOpts).
 	executorLogArgs []string
-	// executorTokenSecretName is the Secret holding the executor service
-	// account's token (podBuilderDeps.getServiceAccountTokenName), looked up by
-	// the caller. It must be set when the task has an executor service account.
-	executorTokenSecretName string
 	// workflowTemplateName is the WorkflowTemplate or ClusterWorkflowTemplate
 	// the template comes from, through templateRef or the workflow's
 	// workflowTemplateRef; empty when there is none. It is part of the default
@@ -110,12 +106,7 @@ func buildPoolSpec(ctx context.Context, in *podBuilderInputs, x poolSpecExtras) 
 	}
 	spec.ServiceAccountName = sa.serviceAccountName
 	spec.AutomountServiceAccountToken = sa.automountServiceAccountToken
-	if sa.executorServiceAccountName != "" {
-		if x.executorTokenSecretName == "" {
-			return nil, fmt.Errorf("no token Secret for executor service account %q", sa.executorServiceAccountName)
-		}
-		spec.ExecutorServiceAccountTokenSecretName = x.executorTokenSecretName
-	}
+	spec.ExecutorServiceAccountName = sa.executorServiceAccountName
 
 	spec.ArtifactSecrets = poolArtifactSecrets(tmpl, in.artifactRepository)
 	spec.ArtifactPlugins, err = poolArtifactPlugins(ctx, tmpl, in)

@@ -72,7 +72,9 @@ func (c *Controller) reconcileIdle(ctx context.Context, key string, deploy *apps
 		return 0, nil
 	}
 	p := c.state(key)
-	c.setHealth(ctx, key, podHealth(deploy, c.cachedPods(key)), deploymentRef(deploy))
+	// An idle pool's workers still watch for tasks, so its token is kept
+	// fresh, but a token that can't be refreshed doesn't keep the pool.
+	refresh, tokenErr := c.keepDeployment(ctx, key, p, deploy)
 	if deploy.DeletionTimestamp != nil {
 		// Its deletion requeues the pool.
 		return 0, nil
@@ -82,7 +84,10 @@ func (c *Controller) reconcileIdle(ctx context.Context, key string, deploy *apps
 		p.idleSince = now
 	}
 	if left := p.idleSince.Add(c.retention(deploy)).Sub(now); left > 0 {
-		return left, nil
+		if refresh > 0 {
+			left = min(left, refresh)
+		}
+		return left, tokenErr
 	}
 	// A TaskSet the cache hasn't seen yet loses the pool to this deletion:
 	// its event requeues the pool, which gets a new Deployment, at the cost
@@ -151,11 +156,16 @@ func (c *Controller) reconcileBusy(ctx context.Context, key string, taskSets []a
 	if deploy == nil {
 		return 0, c.create(ctx, key, spec, taskSet)
 	}
-	c.setHealth(ctx, key, podHealth(deploy, c.cachedPods(key)), deploymentRef(deploy))
-	if !c.ownVersion(spec) {
-		return 0, nil
+	// Another version's Deployment keeps its token fresh too, while it serves
+	// its claimed tasks.
+	refresh, err := c.keepDeployment(ctx, key, p, deploy)
+	if err != nil {
+		return 0, err
 	}
-	return 0, c.recordRetention(ctx, deploy, spec)
+	if !c.ownVersion(spec) {
+		return refresh, nil
+	}
+	return refresh, c.recordRetention(ctx, deploy, spec)
 }
 
 // ownVersion reports whether this controller's version wrote spec.
@@ -246,13 +256,20 @@ func (c *Controller) create(ctx context.Context, key string, spec *wfv1.PoolSpec
 		built.Annotations = map[string]string{}
 	}
 	built.Annotations[common.AnnotationKeyPoolRetentionSeconds] = strconv.FormatInt(spec.RetentionSeconds, 10)
+	if spec.ExecutorServiceAccountName != "" {
+		built.Annotations[common.AnnotationKeyPoolExecutorServiceAccount] = spec.ExecutorServiceAccountName
+	}
 	deployments := c.KubeClient.AppsV1().Deployments(namespace)
-	_, err = deployments.Create(ctx, built, metav1.CreateOptions{})
+	created, err := deployments.Create(ctx, built, metav1.CreateOptions{})
 	switch {
 	case err == nil:
 		logging.RequireLoggerFromContext(ctx).WithFields(logging.Fields{"deployment": built.Name, "replicas": spec.InitialReplicas}).Info(ctx, "Created pool")
 		c.setHealth(ctx, key, dispatch.Health{State: dispatch.HealthOK}, taskSet)
-		return nil
+		// Mint the token now, so the pods find it when they start. The
+		// Deployment's event requeues the pool, which schedules the refresh,
+		// or reports the pool degraded if minting keeps failing.
+		_, err = c.refreshToken(ctx, c.state(key), created)
+		return err
 	case apierr.IsAlreadyExists(err):
 		return c.adopt(ctx, key, spec, taskSet, built.Name)
 	case apierr.IsInvalid(err):
@@ -319,6 +336,20 @@ func (c *Controller) recordRetention(ctx context.Context, deploy *appsv1.Deploym
 		return nil
 	}
 	return err
+}
+
+// keepDeployment refreshes the executor token of the pool's Deployment, if it
+// has one, and records the pool's health: its pods', or degraded if the token
+// can't be refreshed for a reason an administrator must fix, such as missing
+// RBAC. It returns when the token needs refreshing next, or 0.
+func (c *Controller) keepDeployment(ctx context.Context, key string, p *pool, deploy *appsv1.Deployment) (time.Duration, error) {
+	health := podHealth(deploy, c.cachedPods(key))
+	refresh, err := c.refreshToken(ctx, p, deploy)
+	if err != nil && (apierr.IsForbidden(err) || !errorsutil.IsTransientErr(ctx, err)) {
+		health = dispatch.Health{State: dispatch.HealthDegraded, Reason: fmt.Sprintf("can't refresh the executor token of the Deployment %s: %v", deploy.Name, err)}
+	}
+	c.setHealth(ctx, key, health, deploymentRef(deploy))
+	return refresh, err
 }
 
 func unbuildable(format string, args ...any) dispatch.Health {

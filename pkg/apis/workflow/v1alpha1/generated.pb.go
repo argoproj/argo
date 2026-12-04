@@ -6054,9 +6054,9 @@ func (m *PoolSpec) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 		i--
 		dAtA[i] = 0x4a
 	}
-	i -= len(m.ExecutorServiceAccountTokenSecretName)
-	copy(dAtA[i:], m.ExecutorServiceAccountTokenSecretName)
-	i = encodeVarintGenerated(dAtA, i, uint64(len(m.ExecutorServiceAccountTokenSecretName)))
+	i -= len(m.ExecutorServiceAccountName)
+	copy(dAtA[i:], m.ExecutorServiceAccountName)
+	i = encodeVarintGenerated(dAtA, i, uint64(len(m.ExecutorServiceAccountName)))
 	i--
 	dAtA[i] = 0x42
 	if m.AutomountServiceAccountToken != nil {
@@ -12455,7 +12455,7 @@ func (m *PoolSpec) Size() (n int) {
 	if m.AutomountServiceAccountToken != nil {
 		n += 2
 	}
-	l = len(m.ExecutorServiceAccountTokenSecretName)
+	l = len(m.ExecutorServiceAccountName)
 	n += 1 + l + sovGenerated(uint64(l))
 	if m.ArtifactRepository != nil {
 		l = m.ArtifactRepository.Size()
@@ -15530,7 +15530,7 @@ func (this *PoolSpec) String() string {
 		`WorkflowSpec:` + strings.Replace(this.WorkflowSpec.String(), "WorkflowSpec", "WorkflowSpec", 1) + `,`,
 		`ServiceAccountName:` + fmt.Sprintf("%v", this.ServiceAccountName) + `,`,
 		`AutomountServiceAccountToken:` + valueToStringGenerated(this.AutomountServiceAccountToken) + `,`,
-		`ExecutorServiceAccountTokenSecretName:` + fmt.Sprintf("%v", this.ExecutorServiceAccountTokenSecretName) + `,`,
+		`ExecutorServiceAccountName:` + fmt.Sprintf("%v", this.ExecutorServiceAccountName) + `,`,
 		`ArtifactRepository:` + strings.Replace(this.ArtifactRepository.String(), "ArtifactRepository", "ArtifactRepository", 1) + `,`,
 		`ArtifactSecrets:` + repeatedStringForArtifactSecrets + `,`,
 		`ArtifactPlugins:` + repeatedStringForArtifactPlugins + `,`,
@@ -34202,7 +34202,7 @@ func (m *PoolSpec) Unmarshal(dAtA []byte) error {
 			m.AutomountServiceAccountToken = &b
 		case 8:
 			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ExecutorServiceAccountTokenSecretName", wireType)
+				return fmt.Errorf("proto: wrong wireType = %d for field ExecutorServiceAccountName", wireType)
 			}
 			var stringLen uint64
 			for shift := uint(0); ; shift += 7 {
@@ -34230,7 +34230,7 @@ func (m *PoolSpec) Unmarshal(dAtA []byte) error {
 			if postIndex > l {
 				return io.ErrUnexpectedEOF
 			}
-			m.ExecutorServiceAccountTokenSecretName = string(dAtA[iNdEx:postIndex])
+			m.ExecutorServiceAccountName = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
 		case 9:
 			if wireType != 2 {

@@ -96,7 +96,7 @@ var poolControllerInputs = map[string]poolInput{
 	"execContainerConfig.imagePullPolicy":            {class: inputPool, why: "as image"},
 	"execContainerConfig.workflowUID":                perTaskInput("ARGO_WORKFLOW_UID, kept out of the Deployment"),
 	"execContainerConfig.executor":                   poolInputVia("Config.Executor"),
-	"execContainerConfig.executorServiceAccountName": notPool("empty in the snapshot; the pool's executor token comes from poolSpecExtras.executorTokenSecretName"),
+	"execContainerConfig.executorServiceAccountName": notPool("empty in the snapshot; the pool controller mints the executor's tokens for spec.pool executorServiceAccountName"),
 
 	"createWorkflowPodOpts.includeScriptOutput": perTaskInput("spec.dispatch"),
 	"createWorkflowPodOpts.onExitPod":           perTaskInput("spec.dispatch deadline, and the TaskSet's on-exit label"),
@@ -114,14 +114,13 @@ var poolControllerInputs = map[string]poolInput{
 	"podBuilderDeps.retryStrategyForTemplate":        notPool("as findRetryNode"),
 	"podBuilderDeps.retryNodeTemplate":               notPool("as findRetryNode"),
 	"podBuilderDeps.applyRetryOnDifferentHost":       notPool("as findRetryNode"),
-	"podBuilderDeps.getServiceAccountTokenName":      poolInputVia("poolSpecExtras.executorTokenSecretName"),
+	"podBuilderDeps.getServiceAccountTokenName":      notPool("the pool controller mints the executor's tokens instead of using a token Secret"),
 	"podBuilderDeps.getPodGCDelay":                   notPool("pool pods aren't garbage collected per task"),
 	"podBuilderDeps.persistentVolumeClaims":          notPool("pooled templates can't mount volumeClaimTemplates volumes"),
 
-	"poolSpecExtras.executorLogArgs":         {class: inputPool},
-	"poolSpecExtras.executorTokenSecretName": {class: inputPool},
-	"poolSpecExtras.workflowTemplateName":    {class: inputPool, why: "the default pool name"},
-	"poolSpecExtras.controllerVersion":       {class: inputPool},
+	"poolSpecExtras.executorLogArgs":      {class: inputPool},
+	"poolSpecExtras.workflowTemplateName": {class: inputPool, why: "the default pool name"},
+	"poolSpecExtras.controllerVersion":    {class: inputPool},
 
 	"Config.NodeEvents":               notPool("controller events"),
 	"Config.WorkflowEvents":           notPool("controller events"),
@@ -223,9 +222,8 @@ type poolSpecChange struct {
 	unhashed bool
 }
 
-func withExecutorAccount(in *podBuilderInputs, x *poolSpecExtras) {
+func withExecutorAccount(in *podBuilderInputs, _ *poolSpecExtras) {
 	in.tmpl.Executor = &wfv1.ExecutorConfig{ServiceAccountName: "exec"}
-	x.executorTokenSecretName = "exec-token"
 }
 
 func withPluginInput(in *podBuilderInputs, _ *poolSpecExtras) {
@@ -276,9 +274,6 @@ var poolSpecChanges = []poolSpecChange{
 	{key: "poolSpecExtras.executorLogArgs", change: func(_ *podBuilderInputs, x *poolSpecExtras) {
 		x.executorLogArgs = []string{"--loglevel", "info", "--log-format", "json"}
 	}},
-	{key: "poolSpecExtras.executorTokenSecretName", setup: withExecutorAccount, change: func(_ *podBuilderInputs, x *poolSpecExtras) {
-		x.executorTokenSecretName = "rotated-token"
-	}},
 	{key: "poolSpecExtras.workflowTemplateName", setup: func(in *podBuilderInputs, _ *poolSpecExtras) { in.tmpl.Pool.Name = "" },
 		change: func(_ *podBuilderInputs, x *poolSpecExtras) { x.workflowTemplateName = "wft" },
 		check:  func(t *testing.T, spec *wfv1.PoolSpec) { assert.Equal(t, "wft-tmpl", spec.Name) }},
@@ -313,7 +308,7 @@ var poolSpecChanges = []poolSpecChange{
 	}},
 	{key: "Template.Executor", change: withExecutorAccount,
 		check: func(t *testing.T, spec *wfv1.PoolSpec) {
-			assert.Equal(t, "exec-token", spec.ExecutorServiceAccountTokenSecretName)
+			assert.Equal(t, "exec", spec.ExecutorServiceAccountName)
 		}},
 	{key: "Template.Pool", name: "name", change: func(in *podBuilderInputs, _ *poolSpecExtras) { in.tmpl.Pool.Name = "other" },
 		check: func(t *testing.T, spec *wfv1.PoolSpec) { assert.Equal(t, "other", spec.Name) }},
@@ -330,11 +325,10 @@ var poolSpecChanges = []poolSpecChange{
 	}, check: func(t *testing.T, spec *wfv1.PoolSpec) {
 		assert.Equal(t, new(false), spec.AutomountServiceAccountToken)
 	}},
-	{key: "WorkflowSpec.Executor", change: func(in *podBuilderInputs, x *poolSpecExtras) {
+	{key: "WorkflowSpec.Executor", change: func(in *podBuilderInputs, _ *poolSpecExtras) {
 		in.execWfSpec.Executor = &wfv1.ExecutorConfig{ServiceAccountName: "exec"}
-		x.executorTokenSecretName = "exec-token"
 	}, check: func(t *testing.T, spec *wfv1.PoolSpec) {
-		assert.Equal(t, "exec-token", spec.ExecutorServiceAccountTokenSecretName)
+		assert.Equal(t, "exec", spec.ExecutorServiceAccountName)
 	}},
 	{key: "WorkflowSpec.Volumes", name: "mounted", change: func(in *podBuilderInputs, x *poolSpecExtras) {
 		withWorkflowVolumeMount(in, x)

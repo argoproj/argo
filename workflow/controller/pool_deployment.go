@@ -110,8 +110,8 @@ func buildPoolDeployment(namespace, hash string, spec *wfv1.PoolSpec) (*appsv1.D
 		serviceAccountName:           spec.ServiceAccountName,
 		automountServiceAccountToken: spec.AutomountServiceAccountToken,
 	}.applyTo(&podSpec)
-	if spec.ExecutorServiceAccountTokenSecretName != "" {
-		podSpec.Volumes = append(podSpec.Volumes, executorTokenVolume(spec.ExecutorServiceAccountTokenSecretName))
+	if spec.ExecutorServiceAccountName != "" {
+		podSpec.Volumes = append(podSpec.Volumes, poolExecutorTokenVolume(dispatch.PoolExecutorTokenSecretName(poolDeploymentName(spec.Name, hash))))
 	}
 
 	workerCfg := execCfg()
@@ -236,7 +236,7 @@ func poolWorkerContainer(tmpl *wfv1.Template, cfg execContainerConfig, spec *wfv
 	worker := buildExecContainer(common.WorkerContainerName, tmpl, cfg)
 	worker.Command = append([]string{"argoexec", "worker"}, logOpts...)
 	withoutWorkflowUID(worker)
-	if spec.ExecutorServiceAccountTokenSecretName != "" {
+	if spec.ExecutorServiceAccountName != "" {
 		worker.VolumeMounts = append(worker.VolumeMounts, executorTokenVolumeMount())
 	}
 	worker.Env = append(worker.Env,
@@ -270,6 +270,32 @@ func poolMainContainer(tmpl *wfv1.Template, spec *wfv1.PoolSpec, argoexecPath st
 	main.Args = nil
 	main.Env = append(main.Env, apiv1.EnvVar{Name: common.EnvVarReleaseReserveSeconds, Value: fmt.Sprint(spec.ReleaseReserveSeconds)})
 	return main, nil
+}
+
+// poolExecutorTokenVolume holds what the in-cluster config of an argoexec
+// running as the executor's service account reads: the token the pool
+// controller mints into the Secret, the cluster's CA and the namespace, which
+// a pod's legacy token Secret would hold. It is projected and mounted without
+// a subPath, so the kubelet updates the token as the pool controller
+// refreshes it.
+func poolExecutorTokenVolume(secretName string) apiv1.Volume {
+	return apiv1.Volume{
+		Name: common.ServiceAccountTokenVolumeName,
+		VolumeSource: apiv1.VolumeSource{Projected: &apiv1.ProjectedVolumeSource{Sources: []apiv1.VolumeProjection{
+			{Secret: &apiv1.SecretProjection{
+				LocalObjectReference: apiv1.LocalObjectReference{Name: secretName},
+				Items:                []apiv1.KeyToPath{{Key: apiv1.ServiceAccountTokenKey, Path: apiv1.ServiceAccountTokenKey}},
+			}},
+			{ConfigMap: &apiv1.ConfigMapProjection{
+				LocalObjectReference: apiv1.LocalObjectReference{Name: "kube-root-ca.crt"},
+				Items:                []apiv1.KeyToPath{{Key: apiv1.ServiceAccountRootCAKey, Path: apiv1.ServiceAccountRootCAKey}},
+			}},
+			{DownwardAPI: &apiv1.DownwardAPIProjection{Items: []apiv1.DownwardAPIVolumeFile{{
+				Path:     apiv1.ServiceAccountNamespaceKey,
+				FieldRef: &apiv1.ObjectFieldSelector{APIVersion: "v1", FieldPath: "metadata.namespace"},
+			}}}},
+		}}},
+	}
 }
 
 // withoutWorkflowUID drops the ARGO_WORKFLOW_UID executorEnvVars gives every

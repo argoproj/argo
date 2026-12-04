@@ -10,7 +10,10 @@
 // the controller started has its newest TaskSet's read, once, as the TaskSet
 // cache holds metadata only. Once created, a Deployment's spec is never changed: its replicas
 // belong to whatever scales the pool, and its hash fixes the rest. Only the
-// retention annotation is kept up to date. The controller touches only the
+// retention annotation is kept up to date. A pool whose worker runs as the
+// executor's service account also has a Secret, owned by its Deployment, that
+// holds a short-lived token for that account, which the controller keeps
+// fresh (refreshToken). The controller touches only the
 // Deployments of this controller instance's pools, and never one whose labels
 // name another pool, even if it has the pool's Deployment name. It builds and
 // changes only the pools whose spec.pool its own version wrote, since its pod
@@ -26,6 +29,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
@@ -44,6 +48,15 @@ import (
 // DeploymentVerbs are the verbs on apps Deployments the controller uses, which
 // the optional hot workers RBAC component grants.
 var DeploymentVerbs = []string{"get", "list", "watch", "create", "patch", "delete"}
+
+// SecretVerbs and ServiceAccountTokenVerbs are the verbs on Secrets and on
+// serviceaccounts/token the controller uses to give the worker of a pool with
+// an executor service account its tokens, which the optional hot workers RBAC
+// component grants.
+var (
+	SecretVerbs              = []string{"get", "create", "update", "delete"}
+	ServiceAccountTokenVerbs = []string{"create"}
+)
 
 // taskSetBatch is how long a pool whose Deployment exists waits after a
 // TaskSet of it comes or goes before it is reconciled, so a busy pool is
@@ -105,6 +118,11 @@ type pool struct {
 	// controller started, its newest TaskSet's, read live. It may be nil.
 	spec   *wfv1.PoolSpec
 	health dispatch.Health
+	// tokenDeployment is the UID of the Deployment whose executor token was
+	// last minted, and tokenRefresh when to mint the next. They are kept in
+	// memory only, so a restarted controller mints each pool's token afresh.
+	tokenDeployment types.UID
+	tokenRefresh    time.Time
 }
 
 // NewRateLimiter is the rate limiter for a Controller's queue: it backs off

@@ -257,7 +257,8 @@ The default installs give the workflow controller `get`, `list`, `watch`, `patch
 If you maintain your own controller roles, add these verbs.
 
 Hot workers also need the controller to manage Deployments, which default installs don't grant.
-Add the `manifests/components/hot-workers` Kustomize component to your install, from the same version, to add the rule to the controller's `argo-cluster-role` ClusterRole or its namespace install's `argo-role` Role:
+For a pool whose `worker` runs as the executor's service account, the controller also mints that account's tokens into a Secret it creates, which needs `create` on `serviceaccounts/token` and `get`, `create`, `update` and `delete` on `secrets`.
+Add the `manifests/components/hot-workers` Kustomize component to your install, from the same version, to add the rules to the controller's `argo-cluster-role` ClusterRole or its namespace install's `argo-role` Role:
 
 ```yaml
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -268,7 +269,7 @@ components:
   - https://github.com/argoproj/argo-workflows/manifests/components/hot-workers?ref=v4.2.0
 ```
 
-If you don't use Kustomize, add this rule to the controller's role:
+If you don't use Kustomize, add these rules to the controller's role:
 
 ```yaml
 - apiGroups:
@@ -282,12 +283,34 @@ If you don't use Kustomize, add this rule to the controller's role:
     - create
     - patch
     - delete
+- apiGroups:
+    - ""
+  resources:
+    - secrets
+  verbs:
+    - get
+    - create
+    - update
+    - delete
+- apiGroups:
+    - ""
+  resources:
+    - serviceaccounts/token
+  verbs:
+    - create
 ```
+
+Without the `secrets` and `serviceaccounts/token` rules, a pool whose template sets `executor.serviceAccountName` is degraded, with a reason that names the refused request.
 
 ### The worker's service account
 
 A pool runs as the template's or workflow's service account, as its pods would.
 The `worker` container uses that account, unless you set `executor.serviceAccountName`, in which case it uses the executor's account and `main` keeps the pool's.
+
+For the executor's account, the workflow controller mints a token that lasts one hour, and mints a new one every 30 minutes for as long as the pool exists.
+It keeps the token in a Secret named after the pool's Deployment, `<deployment>-executor-token`, which the Deployment owns, so Kubernetes deletes the Secret with the pool, and deleting the Secret revokes the token.
+Only `worker` mounts the token.
+Unlike a pod with `executor.serviceAccountName`, a pool doesn't need a long-lived [service account token Secret](service-account-secrets.md) for the executor's account.
 
 The worker's account needs more than the [executor's role](workflow-rbac.md), which has only `create` and `patch` on `workflowtaskresults`: it watches the namespace's WorkflowTaskSets for tasks and claims, releases and completes WorkflowTaskResults.
 The quick-start manifests include this as the `hot-worker` Role, and bind it to the `default` service account:

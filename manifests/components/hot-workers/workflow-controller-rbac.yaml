@@ -1,4 +1,5 @@
-# The verbs are poolcontroller.DeploymentVerbs, which a unit test checks.
+# The verbs are poolcontroller.DeploymentVerbs, SecretVerbs and
+# ServiceAccountTokenVerbs, which a unit test checks.
 - op: add
   path: /rules/-
   value:
@@ -13,3 +14,24 @@
       - create
       - patch
       - delete
+- op: add
+  path: /rules/-
+  value:
+    apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - get
+      - create
+      - update
+      - delete
+- op: add
+  path: /rules/-
+  value:
+    apiGroups:
+      - ""
+    resources:
+      - serviceaccounts/token
+    verbs:
+      - create

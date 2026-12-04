@@ -2,15 +2,15 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   labels:
-    workflows.argoproj.io/pool-hash: wppeypwq3k5hczxthsoowf26u74ipegjofkggr25rrif6se6tg2a
+    workflows.argoproj.io/pool-hash: maaz7seqcbigkjzndejivzawjrojmxvkxbfoyz5vecbjnpthtsla
     workflows.argoproj.io/pool-name: builder
-  name: builder-wppeypwq3k
+  name: builder-maaz7seqcb
   namespace: ns
 spec:
   replicas: 2
   selector:
     matchLabels:
-      workflows.argoproj.io/pool-hash: wppeypwq3k5hczxthsoowf26u74ipegjofkggr25rrif6se6tg2a
+      workflows.argoproj.io/pool-hash: maaz7seqcbigkjzndejivzawjrojmxvkxbfoyz5vecbjnpthtsla
       workflows.argoproj.io/pool-name: builder
   strategy: {}
   template:
@@ -21,7 +21,7 @@ spec:
       labels:
         team: a
         wf-label: b
-        workflows.argoproj.io/pool-hash: wppeypwq3k5hczxthsoowf26u74ipegjofkggr25rrif6se6tg2a
+        workflows.argoproj.io/pool-hash: maaz7seqcbigkjzndejivzawjrojmxvkxbfoyz5vecbjnpthtsla
         workflows.argoproj.io/pool-name: builder
     spec:
       automountServiceAccountToken: false
@@ -160,8 +160,24 @@ spec:
           reference: quay.io/argoproj/argoexec:v4.0.0
         name: argoexec-bin
       - name: exec-sa-token
-        secret:
-          secretName: executor-token-abcde
+        projected:
+          sources:
+          - secret:
+              items:
+              - key: token
+                path: token
+              name: builder-maaz7seqcb-executor-token
+          - configMap:
+              items:
+              - key: ca.crt
+                path: ca.crt
+              name: kube-root-ca.crt
+          - downwardAPI:
+              items:
+              - fieldRef:
+                  apiVersion: v1
+                  fieldPath: metadata.namespace
+                path: namespace
       - name: work
         persistentVolumeClaim:
           claimName: work

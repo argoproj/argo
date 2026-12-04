@@ -234,7 +234,6 @@ func TestPoolSpecContents(t *testing.T) {
 	in.config.InitlessPod = &config.InitlessPodConfig{Enabled: true}
 	in.config.HotWorkers = &config.HotWorkersConfig{TerminationGracePeriodSeconds: new(int64(40)), ReleaseReserveSeconds: new(int64(15))}
 	in.execCfg.kubeConfig = &config.KubeConfig{SecretName: "kc", SecretKey: "config"}
-	x.executorTokenSecretName = "exec-sa-token"
 
 	spec, _ := mustPoolHash(ctx, t, in, x)
 	assert.Equal(t, "pool", spec.Name)
@@ -247,7 +246,7 @@ func TestPoolSpecContents(t *testing.T) {
 	assert.Nil(t, spec.WorkflowSpec)
 	assert.Equal(t, "tmpl-sa", spec.ServiceAccountName)
 	assert.Equal(t, new(false), spec.AutomountServiceAccountToken)
-	assert.Equal(t, "exec-sa-token", spec.ExecutorServiceAccountTokenSecretName)
+	assert.Equal(t, "exec-sa", spec.ExecutorServiceAccountName)
 	assert.Equal(t, "{{workflow.name}}/{{node.taskName}}", spec.ArtifactRepository.S3.KeyFormat)
 	assert.Equal(t, "instance", spec.InstanceID)
 	assert.Equal(t, "v4.0.0", spec.ControllerVersion)
@@ -290,9 +289,6 @@ func TestBuildPoolSpecErrors(t *testing.T) {
 	}{
 		{"not pooled", func(in *podBuilderInputs, _ *poolSpecExtras) { in.tmpl.Pool = nil }, `template "tmpl" is not pooled`},
 		{"no type", func(in *podBuilderInputs, _ *poolSpecExtras) { in.tmpl.Container = nil }, "only container and script templates can be pooled"},
-		{"executor account without token", func(in *podBuilderInputs, _ *poolSpecExtras) {
-			in.tmpl.Executor = &wfv1.ExecutorConfig{ServiceAccountName: "exec"}
-		}, `no token Secret for executor service account "exec"`},
 		{"automount off without executor account", func(in *podBuilderInputs, _ *poolSpecExtras) {
 			in.tmpl.AutomountServiceAccountToken = new(false)
 		}, "executor.serviceAccountName must not be empty"},

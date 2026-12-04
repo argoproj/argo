@@ -200,6 +200,22 @@ func TestPooledDispatchEnqueues(t *testing.T) {
 	assert.Len(t, fake.TaskSets(wf.Namespace), 1)
 }
 
+// TestPooledDispatchExecutorServiceAccount checks that a pooled template with
+// an executor service account is enqueued with that account in spec.pool,
+// without the account having a token Secret: the pool controller mints its
+// tokens.
+func TestPooledDispatchExecutorServiceAccount(t *testing.T) {
+	wf := wfv1.MustUnmarshalWorkflow(pooledDispatchWf)
+	wf.Spec.Templates[1].Executor = &wfv1.ExecutorConfig{ServiceAccountName: "exec"}
+	ctx, controller, fake := newPooledDispatchController(t, true, wf)
+
+	woc := reconcilePooled(ctx, t, controller, wf)
+	assert.Equal(t, wfv1.NodePending, mustNode(t, woc, pooledStep).Phase)
+	taskSets := fake.TaskSets(wf.Namespace)
+	require.Len(t, taskSets, 1)
+	assert.Equal(t, "exec", taskSets[0].Spec.Pool.ExecutorServiceAccountName)
+}
+
 // TestPooledDispatchAdoptsAfterLostWrite checks that when the status write that
 // recorded the ledger is lost, the next reconcile adopts the same TaskSet.
 func TestPooledDispatchAdoptsAfterLostWrite(t *testing.T) {
