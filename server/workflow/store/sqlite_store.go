@@ -213,6 +213,17 @@ func (s *SQLiteStore) Resync() error {
 	return nil
 }
 
+// Bookmark is part of cache.Store since client-go v0.36. The store only backs a
+// plain cache.Reflector, which never calls it, so it does nothing.
+func (s *SQLiteStore) Bookmark(string) {}
+
+// LastStoreSyncResourceVersion is part of cache.Store since client-go v0.36.
+// Nothing reads it: the server takes the resource version from the reflector.
+// It returns "", as client-go's own store does with the AtomicFIFO gate off.
+func (s *SQLiteStore) LastStoreSyncResourceVersion() string {
+	return ""
+}
+
 func (s *SQLiteStore) List() []any {
 	panic("not implemented")
 }
