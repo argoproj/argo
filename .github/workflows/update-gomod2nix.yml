@@ -28,7 +28,7 @@ jobs:
     steps:
       - name: Harden the runner (Audit all outbound calls)
         if: ${{ vars.disable_harden_runner != 'true' }}
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
@@ -47,7 +47,7 @@ jobs:
         with:
           # Use the default ref (the branch that was pushed)
           token: ${{ steps.generate-token.outputs.token || secrets.GITHUB_TOKEN }}
-      - uses: nixbuild/nix-quick-install-action@9f63be77f412a248c9d9a65a4c82cf066cdf8f0c # v35
+      - uses: nixbuild/nix-quick-install-action@e0ea8f6061c766e5c1d927cea8be769a1c5108a9 # v36
       - name: Install gomod2nix
         # Install from the repo's own flake, not upstream `github:nix-community/gomod2nix`.
         # The dev/nix overlay builds gomod2nix against the Go version pinned in
