@@ -338,8 +338,8 @@ schema = 3
     version = "v5.9.2"
     hash = "sha256-VW8mfdLjvAuiooR2WV7P0IoOosAvtDZvFWcGQJJVSSY="
   [mod."github.com/go-git/go-git/v5"]
-    version = "v5.19.3"
-    hash = "sha256-2rDnG8fGnBt7ZjcxG1/dEhhNgGq0RgQ450jajlHhvTU="
+    version = "v5.19.4"
+    hash = "sha256-MZPROuNCV3z0G3oOXRuzjcVAoHbUcaYJcTTjmWbpPoU="
   [mod."github.com/go-jose/go-jose/v4"]
     version = "v4.1.9"
     hash = "sha256-dZlIU0b5enp6Y6Rq+X5Gby0ylNHwfrilBzp/Cct9Cns="
@@ -689,8 +689,8 @@ schema = 3
     version = "v4.1.28"
     hash = "sha256-LW93xi47P8vkHHRXuiB+4LYxX0Q+jA1DwXK0oKopXLA="
   [mod."github.com/pjbgf/sha1cd"]
-    version = "v0.7.0"
-    hash = "sha256-75OUdr6YfQWIHx3sdhUaXAfAo0Gwv0GVUvtT9aRQ/aQ="
+    version = "v0.8.0"
+    hash = "sha256-vdj6oAtBAnpQMewK2m1zlmwYAoYwnr05a/OZmtXodns="
   [mod."github.com/pkg/browser"]
     version = "v0.0.0-20240102092130-5ac0b6a4141c"
     hash = "sha256-9iaSHHpcA1fXVF5f8RlKyo1DSoHx7eGXIC2/4LFaoBY="
