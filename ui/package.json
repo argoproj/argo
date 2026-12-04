@@ -22,7 +22,7 @@
         "@dagrejs/dagre": "^3.1.1",
         "argo-ui": "git+https://github.com/argoproj/argo-ui.git#54f36c723d9a0e5d3386689298cbb9c27767fa00",
         "chart.js": "^2.9.4",
-        "chartjs-plugin-annotation": "^0.5.7",
+        "chartjs-plugin-annotation": "^3.0.0",
         "classnames": "^2.5.1",
         "cron-parser": "^4.9.0",
         "cronstrue": "^2.50.0",
