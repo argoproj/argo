@@ -87,6 +87,22 @@ GOTEST_FLAGS          ?=
 # when set, the unit `test` target writes a coverage profile to this path (CI uploads it to codecov)
 COVERAGE_PROFILE      ?=
 COVERAGE_DIR          := dist/coverage
+# when true, dist/argo and dist/argoexec are built with -cover, so they write
+# coverage counters to $GOCOVERDIR on exit, and the e2e targets point the CLI's
+# at E2E_COVERAGE_DIR (e2e coverage; see docs/running-locally.md). The controller
+# and server don't handle SIGTERM, so they would never write their counters.
+COVER                 ?= false
+GOBUILD_COVER         := $(if $(filter true,$(COVER)),-cover)
+E2E_COVERAGE_DIR      := dist/e2e-coverage
+# the e2e fixtures give each CLI call its own subdirectory of this
+E2E_CLI_COVER_ENV     := $(if $(filter true,$(COVER)),E2E_CLI_GOCOVERDIR=$(CURDIR)/$(E2E_COVERAGE_DIR)/cli)
+# make can't see a change of COVER, so dist/argo and dist/argoexec each record
+# the COVER they were built with in <binary>.cover, and one built with a
+# different COVER is rebuilt; no record means an older build, without -cover.
+# Otherwise an instrumented binary survives COVER=false and prints "GOCOVERDIR
+# not set" into output the e2e tests parse, and an uninstrumented one survives
+# COVER=true and records no coverage.
+cover_changed          = $(if $(filter $(COVER),$(or $(shell cat $(1).cover 2>/dev/null),false)),,FORCE)
 JSON_TEST_OUTPUT      := test/reports/json
 # gotest function: gotest(packages, name, parameters)
 # packages: passed to gotestsum via --packages parameter
@@ -388,13 +404,14 @@ dist/argo-%.gz: dist/argo-%
 dist/argo-%: ui/dist/app/index.html $(CLI_PKG_FILES) vendor/modules.txt
 	CGO_ENABLED=0 $(GOARGS) go build -v -gcflags '${GCFLAGS}' -ldflags '${LDFLAGS} -extldflags -static' -o $@ ./cmd/argo
 
-dist/argo: ui/dist/app/index.html $(CLI_PKG_FILES) vendor/modules.txt
+dist/argo: ui/dist/app/index.html $(CLI_PKG_FILES) vendor/modules.txt $(call cover_changed,dist/argo)
 ifeq ($(shell uname -s),Darwin)
 	# if local, then build fast: use CGO and dynamic-linking
-	go build -v -gcflags '${GCFLAGS}' -ldflags '${LDFLAGS}' -o $@ ./cmd/argo
+	go build $(GOBUILD_COVER) -v -gcflags '${GCFLAGS}' -ldflags '${LDFLAGS}' -o $@ ./cmd/argo
 else
-	CGO_ENABLED=0 go build -gcflags '${GCFLAGS}' -v -ldflags '${LDFLAGS} -extldflags -static' -o $@ ./cmd/argo
+	CGO_ENABLED=0 go build $(GOBUILD_COVER) -gcflags '${GCFLAGS}' -v -ldflags '${LDFLAGS} -extldflags -static' -o $@ ./cmd/argo
 endif
+	echo $(COVER) > $@.cover
 
 argocli-image:
 
@@ -418,12 +435,13 @@ workflow-controller-image:
 
 # argoexec
 
-dist/argoexec: $(ARGOEXEC_PKG_FILES) vendor/modules.txt
+dist/argoexec: $(ARGOEXEC_PKG_FILES) vendor/modules.txt $(call cover_changed,dist/argoexec)
 ifeq ($(shell uname -s),Darwin)
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -gcflags '${GCFLAGS}' -v -ldflags '${LDFLAGS} -extldflags -static' -o $@ ./cmd/argoexec
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build $(GOBUILD_COVER) -gcflags '${GCFLAGS}' -v -ldflags '${LDFLAGS} -extldflags -static' -o $@ ./cmd/argoexec
 else
-	CGO_ENABLED=0 go build -v -gcflags '${GCFLAGS}' -ldflags '${LDFLAGS} -extldflags -static' -o $@ ./cmd/argoexec
+	CGO_ENABLED=0 go build $(GOBUILD_COVER) -v -gcflags '${GCFLAGS}' -ldflags '${LDFLAGS} -extldflags -static' -o $@ ./cmd/argoexec
 endif
+	echo $(COVER) > $@.cover
 
 argoexec-image: ## Build the executor image
 argoexec-nonroot-image:
@@ -856,8 +874,8 @@ k3d: ## Install the pinned k3d to $(GOPATH)/bin if not already present
 	fi
 
 .PHONY: k3d-up
-k3d-up: ## Create the k3d cluster used by Tilt
-	K3D_CLUSTER_NAME=$(K3D_CLUSTER_NAME) ./hack/tilt/k3d-up.sh
+k3d-up: ## Create the k3d cluster used by Tilt (COVER=true also mounts E2E_COVERAGE_DIR for e2e coverage)
+	K3D_CLUSTER_NAME=$(K3D_CLUSTER_NAME) E2E_COVERAGE_DIR=$(if $(filter true,$(COVER)),$(CURDIR)/$(E2E_COVERAGE_DIR)) ./hack/tilt/k3d-up.sh
 
 .PHONY: k3d-down
 k3d-down: ## Delete the k3d cluster used by Tilt
@@ -870,7 +888,7 @@ start: tilt k3d-up ## Start the dev stack in-cluster via Tilt
 	# forward ports). The argo server/UI/metrics forwards bind 0.0.0.0 too.
 	tilt up --host=0.0.0.0 -- --profile=$(PROFILE) --auth-mode=$(AUTH_MODE) \
 		--secure=$(SECURE) --api=$(API) --initless=$(INITLESS) --base-href=$(BASE_HREF) \
-		--pod-status-capture-finalizer=$(POD_STATUS_CAPTURE_FINALIZER) \
+		--pod-status-capture-finalizer=$(POD_STATUS_CAPTURE_FINALIZER) --coverage=$(COVER) \
 		$(if $(DEBUG),--debug=$(DEBUG))
 
 .PHONY: postgres-cli
@@ -898,7 +916,23 @@ test-cli: ./dist/argo
 test-hotworkers: ./dist/argo
 
 test-%: $(TOOL_GOTESTSUM) $(JSON_TEST_OUTPUT) vendor/modules.txt
-	E2E_WAIT_TIMEOUT=$(E2E_WAIT_TIMEOUT) E2E_INITLESS=$(INITLESS) $(call gotest,./test/e2e,$@,-timeout $(E2E_SUITE_TIMEOUT) --tags $*)
+	E2E_WAIT_TIMEOUT=$(E2E_WAIT_TIMEOUT) E2E_INITLESS=$(INITLESS) $(E2E_CLI_COVER_ENV) $(call gotest,./test/e2e,$@,-timeout $(E2E_SUITE_TIMEOUT) --tags $*)
+
+# a prerequisite that always rebuilds its target (see cover_changed)
+.PHONY: FORCE
+FORCE:
+
+# Gather the e2e coverage counters into one profile. Every container (see
+# test/e2e/manifests/coverage) and every CLI call writes to a directory of its
+# own, so concurrent processes never race on the same meta-data file; flatten
+# them, keeping one copy of each binary's meta-data file.
+.PHONY: e2e-coverage.out
+e2e-coverage.out:
+	rm -rf dist/e2e-coverage-merged && mkdir -p dist/e2e-coverage-merged
+	# not cp -n -t: BSD cp has no -t, and GNU cp 9.2 to 9.4 exit 1 when -n skips a file
+	find $(E2E_COVERAGE_DIR) -type f \( -name 'covmeta.*' -o -name 'covcounters.*' \) -exec sh -c \
+		'for f; do [ -e "dist/e2e-coverage-merged/$${f##*/}" ] || cp "$$f" dist/e2e-coverage-merged/ || exit 1; done' sh {} +
+	go tool covdata textfmt -i=dist/e2e-coverage-merged -o $@
 
 .PHONY: test-%-sdk
 test-%-sdk:
@@ -914,7 +948,7 @@ test-ui-e2e:
 	yarn --cwd ui e2e
 
 Test%: $(TOOL_GOTESTSUM) $(JSON_TEST_OUTPUT) vendor/modules.txt
-	E2E_WAIT_TIMEOUT=$(E2E_WAIT_TIMEOUT) E2E_INITLESS=$(INITLESS) $(call gotest,./test/e2e,$@,-timeout $(E2E_SUITE_TIMEOUT) -count 1 --tags $(ALL_BUILD_TAGS) -parallel $(E2E_PARALLEL) -run='.*/$*')
+	E2E_WAIT_TIMEOUT=$(E2E_WAIT_TIMEOUT) E2E_INITLESS=$(INITLESS) $(E2E_CLI_COVER_ENV) $(call gotest,./test/e2e,$@,-timeout $(E2E_SUITE_TIMEOUT) -count 1 --tags $(ALL_BUILD_TAGS) -parallel $(E2E_PARALLEL) -run='.*/$*')
 
 Benchmark%: $(TOOL_GOTESTSUM) $(JSON_TEST_OUTPUT) vendor/modules.txt
 	$(call gotest,./test/e2e,$@,--tags $(ALL_BUILD_TAGS) -run='$@' -benchmem -count=$(BENCHMARK_COUNT) -bench .)
