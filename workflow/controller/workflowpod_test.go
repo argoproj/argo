@@ -1714,27 +1714,6 @@ func TestNodeTaskNameInNodeInputs(t *testing.T) {
 	}
 }
 
-var nodeTaskNameMemoizeWf = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: task-name
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    steps:
-    - - name: step
-        template: produce
-  - name: produce
-    memoize:
-      key: "{{node.taskName}}"
-      cache:
-        configMap:
-          name: task-name-cache
-    container:
-      image: argoproj/argosay:v2
-`
 
 // TestNodeTaskNameInMemoizeKey checks that {{node.taskName}} resolves to the
 // pod's name in a memoization key, which the controller looks up before it
@@ -1742,7 +1721,7 @@ spec:
 func TestNodeTaskNameInMemoizeKey(t *testing.T) {
 	t.Setenv("POD_NAMES", "v2")
 	ctx := logging.TestContext(t.Context())
-	woc := newWoc(ctx, *wfv1.MustUnmarshalWorkflow(nodeTaskNameMemoizeWf))
+	woc := newWoc(ctx, *wfv1.MustUnmarshalWorkflow("@testdata/workflowpod/node-task-name-memoize.yaml"))
 	woc.operate(ctx)
 
 	node := woc.wf.Status.Nodes.Find(nodeWithTemplateName("produce"))

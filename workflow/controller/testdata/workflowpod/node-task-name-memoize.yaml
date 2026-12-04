@@ -1,0 +1,19 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: task-name
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    steps:
+    - - name: step
+        template: produce
+  - name: produce
+    memoize:
+      key: "{{node.taskName}}"
+      cache:
+        configMap:
+          name: task-name-cache
+    container:
+      image: argoproj/argosay:v2
