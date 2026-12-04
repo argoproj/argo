@@ -1175,6 +1175,9 @@ func (woc *wfOperationCtx) processNodeRetries(ctx context.Context, node *wfv1.No
 			maxDurationDeadline = firstChildNode.StartedAt.Add(maxDuration)
 			if time.Now().After(maxDurationDeadline) {
 				woc.log.Info(ctx, "Max duration limit exceeded. Failing...")
+				if woc.retryAllowedIgnoringDurationBudget(ctx, node, lastChildNode, childNodeIds, retryStrategy) {
+					woc.controller.metrics.RetryStrategyTerminated(ctx, metrics.RetryTerminationMaxDurationExceeded, woc.wf.Namespace)
+				}
 				return woc.markNodePhase(ctx, node.Name, lastChildNode.Phase, "Max duration limit exceeded"), true, nil
 			}
 		}
@@ -1189,6 +1192,9 @@ func (woc *wfOperationCtx) processNodeRetries(ctx context.Context, node *wfv1.No
 		// If the waiting deadline is after the max duration deadline, then it's futile to wait until then. Stop early
 		if !maxDurationDeadline.IsZero() && waitingDeadline.After(maxDurationDeadline) {
 			woc.log.Info(ctx, "Backoff would exceed max duration limit. Failing...")
+			if woc.retryAllowedIgnoringDurationBudget(ctx, node, lastChildNode, childNodeIds, retryStrategy) {
+				woc.controller.metrics.RetryStrategyTerminated(ctx, metrics.RetryTerminationBackoffWouldExceedMaxDuration, woc.wf.Namespace)
+			}
 			return woc.markNodePhase(ctx, node.Name, lastChildNode.Phase, "Backoff would exceed max duration limit"), true, nil
 		}
 
@@ -1278,6 +1284,63 @@ func retryPolicyAllows(ctx context.Context, lastChild *wfv1.NodeStatus, retryStr
 	default:
 		return false, false, fmt.Errorf("%s is not a valid RetryPolicy", retryStrategy.RetryPolicyActual())
 	}
+}
+
+// retryAllowedIgnoringDurationBudget reports whether the next attempt would go ahead
+// if backoff.maxDuration did not exist.
+//
+// It exists only to attribute a duration-budget termination correctly. The two
+// maxDuration checks run before the retryPolicy, limit and expression checks, so a
+// retry that any of those would have rejected anyway still reaches the duration check
+// first. Counting that as a duration-budget termination would record
+// which check the controller happened to evaluate earliest rather than the reason the
+// retry did not happen.
+//
+// Deliberately side-effect free: it marks no nodes and returns no error. Anything it
+// cannot evaluate — an unparseable limit, an expression that fails — is treated as not
+// eligible, so an ambiguous case is left uncounted rather than counted wrongly.
+//
+// lastChildNode.CanRetry() is deliberately not checked: it is FailedOrError(), and
+// processNodeRetries returns early above unless that already holds, so it can never be
+// false here.
+//
+// The policy decision is shared with the live path through retryPolicyAllows. The limit
+// and expression checks are still duplicated here rather than restructuring that path,
+// which is the riskier change for a metric.
+// TestRetryAllowedIgnoringDurationBudget_AgreesWithRetryPath fails if the two ever
+// disagree.
+func (woc *wfOperationCtx) retryAllowedIgnoringDurationBudget(ctx context.Context, node *wfv1.NodeStatus, lastChildNode *wfv1.NodeStatus, childNodeIds []string, retryStrategy wfv1.RetryStrategy) bool {
+	retryOnFailed, retryOnError, err := retryPolicyAllows(ctx, lastChildNode, retryStrategy)
+	if err != nil {
+		return false
+	}
+
+	if ((lastChildNode.Phase == wfv1.NodeFailed || lastChildNode.IsDaemoned() && (lastChildNode.Phase == wfv1.NodeSucceeded)) && !retryOnFailed) ||
+		(lastChildNode.Phase == wfv1.NodeError && !retryOnError) {
+		return false
+	}
+
+	limit, err := intstr.Int32(retryStrategy.Limit)
+	if err != nil {
+		return false
+	}
+	if retryStrategy.Limit != nil && limit != nil && int32(len(childNodeIds)) > *limit {
+		return false
+	}
+
+	if retryStrategy.Expression != "" && len(childNodeIds) > 0 {
+		localScope := buildRetryStrategyLocalScope(node, woc.wf.Status.Nodes)
+		scope := env.GetFuncMap(localScope)
+		shouldContinue, err := argoexpr.EvalBool(retryStrategy.Expression, scope)
+		if err != nil {
+			return false
+		}
+		if !shouldContinue && lastChildNode.Fulfilled() {
+			return false
+		}
+	}
+
+	return true
 }
 
 // podReconciliation is the process by which a workflow will examine all its related
