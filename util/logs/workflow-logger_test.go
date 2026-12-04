@@ -33,7 +33,7 @@ func (s *recordingSender) Send(entry *workflowpkg.LogEntry) error {
 // than dereferencing the nil options for every log line.
 func TestWorkflowLogsWithoutLogOptions(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
-	wfClient := wffake.NewSimpleClientset(&wfv1.Workflow{ObjectMeta: metav1.ObjectMeta{Name: "wf", Namespace: "ns"}})
+	wfClient := wffake.NewClientset(&wfv1.Workflow{ObjectMeta: metav1.ObjectMeta{Name: "wf", Namespace: "ns"}})
 	now := metav1.Now()
 	kubeClient := kubefake.NewClientset(&corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: "pod", Namespace: "ns", Labels: map[string]string{common.LabelKeyWorkflow: "wf"}},
