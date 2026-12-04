@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/util/workqueue"
@@ -18,6 +19,7 @@ import (
 	"github.com/argoproj/argo-workflows/v4/util/logging"
 	"github.com/argoproj/argo-workflows/v4/util/telemetry"
 	"github.com/argoproj/argo-workflows/v4/workflow/metrics"
+	"github.com/argoproj/argo-workflows/v4/workflow/util"
 )
 
 // newCompletionDelayController keeps the controller and queue requeue delays in
@@ -230,4 +232,67 @@ func TestTaskSetCompletionDelayInformer(t *testing.T) {
 	require.False(t, quit)
 	assert.Equal(t, "default/workflow", key)
 	queue.Done(key)
+}
+
+// completionRequeueDelays returns the count of the completion delays recorded
+// so far; zero if none has been recorded.
+func completionRequeueDelays(ctx context.Context, t *testing.T) uint64 {
+	t.Helper()
+	attrs := attribute.NewSet()
+	data, err := testExporter.GetFloat64HistogramData(ctx, telemetry.InstrumentWorkflowCompletionRequeueDelay.Name(), &attrs)
+	if err != nil {
+		return 0
+	}
+	return data.Count
+}
+
+// TestProcessNextItemTaskSetCompletion runs the reconcile that merges a
+// completed HTTP node's result through processNextItem, with
+// COMPLETED_REQUEUE_TIME_MS set: that reconcile also starts the node's dependant
+// and requests no further completion requeue, so one reconcile handles the
+// completion.
+func TestProcessNextItemTaskSetCompletion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := logging.TestContext(t.Context())
+		wf := wfv1.MustUnmarshalWorkflow(taskSetChainWf)
+		key := wf.Namespace + "/" + wf.Name
+		cancel, controller := newController(ctx, wf, defaultServiceAccount, func(controller *WorkflowController) {
+			controller.minCompletionRequeueDelay = new(100 * time.Millisecond)
+		})
+		defer cancel()
+		defer controller.wfArchiveQueue.ShutDown()
+		defer func() { assert.NoError(t, controller.ShutdownMetrics(ctx)) }()
+		defer func() { assert.NoError(t, controller.ShutdownTracing(ctx)) }()
+
+		// The first reconcile dispatches the driver to the task set.
+		require.True(t, controller.processNextItem(ctx))
+		synctest.Wait()
+
+		// The agent reports the driver done.
+		driverID := reportTaskSetResult(ctx, t, controller, wf.Name, wfv1.NodeSucceeded)
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		// The fake clientset sets no resource versions, so the controller
+		// cannot tell a stale informer copy from a current one: hand the
+		// informer the workflow the first reconcile wrote.
+		written, err := controller.wfclientset.ArgoprojV1alpha1().Workflows(wf.Namespace).Get(ctx, wf.Name, metav1.GetOptions{})
+		require.NoError(t, err)
+		writtenUn, err := util.ToUnstructured(written)
+		require.NoError(t, err)
+		require.NoError(t, controller.wfInformer.GetIndexer().Update(writtenUn))
+
+		// The second reconcile merges the result and starts the dependant.
+		count := completionRequeueDelays(ctx, t)
+		controller.wfQueue.Add(key)
+		require.True(t, controller.processNextItem(ctx))
+		synctest.Wait()
+		expectNamespacedWorkflow(ctx, controller, wf.Namespace, wf.Name, func(wf *wfv1.Workflow) {
+			assert.Equal(t, wfv1.NodeSucceeded, wf.Status.Nodes[driverID].Phase)
+			component := wf.Status.Nodes.FindByDisplayName("component")
+			require.NotNil(t, component, "the dependant starts in the reconcile that merges the result")
+			assert.Equal(t, wfv1.NodeRunning, component.Phase)
+		})
+		assert.Equal(t, count, completionRequeueDelays(ctx, t), "the merging reconcile requests no completion requeue")
+	})
 }
