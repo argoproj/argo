@@ -102,7 +102,13 @@ func (wfc *WorkflowController) enqueueNodeCompletion(ctx context.Context, key st
 		wfc.wfQueue.AddRateLimited(key)
 		return
 	}
-	delay := wfc.completionRequeueDelay(workflowOwnerUID(owners), time.Now())
+	wfc.enqueueAfterCompletionDelay(ctx, key, workflowOwnerUID(owners))
+}
+
+// enqueueAfterCompletionDelay enqueues a key after the workflow's duty-cycled
+// completion delay and records that delay. The caller must have enabled the floor.
+func (wfc *WorkflowController) enqueueAfterCompletionDelay(ctx context.Context, key string, uid types.UID) {
+	delay := wfc.completionRequeueDelay(uid, time.Now())
 	wfc.metrics.RecordWorkflowCompletionRequeueDelay(ctx, delay.Seconds())
 	wfc.wfQueue.AddAfter(key, delay)
 }

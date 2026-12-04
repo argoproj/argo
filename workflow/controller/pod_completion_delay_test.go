@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/cache"
+	"k8s.io/client-go/util/workqueue"
 
 	"github.com/argoproj/argo-workflows/v4/pkg/apis/workflow"
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
@@ -93,13 +94,20 @@ func assertEnqueuedAfter(t *testing.T, controller *WorkflowController, exporter 
 	} else {
 		require.Error(t, err, "routine and disabled enqueues do not record a completion delay")
 	}
+	assertReadyAfter(t, controller.wfQueue, want)
+}
+
+// assertReadyAfter checks that one key becomes ready in the queue exactly want
+// from now, and not a nanosecond sooner. Call it inside a synctest bubble.
+func assertReadyAfter(t *testing.T, queue workqueue.TypedRateLimitingInterface[string], want time.Duration) {
+	t.Helper()
 	synctest.Wait()
 	time.Sleep(want - time.Nanosecond)
 	synctest.Wait()
-	require.Zero(t, controller.wfQueue.Len())
+	require.Zero(t, queue.Len(), "ready before %s", want)
 	time.Sleep(time.Nanosecond)
 	synctest.Wait()
-	require.Equal(t, 1, controller.wfQueue.Len())
+	require.Equal(t, 1, queue.Len(), "not ready after %s", want)
 }
 
 // TestPodCompletionDelay checks that a pod reaching Failed takes the completion
