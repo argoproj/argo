@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"sync"
-	"time"
 
 	apiv1 "k8s.io/api/core/v1"
 
@@ -12,6 +11,12 @@ import (
 	"github.com/argoproj/argo-workflows/v4/workflow/common"
 	"github.com/argoproj/argo-workflows/v4/workflow/util"
 )
+
+// shutdownMessage is the message of a node whose task the workflow's shutdown
+// strategy stopped, or kept from starting.
+func shutdownMessage(strategy wfv1.ShutdownStrategy) string {
+	return fmt.Sprintf("workflow shutdown with strategy: %s", strategy)
+}
 
 // applyExecutionControl will ensure a pod's execution control annotation is up-to-date
 // kills any pending and running pods (except agent pod) when workflow has reached its deadline
@@ -30,8 +35,9 @@ func (woc *wfOperationCtx) applyExecutionControl(ctx context.Context, pod *apiv1
 		woc.log.WithField("nodeID", nodeID).Error(ctx, "was unable to obtain node for nodeID")
 		return
 	}
-	// node is already completed
-	if node.Fulfilled() {
+	// node is already completed, or pooled: a pooled node never has a pod of
+	// its own, so this pod isn't running its task
+	if node.Fulfilled() || isPooled(node) {
 		return
 	}
 	switch pod.Status.Phase {
@@ -49,14 +55,13 @@ func (woc *wfOperationCtx) applyExecutionControl(ctx context.Context, pod *apiv1
 					WithField("shutdownStrategy", woc.GetShutdownStrategy()).
 					Info(ctx, "Terminating pod as part of workflow shutdown")
 				woc.controller.PodController.TerminateContainers(ctx, pod.Namespace, pod.Name)
-				msg := fmt.Sprintf("workflow shutdown with strategy:  %s", woc.GetShutdownStrategy())
-				woc.handleExecutionControlError(ctx, nodeID, wfNodesLock, msg)
+				woc.handleExecutionControlError(ctx, nodeID, wfNodesLock, shutdownMessage(woc.GetShutdownStrategy()))
 				return
 			}
 		}
 		// Check if we are past the workflow deadline. If we are, and the pod is still pending
 		// then we should simply delete it and mark the pod as Failed
-		if woc.workflowDeadline != nil && time.Now().UTC().After(*woc.workflowDeadline) {
+		if woc.workflowDeadlineExceeded() {
 			// pods that are part of an onExit handler aren't subject to the deadline
 			_, onExitPod := pod.Labels[common.LabelKeyOnExit]
 			if !onExitPod {
@@ -64,7 +69,7 @@ func (woc *wfOperationCtx) applyExecutionControl(ctx context.Context, pod *apiv1
 					WithField("workflowDeadline", woc.workflowDeadline).
 					Info(ctx, "Terminating pod which has exceeded workflow deadline")
 				woc.controller.PodController.TerminateContainers(ctx, pod.Namespace, pod.Name)
-				woc.handleExecutionControlError(ctx, nodeID, wfNodesLock, "Step exceeded its deadline")
+				woc.handleExecutionControlError(ctx, nodeID, wfNodesLock, common.DeadlineExceededMessage)
 				return
 			}
 		}

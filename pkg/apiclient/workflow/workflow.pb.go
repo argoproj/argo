@@ -11,12 +11,11 @@
 package workflow
 
 import (
+	k8sproto "github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	v1alpha1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
-	v11 "k8s.io/api/core/v1"
-	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -36,9 +35,9 @@ type WorkflowCreateRequest struct {
 	// This field is no longer used.
 	//
 	// Deprecated: Marked as deprecated in pkg/apiclient/workflow/workflow.proto.
-	InstanceID    string            `protobuf:"bytes,3,opt,name=instanceID,proto3" json:"instanceID,omitempty"`
-	ServerDryRun  bool              `protobuf:"varint,4,opt,name=serverDryRun,proto3" json:"serverDryRun,omitempty"`
-	CreateOptions *v1.CreateOptions `protobuf:"bytes,5,opt,name=createOptions,proto3" json:"createOptions,omitempty"`
+	InstanceID    string                  `protobuf:"bytes,3,opt,name=instanceID,proto3" json:"instanceID,omitempty"`
+	ServerDryRun  bool                    `protobuf:"varint,4,opt,name=serverDryRun,proto3" json:"serverDryRun,omitempty"`
+	CreateOptions *k8sproto.CreateOptions `protobuf:"bytes,5,opt,name=createOptions,proto3" json:"createOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -102,7 +101,7 @@ func (x *WorkflowCreateRequest) GetServerDryRun() bool {
 	return false
 }
 
-func (x *WorkflowCreateRequest) GetCreateOptions() *v1.CreateOptions {
+func (x *WorkflowCreateRequest) GetCreateOptions() *k8sproto.CreateOptions {
 	if x != nil {
 		return x.CreateOptions
 	}
@@ -113,7 +112,7 @@ type WorkflowGetRequest struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	Name       string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Namespace  string                 `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	GetOptions *v1.GetOptions         `protobuf:"bytes,3,opt,name=getOptions,proto3" json:"getOptions,omitempty"`
+	GetOptions *k8sproto.GetOptions   `protobuf:"bytes,3,opt,name=getOptions,proto3" json:"getOptions,omitempty"`
 	// Fields to be included or excluded in the response. e.g. "spec,status.phase", "-status.nodes"
 	Fields string `protobuf:"bytes,4,opt,name=fields,proto3" json:"fields,omitempty"`
 	// Optional UID to retrieve a specific workflow (useful for archived workflows with the same name)
@@ -166,7 +165,7 @@ func (x *WorkflowGetRequest) GetNamespace() string {
 	return ""
 }
 
-func (x *WorkflowGetRequest) GetGetOptions() *v1.GetOptions {
+func (x *WorkflowGetRequest) GetGetOptions() *k8sproto.GetOptions {
 	if x != nil {
 		return x.GetOptions
 	}
@@ -190,7 +189,7 @@ func (x *WorkflowGetRequest) GetUid() string {
 type WorkflowListRequest struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Namespace   string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	ListOptions *v1.ListOptions        `protobuf:"bytes,2,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
+	ListOptions *k8sproto.ListOptions  `protobuf:"bytes,2,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
 	// Fields to be included or excluded in the response. e.g. "items.spec,items.status.phase", "-items.status.nodes"
 	Fields string `protobuf:"bytes,3,opt,name=fields,proto3" json:"fields,omitempty"`
 	// Filter type used for name filtering. Exact | Contains | Prefix. Default to Exact
@@ -238,7 +237,7 @@ func (x *WorkflowListRequest) GetNamespace() string {
 	return ""
 }
 
-func (x *WorkflowListRequest) GetListOptions() *v1.ListOptions {
+func (x *WorkflowListRequest) GetListOptions() *k8sproto.ListOptions {
 	if x != nil {
 		return x.ListOptions
 	}
@@ -734,13 +733,13 @@ func (x *WorkflowSuspendRequest) GetNamespace() string {
 }
 
 type WorkflowLogRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Namespace     string                 `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	PodName       string                 `protobuf:"bytes,3,opt,name=podName,proto3" json:"podName,omitempty"`
-	LogOptions    *v11.PodLogOptions     `protobuf:"bytes,4,opt,name=logOptions,proto3" json:"logOptions,omitempty"`
-	Grep          string                 `protobuf:"bytes,5,opt,name=grep,proto3" json:"grep,omitempty"`
-	Selector      string                 `protobuf:"bytes,6,opt,name=selector,proto3" json:"selector,omitempty"`
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Name          string                  `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Namespace     string                  `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	PodName       string                  `protobuf:"bytes,3,opt,name=podName,proto3" json:"podName,omitempty"`
+	LogOptions    *k8sproto.PodLogOptions `protobuf:"bytes,4,opt,name=logOptions,proto3" json:"logOptions,omitempty"`
+	Grep          string                  `protobuf:"bytes,5,opt,name=grep,proto3" json:"grep,omitempty"`
+	Selector      string                  `protobuf:"bytes,6,opt,name=selector,proto3" json:"selector,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -796,7 +795,7 @@ func (x *WorkflowLogRequest) GetPodName() string {
 	return ""
 }
 
-func (x *WorkflowLogRequest) GetLogOptions() *v11.PodLogOptions {
+func (x *WorkflowLogRequest) GetLogOptions() *k8sproto.PodLogOptions {
 	if x != nil {
 		return x.LogOptions
 	}
@@ -818,11 +817,11 @@ func (x *WorkflowLogRequest) GetSelector() string {
 }
 
 type WorkflowDeleteRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Namespace     string                 `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	DeleteOptions *v1.DeleteOptions      `protobuf:"bytes,3,opt,name=deleteOptions,proto3" json:"deleteOptions,omitempty"`
-	Force         bool                   `protobuf:"varint,4,opt,name=force,proto3" json:"force,omitempty"`
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Name          string                  `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Namespace     string                  `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	DeleteOptions *k8sproto.DeleteOptions `protobuf:"bytes,3,opt,name=deleteOptions,proto3" json:"deleteOptions,omitempty"`
+	Force         bool                    `protobuf:"varint,4,opt,name=force,proto3" json:"force,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -871,7 +870,7 @@ func (x *WorkflowDeleteRequest) GetNamespace() string {
 	return ""
 }
 
-func (x *WorkflowDeleteRequest) GetDeleteOptions() *v1.DeleteOptions {
+func (x *WorkflowDeleteRequest) GetDeleteOptions() *k8sproto.DeleteOptions {
 	if x != nil {
 		return x.DeleteOptions
 	}
@@ -924,7 +923,7 @@ func (*WorkflowDeleteResponse) Descriptor() ([]byte, []int) {
 type WatchWorkflowsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	ListOptions   *v1.ListOptions        `protobuf:"bytes,2,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
+	ListOptions   *k8sproto.ListOptions  `protobuf:"bytes,2,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
 	Fields        string                 `protobuf:"bytes,3,opt,name=fields,proto3" json:"fields,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -967,7 +966,7 @@ func (x *WatchWorkflowsRequest) GetNamespace() string {
 	return ""
 }
 
-func (x *WatchWorkflowsRequest) GetListOptions() *v1.ListOptions {
+func (x *WatchWorkflowsRequest) GetListOptions() *k8sproto.ListOptions {
 	if x != nil {
 		return x.ListOptions
 	}
@@ -1038,7 +1037,7 @@ func (x *WorkflowWatchEvent) GetObject() *v1alpha1.Workflow {
 type WatchEventsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	ListOptions   *v1.ListOptions        `protobuf:"bytes,2,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
+	ListOptions   *k8sproto.ListOptions  `protobuf:"bytes,2,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1080,7 +1079,7 @@ func (x *WatchEventsRequest) GetNamespace() string {
 	return ""
 }
 
-func (x *WatchEventsRequest) GetListOptions() *v1.ListOptions {
+func (x *WatchEventsRequest) GetListOptions() *k8sproto.ListOptions {
 	if x != nil {
 		return x.ListOptions
 	}
@@ -1092,7 +1091,7 @@ type EventWatchEvent struct {
 	// the type of change
 	Type string `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
 	// the event
-	Object        *v11.Event `protobuf:"bytes,2,opt,name=object,proto3" json:"object,omitempty"`
+	Object        *k8sproto.Event `protobuf:"bytes,2,opt,name=object,proto3" json:"object,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1134,7 +1133,7 @@ func (x *EventWatchEvent) GetType() string {
 	return ""
 }
 
-func (x *EventWatchEvent) GetObject() *v11.Event {
+func (x *EventWatchEvent) GetObject() *k8sproto.Event {
 	if x != nil {
 		return x.Object
 	}
@@ -1473,12 +1472,12 @@ var file_pkg_apiclient_workflow_workflow_proto_goTypes = []any{
 	(*WorkflowLintRequest)(nil),      // 18: workflow.WorkflowLintRequest
 	(*WorkflowSubmitRequest)(nil),    // 19: workflow.WorkflowSubmitRequest
 	(*v1alpha1.Workflow)(nil),        // 20: github.com.argoproj.argo_workflows.v4.pkg.apis.workflow.v1alpha1.Workflow
-	(*v1.CreateOptions)(nil),         // 21: k8s.io.apimachinery.pkg.apis.meta.v1.CreateOptions
-	(*v1.GetOptions)(nil),            // 22: k8s.io.apimachinery.pkg.apis.meta.v1.GetOptions
-	(*v1.ListOptions)(nil),           // 23: k8s.io.apimachinery.pkg.apis.meta.v1.ListOptions
-	(*v11.PodLogOptions)(nil),        // 24: k8s.io.api.core.v1.PodLogOptions
-	(*v1.DeleteOptions)(nil),         // 25: k8s.io.apimachinery.pkg.apis.meta.v1.DeleteOptions
-	(*v11.Event)(nil),                // 26: k8s.io.api.core.v1.Event
+	(*k8sproto.CreateOptions)(nil),   // 21: k8s.io.apimachinery.pkg.apis.meta.v1.CreateOptions
+	(*k8sproto.GetOptions)(nil),      // 22: k8s.io.apimachinery.pkg.apis.meta.v1.GetOptions
+	(*k8sproto.ListOptions)(nil),     // 23: k8s.io.apimachinery.pkg.apis.meta.v1.ListOptions
+	(*k8sproto.PodLogOptions)(nil),   // 24: k8s.io.api.core.v1.PodLogOptions
+	(*k8sproto.DeleteOptions)(nil),   // 25: k8s.io.apimachinery.pkg.apis.meta.v1.DeleteOptions
+	(*k8sproto.Event)(nil),           // 26: k8s.io.api.core.v1.Event
 	(*v1alpha1.SubmitOpts)(nil),      // 27: github.com.argoproj.argo_workflows.v4.pkg.apis.workflow.v1alpha1.SubmitOpts
 	(*v1alpha1.WorkflowList)(nil),    // 28: github.com.argoproj.argo_workflows.v4.pkg.apis.workflow.v1alpha1.WorkflowList
 }

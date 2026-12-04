@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
 	apiv1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/util/strategicpatch"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/remotecommand"
@@ -32,21 +35,44 @@ func FindOverlappingVolume(tmpl *wfv1.Template, path string) *apiv1.VolumeMount 
 	})
 	for _, mnt := range volumeMounts {
 		// path is the mount itself or a descendant of it.
-		if _, ok := relWithin(mnt.MountPath, path); ok {
+		if _, ok := RelWithin(mnt.MountPath, path); ok {
 			return &mnt
 		}
 	}
 	return nil
 }
 
-// relWithin reports the path of target relative to base, and whether target is
+// DeadlineExceededMessage is the message of a node whose task ran past its
+// deadline, as its executor stops it, or the workflow's, as the controller
+// stops it. The executor and the controller share it.
+const DeadlineExceededMessage = "Step exceeded its deadline"
+
+// WorkerRestartedMessage is the message of a pooled node whose claimant pod
+// podName's worker container restarted while it held the task, as the
+// controller or the restarted worker reports it, whichever sees it first.
+func WorkerRestartedMessage(podName string) string {
+	return fmt.Sprintf("worker container of pod %s restarted", podName)
+}
+
+// ContainerFailureMessage is the message of a node whose container name
+// exited non-zero, as the controller words it from the container's
+// terminated state: its reason and exit code, then its own message, if any.
+func ContainerFailureMessage(name, reason string, exitCode int, message string) string {
+	msg := fmt.Sprintf("%s: %s (exit code %d)", name, reason, exitCode)
+	if message != "" {
+		msg += ": " + message
+	}
+	return msg
+}
+
+// RelWithin reports the path of target relative to base, and whether target is
 // base itself (rel == ".") or a descendant of it. It uses filepath.Rel rather
 // than hand-rolled string prefixing so path separators, trailing slashes and
 // "." segments are handled per the host OS — notably so the comparison holds on
 // Windows (where the supervisor also runs), where filesystem-resolved paths use
 // backslashes. ok is false when target escapes base via ".." or the two cannot
 // be related (e.g. different Windows volumes).
-func relWithin(base, target string) (rel string, ok bool) {
+func RelWithin(base, target string) (rel string, ok bool) {
 	rel, err := filepath.Rel(base, target)
 	if err != nil {
 		return "", false
@@ -73,7 +99,7 @@ func FindVolumeMountNestedUnderPath(tmpl *wfv1.Template, path string) *apiv1.Vol
 	for _, mnt := range tmpl.GetVolumeMounts() {
 		// The mount is strictly beneath path: a descendant (ok), but not path
 		// itself (rel == ".", the ordinary overlap case handled elsewhere).
-		if rel, ok := relWithin(path, mnt.MountPath); ok && rel != "." {
+		if rel, ok := RelWithin(path, mnt.MountPath); ok && rel != "." {
 			return &mnt
 		}
 	}
@@ -328,6 +354,54 @@ func SubstituteParams(ctx context.Context, tmpl *wfv1.Template, globalParams, lo
 	return &newTmpl, nil
 }
 
+// MergeTemplateDefaults sets tmpl's unset fields from defaults, a workflow's
+// templateDefaults, by strategic merge, ignoring the defaults of other
+// template types. defaults may be nil.
+func MergeTemplateDefaults(tmpl, defaults *wfv1.Template) error {
+	if defaults == nil {
+		return nil
+	}
+
+	originalTmplType := tmpl.GetType()
+	applicableDefaults := defaults.DeepCopy()
+
+	v := reflect.ValueOf(applicableDefaults).Elem()
+	for i := 0; i < v.NumField(); i++ {
+		field := v.Type().Field(i)
+		// Check if the field is a pointer to a struct.
+		if field.Type.Kind() != reflect.Pointer || field.Type.Elem().Kind() != reflect.Struct {
+			continue
+		}
+
+		// Unset any Template-type defaults not applicable to the target type.
+		if t := wfv1.TemplateType(field.Name); t.IsValid() && t != originalTmplType {
+			v.Field(i).Set(reflect.Zero(v.Field(i).Type()))
+		}
+	}
+
+	tmplDefaultsJSON, err := json.Marshal(applicableDefaults)
+	if err != nil {
+		return err
+	}
+
+	targetTmplJSON, err := json.Marshal(tmpl)
+	if err != nil {
+		return err
+	}
+
+	resultTmpl, err := strategicpatch.StrategicMergePatch(tmplDefaultsJSON, targetTmplJSON, wfv1.Template{})
+	if err != nil {
+		return err
+	}
+
+	if err := json.Unmarshal(resultTmpl, tmpl); err != nil {
+		return err
+	}
+
+	tmpl.SetType(originalTmplType)
+	return nil
+}
+
 // GetTemplateGetterString returns string of TemplateHolder.
 func GetTemplateGetterString(getter wfv1.TemplateHolder) string {
 	return fmt.Sprintf("%T (namespace=%s,name=%s)", getter, getter.GetNamespace(), getter.GetName())
@@ -376,4 +450,33 @@ func CheckAllHooksFullfilled(node *wfv1.NodeStatus, nodes wfv1.Nodes) bool {
 		}
 	}
 	return true
+}
+
+// ExecutorTemplate is a task's template as its executor gets it, simplified
+// by clearing the already-substituted `inputs.parameters` and preserving
+// `inputs.artifacts`. A pod gets it as ARGO_TEMPLATE; a pool's worker
+// derives it from the TaskSet's template, so both run the same template.
+func ExecutorTemplate(tmpl *wfv1.Template) *wfv1.Template {
+	simplified := tmpl.DeepCopy()
+	simplified.Inputs = wfv1.Inputs{
+		Artifacts: simplified.Inputs.Artifacts,
+	}
+	return simplified
+}
+
+// MainArgs is the args main runs a container or script template with: its
+// container's, then, for a script with source, sourcePath, where the
+// source is staged.
+func MainArgs(tmpl *wfv1.Template, sourcePath string) []string {
+	switch {
+	case tmpl.Script != nil:
+		args := slices.Clone(tmpl.Script.Args)
+		if tmpl.Script.Source != "" {
+			args = append(args, sourcePath)
+		}
+		return args
+	case tmpl.Container != nil:
+		return slices.Clone(tmpl.Container.Args)
+	}
+	return nil
 }

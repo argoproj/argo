@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	gosync "sync"
+	"sync/atomic"
 	"time"
 
 	syncpkg "github.com/argoproj/pkg/sync"
@@ -62,7 +63,9 @@ import (
 	"github.com/argoproj/argo-workflows/v4/workflow/controller/indexes"
 	"github.com/argoproj/argo-workflows/v4/workflow/controller/informer"
 	"github.com/argoproj/argo-workflows/v4/workflow/controller/pod"
+	"github.com/argoproj/argo-workflows/v4/workflow/controller/poolcontroller"
 	"github.com/argoproj/argo-workflows/v4/workflow/cron"
+	"github.com/argoproj/argo-workflows/v4/workflow/dispatch"
 	"github.com/argoproj/argo-workflows/v4/workflow/events"
 	"github.com/argoproj/argo-workflows/v4/workflow/gccontroller"
 	"github.com/argoproj/argo-workflows/v4/workflow/hydrator"
@@ -126,6 +129,10 @@ type WorkflowController struct {
 	dynamicInterface  dynamic.Interface
 	metadataInterface metadata.Interface
 	wfclientset       wfclientset.Interface
+	// dispatcher hands pooled tasks to hot worker pools
+	dispatcher dispatch.Dispatcher
+	// pooledTaskSetsGone remembers the pooled TaskSets found gone, so they aren't deleted again
+	pooledTaskSetsGone goneTaskSets
 
 	// maxStackDepth is a configurable limit to the depth of the "stack", which is increased with every nested call to
 	// woc.executeProcessedTemplate and decreased when such calls return. This is used to prevent infinite recursion
@@ -192,6 +199,18 @@ type WorkflowController struct {
 	wfTaskSetInformer          wfextvv1alpha1.WorkflowTaskSetInformer
 	artGCTaskInformer          wfextvv1alpha1.WorkflowArtifactGCTaskInformer
 	taskResultInformer         cache.SharedIndexInformer
+	// pooledTaskSetInformer caches the metadata of pooled WorkflowTaskSets, which wfTaskSetInformer excludes
+	pooledTaskSetInformer cache.SharedIndexInformer
+	// poolPodInformer caches hot worker pool pods, which the pod controller doesn't see
+	poolPodInformer cache.SharedIndexInformer
+	// poolDeploymentInformer caches hot worker pools' Deployments; nil unless the pool controller runs
+	poolDeploymentInformer cache.SharedIndexInformer
+	// poolController creates and deletes hot worker pools; nil unless hot workers were enabled at start and the controller may manage Deployments
+	poolController *poolcontroller.Controller
+	// poolHealth reports hot worker pools' health for the nodes waiting on them; nil while hot workers are disabled
+	poolHealth dispatch.PoolHealth
+	// hotWorkersAtStart is whether hot workers were enabled when the controller started (recordHotWorkers)
+	hotWorkersAtStart atomic.Int32
 
 	// progressPatchTickDuration defines how often the executor will patch pod annotations if an updated progress is found.
 	// Default is 1m and can be configured using the env var ARGO_PROGRESS_PATCH_TICK_DURATION.
@@ -255,6 +274,7 @@ func NewWorkflowController(ctx context.Context, restConfig *rest.Config, kubecli
 		dynamicInterface:           dynamicInterface,
 		metadataInterface:          metadataInterface,
 		wfclientset:                wfclientset,
+		dispatcher:                 dispatch.NewDispatcher(wfclientset),
 		namespace:                  namespace,
 		managedNamespace:           managedNamespace,
 		cliExecutorImage:           executorImage,
@@ -381,7 +401,7 @@ func (wfc *WorkflowController) ShutdownMetrics(ctx context.Context) error {
 }
 
 // Run starts a Workflow resource controller
-func (wfc *WorkflowController) Run(ctx context.Context, wfWorkers, workflowTTLWorkers, podCleanupWorkers, cronWorkflowWorkers, wfArchiveWorkers int) {
+func (wfc *WorkflowController) Run(ctx context.Context, wfWorkers, workflowTTLWorkers, podCleanupWorkers, cronWorkflowWorkers, wfArchiveWorkers, poolWorkers int) {
 	defer runtimeutil.HandleCrashWithContext(ctx, runtimeutil.PanicHandlers...)
 
 	ctx, span := wfc.tracing.StartStartupController(ctx)
@@ -444,6 +464,15 @@ func (wfc *WorkflowController) Run(ctx context.Context, wfWorkers, workflowTTLWo
 	wfc.wfTaskSetInformer = wfc.newWorkflowTaskSetInformer(ctx)
 	wfc.artGCTaskInformer = wfc.newArtGCTaskInformer()
 	wfc.taskResultInformer = wfc.newWorkflowTaskResultInformer(ctx)
+	wfc.pooledTaskSetInformer = wfc.newPooledTaskSetInformer(ctx)
+	wfc.poolPodInformer = wfc.newPoolPodInformer(ctx)
+	wfc.recordHotWorkers()
+	wfc.setUpPoolController(ctx)
+	err = wfc.registerPoolGauges()
+	if err != nil {
+		logger.WithError(err).Error(ctx, "Failed to register pool gauges")
+		os.Exit(1)
+	}
 	err = wfc.addWorkflowInformerHandlers(ctx)
 	if err != nil {
 		logger.WithError(err).Error(ctx, "Failed to add workflow informer handlers")
@@ -478,23 +507,14 @@ func (wfc *WorkflowController) Run(ctx context.Context, wfWorkers, workflowTTLWo
 	go wfc.wfTaskSetInformer.Informer().Run(ctx.Done())
 	go wfc.artGCTaskInformer.Informer().Run(ctx.Done())
 	go wfc.taskResultInformer.Run(ctx.Done())
+	go wfc.pooledTaskSetInformer.Run(ctx.Done())
+	go wfc.poolPodInformer.Run(ctx.Done())
 	wfc.createClusterWorkflowTemplateInformer(ctx)
 	go wfc.runPodController(ctx, podCleanupWorkers)
 
 	// Wait for all involved caches to be synced, before processing items from the queue is started
 	_, syncSpan := wfc.tracing.StartStartupCacheSync(ctx)
-	if !cache.WaitForCacheSync(
-		ctx.Done(),
-		wfc.wfInformer.HasSynced,
-		nsInformerHasSynced,
-		wfc.wftmplInformer.Informer().HasSynced,
-		wfc.PodController.HasSynced(),
-		wfc.typedConfigMapInformer.HasSynced,
-		semaphoreConfigMapInformerHasSynced,
-		wfc.wfTaskSetInformer.Informer().HasSynced,
-		wfc.artGCTaskInformer.Informer().HasSynced,
-		wfc.taskResultInformer.HasSynced,
-	) {
+	if !cache.WaitForCacheSync(ctx.Done(), wfc.cachesToSync(nsInformerHasSynced, semaphoreConfigMapInformerHasSynced)...) {
 		logger.Error(ctx, "Timed out waiting for caches to sync")
 		os.Exit(1)
 	}
@@ -502,6 +522,7 @@ func (wfc *WorkflowController) Run(ctx context.Context, wfWorkers, workflowTTLWo
 	span.End()
 	ctx = wfc.tracing.BreakTrace(ctx)
 
+	wfc.runPoolController(ctx, poolWorkers)
 	go wfc.workflowGarbageCollector(ctx)
 	go wfc.archivedWorkflowGarbageCollector(ctx)
 
@@ -523,6 +544,22 @@ func (wfc *WorkflowController) Run(ctx context.Context, wfWorkers, workflowTTLWo
 		go wait.JitterUntilWithContext(ctx, wfc.syncAllCacheForGC, wfc.cacheGCPeriod, 0.0, true)
 	}
 	<-ctx.Done()
+}
+
+// cachesToSync are the caches Run waits for before it processes any workflow,
+// with the optional ones Run created.
+func (wfc *WorkflowController) cachesToSync(optional ...cache.InformerSynced) []cache.InformerSynced {
+	return append([]cache.InformerSynced{
+		wfc.wfInformer.HasSynced,
+		wfc.wftmplInformer.Informer().HasSynced,
+		wfc.PodController.HasSynced(),
+		wfc.typedConfigMapInformer.HasSynced,
+		wfc.wfTaskSetInformer.Informer().HasSynced,
+		wfc.artGCTaskInformer.Informer().HasSynced,
+		wfc.taskResultInformer.HasSynced,
+		wfc.pooledTaskSetInformer.HasSynced,
+		wfc.poolPodInformer.HasSynced,
+	}, optional...)
 }
 
 func (wfc *WorkflowController) RunPrometheusServer(ctx context.Context, isDummy bool) {
@@ -614,21 +651,6 @@ func (wfc *WorkflowController) initManagers(ctx context.Context) error {
 	return nil
 }
 
-// resourceVersionUnchanged reports whether an informer update event carries the same
-// resource version on both sides, i.e. it is a store replay (relist or resync) rather
-// than a real change. Objects without accessible metadata are treated as changed.
-func resourceVersionUnchanged(oldObj, newObj any) bool {
-	oldMeta, err := meta.Accessor(oldObj)
-	if err != nil {
-		return false
-	}
-	newMeta, err := meta.Accessor(newObj)
-	if err != nil {
-		return false
-	}
-	return oldMeta.GetResourceVersion() == newMeta.GetResourceVersion()
-}
-
 // newControllerConfigMapInformer returns an informer for the controller's own configmap,
 // which reloads the controller configuration whenever it changes, along with the handler's
 // HasSynced, which reports true once the initial sync events have been delivered.
@@ -658,7 +680,7 @@ func (wfc *WorkflowController) newControllerConfigMapInformer(ctx context.Contex
 			wfc.updateConfigFromConfigMap(ctx, cm)
 		},
 		UpdateFunc: func(oldObj, newObj any) {
-			if resourceVersionUnchanged(oldObj, newObj) {
+			if informerutil.ResourceVersionUnchanged(oldObj, newObj) {
 				return
 			}
 			newCM := newObj.(*apiv1.ConfigMap)
@@ -742,7 +764,7 @@ func (wfc *WorkflowController) newSemaphoreConfigMapInformer(ctx context.Context
 			wfc.notifySemaphoreConfigUpdate(ctx, cm.Namespace, cm.Name)
 		},
 		UpdateFunc: func(oldObj, newObj any) {
-			if resourceVersionUnchanged(oldObj, newObj) {
+			if informerutil.ResourceVersionUnchanged(oldObj, newObj) {
 				return
 			}
 			newCM := newObj.(*metav1.PartialObjectMetadata)
@@ -1395,6 +1417,8 @@ func (wfc *WorkflowController) addWorkflowInformerHandlers(ctx context.Context) 
 						wfc.throttler.Remove(key)
 					}
 					wfc.recordWorkflowCompleted(obj.(*unstructured.Unstructured))
+					// Called too when the workflow completes, which the filter then rejects.
+					wfc.pooledTaskSetsGone.forget(obj.(*unstructured.Unstructured).GetUID())
 				},
 			},
 		},
@@ -1610,7 +1634,7 @@ func (wfc *WorkflowController) setWorkflowDefaults(ctx context.Context, wf *wfv1
 		return nil
 	}
 	// MergeTo lets the target win, so the workflow's own values survive.
-	return util.MergeTo(defaults, wf)
+	return common.MergeTo(defaults, wf)
 }
 
 func (wfc *WorkflowController) GetManagedNamespace() string {
@@ -1712,8 +1736,10 @@ func (wfc *WorkflowController) newWorkflowTaskSetInformer(ctx context.Context) w
 		workflowTaskSetResyncPeriod,
 		externalversions.WithNamespace(wfc.GetManagedNamespace()),
 		externalversions.WithTweakListOptions(func(x *metav1.ListOptions) {
-			r := util.InstanceIDRequirement(wfc.Config.InstanceID)
-			x.LabelSelector = r.String()
+			// Pooled TaskSets are in pooledTaskSetInformer. This one holds full
+			// objects and enqueues each TaskSet's name as its workflow's, which
+			// is right only for agent TaskSets.
+			x.LabelSelector = labels.NewSelector().Add(wfc.instanceIDReq(), *noPoolHashReq).String()
 		}),
 		externalversions.WithTransform(informerutil.StripManagedFields)).Argoproj().V1alpha1().WorkflowTaskSets()
 	//nolint:errcheck // the error only happens if the informer was stopped, and it hasn't even started (https://github.com/kubernetes/client-go/blob/46588f2726fa3e25b1704d6418190f424f95a990/tools/cache/shared_informer.go#L580)

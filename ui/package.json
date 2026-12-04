@@ -73,7 +73,7 @@
         "@typescript-eslint/eslint-plugin": "^6.18.1",
         "@typescript-eslint/parser": "^6.10.0",
         "babel-jest": "^30.0.0",
-        "copy-webpack-plugin": "^12.0.1",
+        "copy-webpack-plugin": "^14.0.0",
         "esbuild-loader": "^4.2.2",
         "eslint": "^8.56.0",
         "eslint-config-prettier": "^9.1.0",

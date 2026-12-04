@@ -15,6 +15,7 @@ import (
 
 	"github.com/argoproj/argo-workflows/v4/cmd/argo/commands/client"
 	cmdcommon "github.com/argoproj/argo-workflows/v4/cmd/argo/commands/common"
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	workflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	"github.com/argoproj/argo-workflows/v4/util/logging"
@@ -164,7 +165,7 @@ func listWorkflows(ctx context.Context, serviceClient workflowpkg.WorkflowServic
 		logging.RequireLoggerFromContext(ctx).WithField("listOpts", listOpts).Debug(ctx, "Listing workflows")
 		wfList, err := serviceClient.ListWorkflows(ctx, &workflowpkg.WorkflowListRequest{
 			Namespace:   flags.namespace,
-			ListOptions: listOpts,
+			ListOptions: k8sproto.ListOptionsFrom(listOpts),
 			Fields:      flags.displayFields(),
 		})
 		if err != nil {

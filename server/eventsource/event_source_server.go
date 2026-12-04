@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	eventsourcepkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/eventsource"
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	"github.com/argoproj/argo-workflows/v4/server/auth"
 	"github.com/argoproj/argo-workflows/v4/util/logs"
 
@@ -79,14 +80,14 @@ func (e *eventSourceServer) EventSourcesLogs(in *eventsourcepkg.EventSourcesLogs
 		in.Namespace,
 		labelSelector,
 		in.Grep,
-		in.PodLogOptions,
+		in.PodLogOptions.K8s(),
 		func(pod *corev1.Pod, data []byte) error {
 			now := metav1.Now()
 			e := &eventsourcepkg.LogEntry{
 				Namespace:       pod.Namespace,
 				EventSourceName: pod.Labels["eventsource-name"],
 				Level:           "info",
-				Time:            &now,
+				Time:            k8sproto.TimeFrom(&now),
 				Msg:             string(data),
 			}
 			_ = json.Unmarshal(data, e)
@@ -104,10 +105,7 @@ func (e *eventSourceServer) EventSourcesLogs(in *eventsourcepkg.EventSourcesLogs
 
 func (e *eventSourceServer) WatchEventSources(in *eventsourcepkg.ListEventSourcesRequest, srv eventsourcepkg.EventSourceService_WatchEventSourcesServer) error {
 	ctx := srv.Context()
-	listOptions := metav1.ListOptions{}
-	if in.ListOptions != nil {
-		listOptions = *in.ListOptions
-	}
+	listOptions := *in.ListOptions.K8sOrZero()
 	eventSourceInterface := auth.GetEventsClient(ctx).ArgoprojV1alpha1().EventSources(in.Namespace)
 	watcher, err := eventSourceInterface.Watch(ctx, listOptions)
 	if err != nil {
