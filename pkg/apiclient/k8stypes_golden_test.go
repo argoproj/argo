@@ -14,7 +14,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/utils/ptr"
 
 	eventsourcepkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/eventsource"
 	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
@@ -28,18 +27,18 @@ func goldenMessages() map[string]proto.Message {
 	return map[string]proto.Message{
 		"ListOptions": &workflowpkg.WorkflowListRequest{Namespace: "argo", ListOptions: &k8sproto.ListOptions{
 			LabelSelector: "a=b", FieldSelector: "metadata.name=x", Watch: true, ResourceVersion: "12",
-			ResourceVersionMatch: metav1.ResourceVersionMatchNotOlderThan, TimeoutSeconds: ptr.To[int64](30),
+			ResourceVersionMatch: metav1.ResourceVersionMatchNotOlderThan, TimeoutSeconds: new(int64(30)),
 			Limit: 5, Continue: "token", AllowWatchBookmarks: true, SendInitialEvents: new(true),
 		}},
 		"GetOptions":    &workflowpkg.WorkflowGetRequest{Name: "wf", Namespace: "argo", GetOptions: &k8sproto.GetOptions{ResourceVersion: "34"}},
 		"CreateOptions": &workflowpkg.WorkflowCreateRequest{Namespace: "argo", CreateOptions: &k8sproto.CreateOptions{DryRun: []string{"All"}, FieldManager: "argo", FieldValidation: "Strict"}},
 		"DeleteOptions": &workflowpkg.WorkflowDeleteRequest{Name: "wf", Namespace: "argo", DeleteOptions: &k8sproto.DeleteOptions{
-			GracePeriodSeconds: ptr.To[int64](0), Preconditions: &metav1.Preconditions{UID: ptr.To(types.UID("uid")), ResourceVersion: new("56")},
-			PropagationPolicy: ptr.To(metav1.DeletePropagationForeground), DryRun: []string{"All"},
+			GracePeriodSeconds: new(int64(0)), Preconditions: &metav1.Preconditions{UID: new(types.UID("uid")), ResourceVersion: new("56")},
+			PropagationPolicy: new(metav1.DeletePropagationForeground), DryRun: []string{"All"},
 		}},
 		"PodLogOptions": &workflowpkg.WorkflowLogRequest{Name: "wf", Namespace: "argo", LogOptions: &k8sproto.PodLogOptions{
-			Container: "main", Follow: true, Previous: true, SinceSeconds: ptr.To[int64](60), SinceTime: &ts,
-			Timestamps: true, TailLines: ptr.To[int64](10), LimitBytes: ptr.To[int64](1024), Stream: ptr.To(corev1.LogStreamStdout),
+			Container: "main", Follow: true, Previous: true, SinceSeconds: new(int64(60)), SinceTime: &ts,
+			Timestamps: true, TailLines: new(int64(10)), LimitBytes: new(int64(1024)), Stream: new(corev1.LogStreamStdout),
 		}},
 		"Time":     &eventsourcepkg.LogEntry{Namespace: "argo", Msg: "hello", Time: k8sproto.TimeFrom(&ts)},
 		"ZeroTime": &eventsourcepkg.LogEntry{Namespace: "argo", Time: &k8sproto.Time{}},
@@ -59,8 +58,9 @@ type golden struct {
 
 // The protobuf bytes and the encoding/json output (what the HTTP gateway
 // writes) of messages that embed Kubernetes types must not change when the Go
-// types carrying them do. Regenerate with UPDATE_GOLDEN=1 only for an
-// intended wire or JSON change.
+// types carrying them do. The golden file was captured from the Kubernetes
+// types before the k8sproto wrappers replaced them, so it must not be
+// regenerated from the wrappers.
 func TestKubernetesTypesWireAndJSONGolden(t *testing.T) {
 	got := map[string]golden{}
 	for name, msg := range goldenMessages() {
@@ -79,12 +79,6 @@ func TestKubernetesTypesWireAndJSONGolden(t *testing.T) {
 	}
 
 	path := filepath.Join("testdata", "k8stypes-golden.json")
-	if os.Getenv("UPDATE_GOLDEN") != "" {
-		data, err := json.MarshalIndent(got, "", "  ")
-		require.NoError(t, err)
-		require.NoError(t, os.MkdirAll("testdata", 0o755))
-		require.NoError(t, os.WriteFile(path, append(data, '\n'), 0o644))
-	}
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	var want map[string]golden

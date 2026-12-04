@@ -74,8 +74,13 @@ func (s *fakeWorkflowServer) WatchEvents(req *workflowpkg.WatchEventsRequest, ws
 
 func (s *fakeWorkflowServer) WorkflowLogs(req *workflowpkg.WorkflowLogRequest, ws grpc.ServerStreamingServer[workflowpkg.LogEntry]) error {
 	// Echo the query-populated options back so the test can verify population.
+	o := req.GetLogOptions().K8s()
+	stream := "unset"
+	if o.Stream != nil {
+		stream = *o.Stream
+	}
 	return ws.Send(&workflowpkg.LogEntry{
-		Content: fmt.Sprintf("container=%s follow=%v", req.LogOptions.Container, req.LogOptions.Follow),
+		Content: fmt.Sprintf("container=%s follow=%v stream=%s", o.Container, o.Follow, stream),
 	})
 }
 
@@ -127,14 +132,15 @@ func newGatewayServer(t *testing.T) *httptest.Server {
 	return httpServer
 }
 
-// get performs a GET against the test server, optionally as an SSE request,
-// and returns the status code, response headers, and body. The response is
-// fully read and closed in here so callers cannot leak it.
+// get performs a GET against the test server, optionally as an SSE request.
 func get(t *testing.T, server *httptest.Server, path string, sse bool) (int, http.Header, string) {
 	t.Helper()
 	return do(t, server, http.MethodGet, path, sse)
 }
 
+// do performs a request against the test server, optionally as an SSE request,
+// and returns the status code, response headers, and body. The response is
+// fully read and closed in here so callers cannot leak it.
 func do(t *testing.T, server *httptest.Server, method, path string, sse bool) (int, http.Header, string) {
 	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), method, server.URL+path, nil)
@@ -248,13 +254,14 @@ func TestGatewayRoundtrip_QueryParamsPopulateK8sOptions(t *testing.T) {
 	}{
 		{
 			// Kubernetes mis-tags the `stream` field (varint for a *string);
-			// k8sproto.PodLogOptions corrects the tag. Before that, every log
-			// request with logOptions parameters panicked the handler.
+			// k8sproto.PodLogOptions corrects the tag. Without the wrapper, a
+			// plain corev1.PodLogOptions panics the handler on any logOptions
+			// parameter. The stream check also pins the query parameter name.
 			name:       "log options",
 			method:     http.MethodGet,
 			path:       "/api/v1/workflows/argo/my-wf/log?logOptions.container=main&logOptions.follow=true&logOptions.stream=All",
 			wantStatus: http.StatusOK,
-			wantBody:   "container=main follow=true",
+			wantBody:   "container=main follow=true stream=All",
 		},
 		{
 			name:       "list options",
