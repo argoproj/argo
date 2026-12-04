@@ -1410,9 +1410,13 @@ func validateWorkflowFieldNames(slice any) error {
 		}
 		var errs []string
 		t := reflect.TypeOf(item)
-		if t == reflect.TypeFor[wfv1.Parameter]() || t == reflect.TypeFor[wfv1.Artifact]() {
+		switch t {
+		case reflect.TypeFor[wfv1.Parameter](), reflect.TypeFor[wfv1.Artifact]():
 			errs = isValidParamOrArtifactName(name)
-		} else {
+		case reflect.TypeFor[wfv1.DAGTask]():
+			// DAG task names may contain internal placeholder tokens from ProcessArgs substitution
+			errs = isValidStepName(name)
+		default:
 			errs = isValidWorkflowFieldName(name)
 		}
 		if len(errs) != 0 {
