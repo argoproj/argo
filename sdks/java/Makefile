@@ -12,15 +12,30 @@ endif
 WD                    := $(shell echo "`pwd`/client")
 
 DOCKER = docker run --rm --user $(shell id -u):$(shell id -g) -v $(WD):/wd --workdir /wd
-MVN = $(DOCKER) -v $(HOME)/.m2:/tmp/.m2 -e JAVA_SDK_MAVEN_PASSWORD=${JAVA_SDK_MAVEN_PASSWORD} maven:3-eclipse-temurin-11 mvn -Duser.home=/tmp -s settings.xml
+# The Maven Central plugin needs Maven 3.9.2 or later.
+# Secrets are passed by name (-e NAME) so their values stay out of the command line; MAVEN_GPG_KEY is multi-line.
+MVN = $(DOCKER) -v $(HOME)/.m2:/tmp/.m2 \
+	-e JAVA_SDK_MAVEN_PASSWORD \
+	-e CENTRAL_TOKEN_USERNAME -e CENTRAL_TOKEN_PASSWORD \
+	-e MAVEN_GPG_KEY -e MAVEN_GPG_PASSPHRASE \
+	maven:3-eclipse-temurin-11 mvn -Duser.home=/tmp -s settings.xml
 CHOWN = chown -R $(shell id -u):$(shell id -g)
 
-publish: generate
+# GitHub Packages first, so a Maven Central failure doesn't block the existing release path.
+publish: publish-github publish-central
+
+publish-github: generate
 	# https://help.github.com/en/packages/using-github-packages-with-your-projects-ecosystem/configuring-apache-maven-for-use-with-github-packages
 	# $(HOME)/.m2 must exist before docker bind mounts it, otherwise docker
 	# creates it owned by root and maven cannot write to it
 	mkdir -p $(HOME)/.m2
 	$(MVN) deploy -DskipTests -DaltDeploymentRepository=github::default::https://maven.pkg.github.com/argoproj/argo-workflows
+
+# Needs CENTRAL_TOKEN_USERNAME, CENTRAL_TOKEN_PASSWORD (a Central Portal user token),
+# MAVEN_GPG_KEY (armoured private key) and MAVEN_GPG_PASSPHRASE.
+publish-central: generate
+	mkdir -p $(HOME)/.m2
+	$(MVN) deploy -DskipTests -P central
 
 generate:
 ifeq ($(USE_NIX), true)
@@ -52,6 +67,17 @@ else
 		--group-id io.argoproj.workflow \
 		--artifact-id argo-client-java \
 		--artifact-version $(VERSION) \
+		-p artifactDescription="Java client for the Argo Workflows API" \
+		-p artifactUrl=https://github.com/argoproj/argo-workflows \
+		-p scmUrl=https://github.com/argoproj/argo-workflows \
+		-p scmConnection=scm:git:https://github.com/argoproj/argo-workflows.git \
+		-p scmDeveloperConnection=scm:git:git@github.com:argoproj/argo-workflows.git \
+		-p licenseName=Apache-2.0 \
+		-p licenseUrl=https://www.apache.org/licenses/LICENSE-2.0.txt \
+		-p developerName="Argo Workflows maintainers" \
+		-p developerEmail= \
+		-p developerOrganization="Argo Project" \
+		-p developerOrganizationUrl=https://argoproj.github.io \
 		--import-mappings Time=java.time.Instant \
 		--import-mappings Affinity=io.kubernetes.client.openapi.models.V1Affinity \
 		--import-mappings ConfigMapKeySelector=io.kubernetes.client.openapi.models.V1ConfigMapKeySelector \
@@ -80,14 +106,15 @@ else
 		--generate-alias-as-model
 	# https://vsupalov.com/docker-shared-permissions/#set-the-docker-user-when-running-your-container
 	$(CHOWN) $(WD) || sudo $(CHOWN) $(WD)
-	# adding kubernetes-client
-	cd client && sed 's/<dependencies>/<dependencies><dependency><groupId>io.kubernetes<\/groupId><artifactId>client-java<\/artifactId><version>28.0.0<\/version><\/dependency>/g' pom.xml | sed 's/<java.version>1.8<\/java.version>/<java.version>11<\/java.version>/' > tmp && mv tmp pom.xml
+	# adding kubernetes-client, the Java 11 target and the Maven Central profile
+	cd client && sed 's/<dependencies>/<dependencies><dependency><groupId>io.kubernetes<\/groupId><artifactId>client-java<\/artifactId><version>28.0.0<\/version><\/dependency>/g' pom.xml | sed 's/<java.version>1.8<\/java.version>/<java.version>11<\/java.version>/' | sed '/<email><\/email>/d' | sed '/<profiles>/r ../central-profile.xml' > tmp && mv tmp pom.xml
 endif
 
 client/pom.xml: generate
 
+# -P central checks the Maven Central profile builds; it only signs and uploads on deploy.
 install: client/pom.xml
-	mvn -f client install
+	mvn -f client -P central -Dgpg.skip install
 
 test:
 	../../hack/access-token.sh init

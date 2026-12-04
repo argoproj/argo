@@ -9,28 +9,21 @@ speak to the API.
 
 The client requires Java 11 or later.
 
-⚠️ The Java SDK is published to GitHub Packages, not Maven Central. You must update your Maven `settings.xml`
-file: [how to do that](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry).
-
-Recommended:
-
-```xml
-<dependency>
-    <groupId>io.argoproj.workflow</groupId>
-    <artifactId>argo-client-java</artifactId>
-    <version>v3.3.8</version>
-</dependency>
-```
-
-The very latest version:
+From v4.2.0, the SDK is published to [Maven Central](https://central.sonatype.com/artifact/io.argoproj.workflow/argo-client-java) as well as to GitHub Packages.
+Earlier versions are only on GitHub Packages.
+Maven Central needs no extra configuration:
 
 ```xml
 <dependency>
     <groupId>io.argoproj.workflow</groupId>
     <artifactId>argo-client-java</artifactId>
-    <version>0.0.0-SNAPSHOT</version>
+    <version>VERSION</version>
 </dependency>
 ```
+
+Replace `VERSION` with the version of Argo Workflows you run, without the `v` prefix, for example `4.2.0` for `v4.2.0`.
+
+To use GitHub Packages instead, add the repository to your Maven `settings.xml` file: [how to do that](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry).
 
 ## Docs
 

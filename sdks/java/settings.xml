@@ -32,5 +32,11 @@
       <username>alexec</username>
       <password>${env.JAVA_SDK_MAVEN_PASSWORD}</password>
     </server>
+    <server>
+      <!-- Maven Central Portal user token, used by the central profile -->
+      <id>central</id>
+      <username>${env.CENTRAL_TOKEN_USERNAME}</username>
+      <password>${env.CENTRAL_TOKEN_PASSWORD}</password>
+    </server>
   </servers>
 </settings>
