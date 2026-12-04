@@ -76,3 +76,10 @@ func TestTimeJSONMatchesKubernetes(t *testing.T) {
 		assert.True(t, got.IsZero())
 	})
 }
+
+// Server handlers rely on K8sOrZero never returning nil for an unset field.
+func TestK8sOrZero(t *testing.T) {
+	assert.Equal(t, &metav1.ListOptions{}, (*ListOptions)(nil).K8sOrZero())
+	k := &metav1.ListOptions{Limit: 1}
+	assert.Same(t, k, ListOptionsFrom(k).K8sOrZero())
+}

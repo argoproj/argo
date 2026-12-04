@@ -170,6 +170,14 @@ func %[1]sFrom(o *%[2]s) *%[1]s { return (*%[1]s)(o) }
 // K8s returns the Kubernetes %[1]s. Nil stays nil.
 func (o *%[1]s) K8s() *%[2]s { return (*%[2]s)(o) }
 
+// K8sOrZero returns the Kubernetes %[1]s, or a new zero value for nil.
+func (o *%[1]s) K8sOrZero() *%[2]s {
+	if o == nil {
+		return &%[2]s{}
+	}
+	return o.K8s()
+}
+
 func (*%[1]s) ProtoMessage() {}
 
 func (o *%[1]s) Reset() { *o = %[1]s{} }

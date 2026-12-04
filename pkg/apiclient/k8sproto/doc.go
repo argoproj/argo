@@ -11,7 +11,8 @@
 // Convert with <Type>From and K8s, which cost nothing and keep nil as nil:
 //
 //	req := &workflowpkg.WorkflowGetRequest{GetOptions: k8sproto.GetOptionsFrom(&metav1.GetOptions{})}
-//	opts := req.GetGetOptions().K8s() // *metav1.GetOptions
+//	opts := req.GetGetOptions().K8s() // *metav1.GetOptions, nil if unset
+//	opts = req.GetGetOptions().K8sOrZero() // never nil
 package k8sproto
 
 //go:generate go run ../../../hack/k8sprotogen

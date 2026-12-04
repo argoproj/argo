@@ -105,10 +105,7 @@ func (e *eventSourceServer) EventSourcesLogs(in *eventsourcepkg.EventSourcesLogs
 
 func (e *eventSourceServer) WatchEventSources(in *eventsourcepkg.ListEventSourcesRequest, srv eventsourcepkg.EventSourceService_WatchEventSourcesServer) error {
 	ctx := srv.Context()
-	listOptions := metav1.ListOptions{}
-	if in.ListOptions != nil {
-		listOptions = *in.ListOptions.K8s()
-	}
+	listOptions := *in.ListOptions.K8sOrZero()
 	eventSourceInterface := auth.GetEventsClient(ctx).ArgoprojV1alpha1().EventSources(in.Namespace)
 	watcher, err := eventSourceInterface.Watch(ctx, listOptions)
 	if err != nil {

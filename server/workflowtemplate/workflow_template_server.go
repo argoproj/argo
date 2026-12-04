@@ -130,11 +130,7 @@ func cursorPaginationByResourceVersion(items []v1alpha1.WorkflowTemplate, resour
 
 func (wts *Server) ListWorkflowTemplates(ctx context.Context, req *workflowtemplatepkg.WorkflowTemplateListRequest) (*v1alpha1.WorkflowTemplateList, error) {
 	wfClient := auth.GetWfClient(ctx)
-	k8sOptions := &v1.ListOptions{}
-
-	if req.ListOptions != nil {
-		k8sOptions = req.ListOptions.K8s()
-	}
+	k8sOptions := req.ListOptions.K8sOrZero()
 
 	// Save the original Continue and Limit for custom filtering.
 	resourceVersion := k8sOptions.Continue

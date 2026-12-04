@@ -50,10 +50,7 @@ func (c *cronWorkflowServiceServer) LintCronWorkflow(ctx context.Context, req *c
 }
 
 func (c *cronWorkflowServiceServer) ListCronWorkflows(ctx context.Context, req *cronworkflowpkg.ListCronWorkflowsRequest) (*v1alpha1.CronWorkflowList, error) {
-	options := &metav1.ListOptions{}
-	if req.ListOptions != nil {
-		options = req.ListOptions.K8s()
-	}
+	options := req.ListOptions.K8sOrZero()
 	c.instanceIDService.With(options)
 	cronWfList, err := auth.GetWfClient(ctx).ArgoprojV1alpha1().CronWorkflows(req.Namespace).List(ctx, *options)
 	if err != nil {
@@ -87,10 +84,7 @@ func (c *cronWorkflowServiceServer) CreateCronWorkflow(ctx context.Context, req 
 }
 
 func (c *cronWorkflowServiceServer) GetCronWorkflow(ctx context.Context, req *cronworkflowpkg.GetCronWorkflowRequest) (*v1alpha1.CronWorkflow, error) {
-	options := metav1.GetOptions{}
-	if req.GetOptions != nil {
-		options = *req.GetOptions.K8s()
-	}
+	options := *req.GetOptions.K8sOrZero()
 	return c.getCronWorkflowAndValidate(ctx, req.Namespace, req.Name, options)
 }
 
@@ -122,10 +116,7 @@ func (c *cronWorkflowServiceServer) DeleteCronWorkflow(ctx context.Context, req 
 		return nil, sutils.ToStatusError(err, codes.Internal)
 	}
 
-	opts := metav1.DeleteOptions{}
-	if req.DeleteOptions != nil {
-		opts = *req.DeleteOptions.K8s()
-	}
+	opts := *req.DeleteOptions.K8sOrZero()
 
 	err = auth.GetWfClient(ctx).ArgoprojV1alpha1().CronWorkflows(req.Namespace).Delete(ctx, req.Name, opts)
 	if err != nil {

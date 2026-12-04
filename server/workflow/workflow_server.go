@@ -161,10 +161,7 @@ func (s *workflowServer) CreateWorkflow(ctx context.Context, req *workflowpkg.Wo
 }
 
 func (s *workflowServer) GetWorkflow(ctx context.Context, req *workflowpkg.WorkflowGetRequest) (*wfv1.Workflow, error) {
-	wfGetOption := metav1.GetOptions{}
-	if req.GetOptions != nil {
-		wfGetOption = *req.GetOptions.K8s()
-	}
+	wfGetOption := *req.GetOptions.K8sOrZero()
 	wfClient := auth.GetWfClient(ctx)
 	wf, err := s.getWorkflow(ctx, wfClient, req.Namespace, req.Name, req.Uid, wfGetOption)
 	if err != nil {
@@ -191,10 +188,7 @@ func (s *workflowServer) GetWorkflow(ctx context.Context, req *workflowpkg.Workf
 }
 
 func (s *workflowServer) ListWorkflows(ctx context.Context, req *workflowpkg.WorkflowListRequest) (*wfv1.WorkflowList, error) {
-	listOption := metav1.ListOptions{}
-	if req.ListOptions != nil {
-		listOption = *req.ListOptions.K8s()
-	}
+	listOption := *req.ListOptions.K8sOrZero()
 	s.instanceIDService.With(&listOption)
 
 	options, err := sutils.BuildListOptions(listOption, req.Namespace, "", req.NameFilter, req.CreatedAfter, req.FinishedBefore)
@@ -325,19 +319,15 @@ func (s *workflowServer) ListWorkflows(ctx context.Context, req *workflowpkg.Wor
 func (s *workflowServer) WatchWorkflows(req *workflowpkg.WatchWorkflowsRequest, ws workflowpkg.WorkflowService_WatchWorkflowsServer) error {
 	ctx := ws.Context()
 	wfClient := auth.GetWfClient(ctx)
-	opts := &metav1.ListOptions{}
-	if req.ListOptions != nil {
-		opts = req.ListOptions.K8s()
-		wfName := argoutil.RecoverWorkflowNameFromSelectorStringIfAny(opts.FieldSelector)
-		if wfName != "" {
-			// If we are using an alias (such as `@latest`) we need to dereference it.
-			// s.getWorkflow does that for us
-			wf, err := s.getWorkflow(ctx, wfClient, req.Namespace, wfName, "", metav1.GetOptions{})
-			if err != nil {
-				return sutils.ToStatusError(err, codes.Internal)
-			}
-			opts.FieldSelector = argoutil.GenerateFieldSelectorFromWorkflowName(wf.Name)
+	opts := req.ListOptions.K8sOrZero()
+	if wfName := argoutil.RecoverWorkflowNameFromSelectorStringIfAny(opts.FieldSelector); wfName != "" {
+		// If we are using an alias (such as `@latest`) we need to dereference it.
+		// s.getWorkflow does that for us
+		wf, err := s.getWorkflow(ctx, wfClient, req.Namespace, wfName, "", metav1.GetOptions{})
+		if err != nil {
+			return sutils.ToStatusError(err, codes.Internal)
 		}
+		opts.FieldSelector = argoutil.GenerateFieldSelectorFromWorkflowName(wf.Name)
 	}
 	s.instanceIDService.With(opts)
 	wfIf := wfClient.ArgoprojV1alpha1().Workflows(req.Namespace)
@@ -405,10 +395,7 @@ func (s *workflowServer) WatchWorkflows(req *workflowpkg.WatchWorkflowsRequest, 
 func (s *workflowServer) WatchEvents(req *workflowpkg.WatchEventsRequest, ws workflowpkg.WorkflowService_WatchEventsServer) error {
 	ctx := ws.Context()
 	kubeClient := auth.GetKubeClient(ctx)
-	opts := &metav1.ListOptions{}
-	if req.ListOptions != nil {
-		opts = req.ListOptions.K8s()
-	}
+	opts := req.ListOptions.K8sOrZero()
 	s.instanceIDService.With(opts)
 	eventInterface := kubeClient.CoreV1().Events(req.Namespace)
 	watch, err := eventInterface.Watch(ctx, *opts)

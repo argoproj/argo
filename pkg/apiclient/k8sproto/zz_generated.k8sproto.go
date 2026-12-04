@@ -23,6 +23,14 @@ func CreateOptionsFrom(o *metav1.CreateOptions) *CreateOptions { return (*Create
 // K8s returns the Kubernetes CreateOptions. Nil stays nil.
 func (o *CreateOptions) K8s() *metav1.CreateOptions { return (*metav1.CreateOptions)(o) }
 
+// K8sOrZero returns the Kubernetes CreateOptions, or a new zero value for nil.
+func (o *CreateOptions) K8sOrZero() *metav1.CreateOptions {
+	if o == nil {
+		return &metav1.CreateOptions{}
+	}
+	return o.K8s()
+}
+
 func (*CreateOptions) ProtoMessage() {}
 
 func (o *CreateOptions) Reset() { *o = CreateOptions{} }
@@ -52,6 +60,14 @@ func DeleteOptionsFrom(o *metav1.DeleteOptions) *DeleteOptions { return (*Delete
 // K8s returns the Kubernetes DeleteOptions. Nil stays nil.
 func (o *DeleteOptions) K8s() *metav1.DeleteOptions { return (*metav1.DeleteOptions)(o) }
 
+// K8sOrZero returns the Kubernetes DeleteOptions, or a new zero value for nil.
+func (o *DeleteOptions) K8sOrZero() *metav1.DeleteOptions {
+	if o == nil {
+		return &metav1.DeleteOptions{}
+	}
+	return o.K8s()
+}
+
 func (*DeleteOptions) ProtoMessage() {}
 
 func (o *DeleteOptions) Reset() { *o = DeleteOptions{} }
@@ -74,6 +90,14 @@ func GetOptionsFrom(o *metav1.GetOptions) *GetOptions { return (*GetOptions)(o) 
 
 // K8s returns the Kubernetes GetOptions. Nil stays nil.
 func (o *GetOptions) K8s() *metav1.GetOptions { return (*metav1.GetOptions)(o) }
+
+// K8sOrZero returns the Kubernetes GetOptions, or a new zero value for nil.
+func (o *GetOptions) K8sOrZero() *metav1.GetOptions {
+	if o == nil {
+		return &metav1.GetOptions{}
+	}
+	return o.K8s()
+}
 
 func (*GetOptions) ProtoMessage() {}
 
@@ -107,6 +131,14 @@ func ListOptionsFrom(o *metav1.ListOptions) *ListOptions { return (*ListOptions)
 // K8s returns the Kubernetes ListOptions. Nil stays nil.
 func (o *ListOptions) K8s() *metav1.ListOptions { return (*metav1.ListOptions)(o) }
 
+// K8sOrZero returns the Kubernetes ListOptions, or a new zero value for nil.
+func (o *ListOptions) K8sOrZero() *metav1.ListOptions {
+	if o == nil {
+		return &metav1.ListOptions{}
+	}
+	return o.K8s()
+}
+
 func (*ListOptions) ProtoMessage() {}
 
 func (o *ListOptions) Reset() { *o = ListOptions{} }
@@ -128,6 +160,14 @@ func TimeFrom(o *metav1.Time) *Time { return (*Time)(o) }
 
 // K8s returns the Kubernetes Time. Nil stays nil.
 func (o *Time) K8s() *metav1.Time { return (*metav1.Time)(o) }
+
+// K8sOrZero returns the Kubernetes Time, or a new zero value for nil.
+func (o *Time) K8sOrZero() *metav1.Time {
+	if o == nil {
+		return &metav1.Time{}
+	}
+	return o.K8s()
+}
 
 func (*Time) ProtoMessage() {}
 
@@ -166,6 +206,14 @@ func EventFrom(o *corev1.Event) *Event { return (*Event)(o) }
 // K8s returns the Kubernetes Event. Nil stays nil.
 func (o *Event) K8s() *corev1.Event { return (*corev1.Event)(o) }
 
+// K8sOrZero returns the Kubernetes Event, or a new zero value for nil.
+func (o *Event) K8sOrZero() *corev1.Event {
+	if o == nil {
+		return &corev1.Event{}
+	}
+	return o.K8s()
+}
+
 func (*Event) ProtoMessage() {}
 
 func (o *Event) Reset() { *o = Event{} }
@@ -198,6 +246,14 @@ func PodLogOptionsFrom(o *corev1.PodLogOptions) *PodLogOptions { return (*PodLog
 
 // K8s returns the Kubernetes PodLogOptions. Nil stays nil.
 func (o *PodLogOptions) K8s() *corev1.PodLogOptions { return (*corev1.PodLogOptions)(o) }
+
+// K8sOrZero returns the Kubernetes PodLogOptions, or a new zero value for nil.
+func (o *PodLogOptions) K8sOrZero() *corev1.PodLogOptions {
+	if o == nil {
+		return &corev1.PodLogOptions{}
+	}
+	return o.K8s()
+}
 
 func (*PodLogOptions) ProtoMessage() {}
 

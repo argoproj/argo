@@ -103,10 +103,7 @@ func WorkflowLogs(ctx context.Context, wfClient versioned.Interface, kubeClient 
 	var wg sync.WaitGroup
 	// A non-blocking channel for log entries to go down.
 	unsortedEntries := make(chan logEntry, 128)
-	logOptions := req.GetLogOptions().K8s()
-	if logOptions == nil {
-		logOptions = &corev1.PodLogOptions{}
-	}
+	logOptions := req.GetLogOptions().K8sOrZero()
 	logger.WithField("options", logOptions).Debug(ctx, "Log options")
 
 	// make a copy of requested log options and set timestamps to true, so they can be parsed out later

@@ -98,10 +98,7 @@ func (s *sensorServer) SensorsLogs(in *sensorpkg.SensorsLogsRequest, svr sensorp
 
 func (s *sensorServer) WatchSensors(in *sensorpkg.ListSensorsRequest, srv sensorpkg.SensorService_WatchSensorsServer) error {
 	ctx := srv.Context()
-	listOptions := metav1.ListOptions{}
-	if in.ListOptions != nil {
-		listOptions = *in.ListOptions.K8s()
-	}
+	listOptions := *in.ListOptions.K8sOrZero()
 	eventSourceInterface := auth.GetEventsClient(ctx).ArgoprojV1alpha1().Sensors(in.Namespace)
 	watcher, err := eventSourceInterface.Watch(ctx, listOptions)
 	if err != nil {
