@@ -239,8 +239,8 @@ schema = 3
     version = "v0.2.1"
     hash = "sha256-XQdg/tnn5uKNzUc/dMmoIS9wgarx7SxaqZ5uJ9ZglA0="
   [mod."github.com/coreos/go-oidc/v3"]
-    version = "v3.21.0"
-    hash = "sha256-K2gE3Z7PPJU+EWcgAXxn/RlOtBVDJZXkruZOt58JllQ="
+    version = "v3.22.0"
+    hash = "sha256-wmZEIo5YG3ScpC8rngclUosG+JBocBqfA/kfZPjFgek="
   [mod."github.com/cpuguy83/dockercfg"]
     version = "v0.3.2"
     hash = "sha256-Jm0B99cXSJwMT53P0C6rhqDnZUykZXMVTdlvDrDvrxQ="
