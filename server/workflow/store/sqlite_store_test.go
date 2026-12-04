@@ -234,6 +234,42 @@ func TestStoreOperation(t *testing.T) {
 	})
 }
 
+// A write whose COMMIT fails returns the error and leaves no rows behind.
+func TestStoreCommitFailure(t *testing.T) {
+	writes := map[string]func(*SQLiteStore, *wfv1.Workflow) error{
+		"Add":     func(s *SQLiteStore, wf *wfv1.Workflow) error { return s.Add(wf) },
+		"Update":  func(s *SQLiteStore, wf *wfv1.Workflow) error { return s.Update(wf) },
+		"Replace": func(s *SQLiteStore, wf *wfv1.Workflow) error { return s.Replace([]any{wf}, "1") },
+	}
+	for name, write := range writes {
+		t.Run(name, func(t *testing.T) {
+			ctx := logging.TestContext(t.Context())
+			store, err := NewSQLiteStore(instanceid.NewService("my-instanceid"))
+			require.NoError(t, err)
+			// The trigger's orphan row breaks a deferred foreign key: the write
+			// itself succeeds and only COMMIT fails.
+			require.NoError(t, sqlitex.ExecuteScript(store.conn, `
+create table commit_guard (uid varchar(128) references argo_workflows (uid) deferrable initially deferred);
+create trigger orphan_guard after insert on argo_workflows begin
+  insert into commit_guard (uid) values ('missing');
+end;`, nil))
+			countWorkflows := func() int64 {
+				n, err := store.CountWorkflows(ctx, "argo", "", "", "", metav1.ListOptions{})
+				require.NoError(t, err)
+				return n
+			}
+			wf := generateWorkflow(time.Now(), 0)
+
+			require.Error(t, write(store, wf))
+			assert.Equal(t, int64(0), countWorkflows(), "the failed transaction is rolled back")
+
+			require.NoError(t, sqlitex.ExecuteTransient(store.conn, "drop trigger orphan_guard", nil))
+			require.NoError(t, write(store, wf))
+			assert.Equal(t, int64(1), countWorkflows())
+		})
+	}
+}
+
 func generateWorkflow(now time.Time, uid int) *wfv1.Workflow {
 	ts := now.Add(-24 * time.Duration(uid) * time.Hour)
 	return &wfv1.Workflow{ObjectMeta: metav1.ObjectMeta{
