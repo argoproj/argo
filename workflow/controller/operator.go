@@ -3678,7 +3678,10 @@ func (woc *wfOperationCtx) buildLocalScope(scope *wfScope, ref varkeys.NodeRefKe
 	if node.Phase != "" {
 		ref.Status.Set(scope.scope, string(node.Phase), name)
 	}
-	if node.HostNodeName != "" {
+	if node.HostNodeName != "" || node.Phase == wfv1.NodeSkipped || node.Phase == wfv1.NodeOmitted {
+		// A skipped or omitted node never ran on a host, but the validator
+		// still accepts the reference, so give it an empty value rather than
+		// leave the reader waiting forever.
 		ref.HostNodeName.Set(scope.scope, node.HostNodeName, name)
 	}
 	woc.addNodeOutputsToLocalScope(ref, name, node.Outputs, scope)
