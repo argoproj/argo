@@ -1543,9 +1543,14 @@ func (woc *wfOperationCtx) failNodesWithoutCreatedPodsAfterDeadlineOrShutdown(ct
 			}
 			// fail retry wrapper nodes whose children are all fulfilled but the wrapper
 			// itself was left Running because processNodeRetries returned early while a
-			// child pod was still running at the moment of shutdown
+			// child pod was still running at the moment of shutdown.
+			// childrenFulfilled only looks at the leaves, so the last attempt must be
+			// fulfilled too: an attempt that is a Steps or DAG node is only completed
+			// (and its daemons stopped) when the wrapper executes it again, which
+			// never happens once the wrapper is failed here.
 			if node.Type == wfv1.NodeTypeRetry {
-				if woc.childrenFulfilled(&node) {
+				_, lastAttempt := getChildNodeIdsAndLastRetriedNode(&node, nodes)
+				if (lastAttempt == nil || lastAttempt.Fulfilled()) && woc.childrenFulfilled(&node) {
 					message := fmt.Sprintf("Stopped with strategy '%s'", woc.GetShutdownStrategy())
 					woc.markNodePhase(ctx, node.Name, wfv1.NodeFailed, message)
 					continue
