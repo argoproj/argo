@@ -15,20 +15,19 @@ go get github.com/argoproj/argo-workflows/v4@latest
 - Go 1.24 or later
 - Kubernetes 1.28+ (if using Kubernetes client)
 - Argo Workflows v4.0+ installed in your cluster
-- If you use the Argo Server client (`pkg/apiclient`) from v4.2 or later: Kubernetes client libraries (`k8s.io/*`) v0.35, and the `kubernetes_protomessage_one_more_release` build tag, as described in [Building programs that use the Argo Server client](#building-programs-that-use-the-argo-server-client)
+- If you use the Argo Server client (`pkg/apiclient`) from v4.2 or later: Kubernetes client libraries (`k8s.io/*`) v0.35, as described in [Building programs that use the Argo Server client](#building-programs-that-use-the-argo-server-client)
 
 ### Building programs that use the Argo Server client
 
-From v4.2, the Argo Server client (`github.com/argoproj/argo-workflows/v4/pkg/apiclient`) needs two things from your build:
+From v4.2, each Argo release's Argo Server client (`github.com/argoproj/argo-workflows/v4/pkg/apiclient`) compiles against exactly one minor version of `k8s.io/api` and `k8s.io/apimachinery`: v0.35 in v4.2.
+Keep them, and the `k8s.io/*` modules that require them such as `k8s.io/client-go`, at that version.
+The `k8sproto` types described below have exactly the fields of the Kubernetes types of that version, so they don't compile against a version that adds or removes a field: for example, `k8s.io/apimachinery` v0.36 adds `ListOptions.ShardSelector`.
 
-- Keep the Kubernetes client libraries (`k8s.io/api`, `k8s.io/apimachinery`, `k8s.io/client-go` and the other `k8s.io/*` modules) at v0.35.
-  `pkg/apiclient` does not compile against `k8s.io/client-go` v0.36.
-- Build with the `kubernetes_protomessage_one_more_release` build tag, for example `go build -tags=kubernetes_protomessage_one_more_release ./...`.
-  Pass the same tag to `go test` and `go run`, and add it to the build flags of your editor or `gopls`.
-
-The API messages embed Kubernetes types, and the protobuf runtime needs those types' `ProtoMessage()` methods to marshal them.
-The `k8s.io/*` v0.35 modules only include these methods when the build tag is set, and v0.36 removes them, so the tag only works with v0.35.
-Without the tag, your program panics at startup with `pkg/apiclient cannot marshal Kubernetes types`.
+Request and response fields that carry a Kubernetes type, such as `ListOptions`, use the type of the same name from `github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto`.
+Each has the same fields as the Kubernetes type, so `opts.Limit` reads directly.
+Convert with `k8sproto.<Type>From(...)` and `.K8s()`, for example `ListOptions: k8sproto.ListOptionsFrom(&metav1.ListOptions{Limit: 5})`.
+Both convert a pointer without copying, so the result shares memory with the value it came from: changing the result of `.K8s()` changes the request.
+`.K8sOrZero()` is `.K8s()` but returns a new empty value instead of nil when the field is unset.
 
 ## Quick Start
 
@@ -606,9 +605,9 @@ err = wfClient.DeleteCollection(ctx, metav1.DeleteOptions{}, metav1.ListOptions{
 	fmt.Printf("\nListing recent workflows in namespace '%s'...\n", *namespace)
 	list, err := serviceClient.ListWorkflows(ctx, &workflowpkg.WorkflowListRequest{
 		Namespace: *namespace,
-		ListOptions: &metav1.ListOptions{
+		ListOptions: k8sproto.ListOptionsFrom(&metav1.ListOptions{
 			Limit: 5,
-		},
+		}),
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error listing workflows: %v\n", err)

@@ -8,11 +8,10 @@ package sensor
 
 import (
 	v1alpha1 "github.com/argoproj/argo-events/pkg/apis/events/v1alpha1"
+	k8sproto "github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
-	v11 "k8s.io/api/core/v1"
-	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -28,7 +27,7 @@ const (
 type ListSensorsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	ListOptions   *v1.ListOptions        `protobuf:"bytes,2,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
+	ListOptions   *k8sproto.ListOptions  `protobuf:"bytes,2,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -70,7 +69,7 @@ func (x *ListSensorsRequest) GetNamespace() string {
 	return ""
 }
 
-func (x *ListSensorsRequest) GetListOptions() *v1.ListOptions {
+func (x *ListSensorsRequest) GetListOptions() *k8sproto.ListOptions {
 	if x != nil {
 		return x.ListOptions
 	}
@@ -78,10 +77,10 @@ func (x *ListSensorsRequest) GetListOptions() *v1.ListOptions {
 }
 
 type CreateSensorRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	Sensor        *v1alpha1.Sensor       `protobuf:"bytes,2,opt,name=sensor,proto3" json:"sensor,omitempty"`
-	CreateOptions *v1.CreateOptions      `protobuf:"bytes,3,opt,name=createOptions,proto3" json:"createOptions,omitempty"`
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Namespace     string                  `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Sensor        *v1alpha1.Sensor        `protobuf:"bytes,2,opt,name=sensor,proto3" json:"sensor,omitempty"`
+	CreateOptions *k8sproto.CreateOptions `protobuf:"bytes,3,opt,name=createOptions,proto3" json:"createOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -130,7 +129,7 @@ func (x *CreateSensorRequest) GetSensor() *v1alpha1.Sensor {
 	return nil
 }
 
-func (x *CreateSensorRequest) GetCreateOptions() *v1.CreateOptions {
+func (x *CreateSensorRequest) GetCreateOptions() *k8sproto.CreateOptions {
 	if x != nil {
 		return x.CreateOptions
 	}
@@ -141,7 +140,7 @@ type GetSensorRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Namespace     string                 `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	GetOptions    *v1.GetOptions         `protobuf:"bytes,3,opt,name=getOptions,proto3" json:"getOptions,omitempty"`
+	GetOptions    *k8sproto.GetOptions   `protobuf:"bytes,3,opt,name=getOptions,proto3" json:"getOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -190,7 +189,7 @@ func (x *GetSensorRequest) GetNamespace() string {
 	return ""
 }
 
-func (x *GetSensorRequest) GetGetOptions() *v1.GetOptions {
+func (x *GetSensorRequest) GetGetOptions() *k8sproto.GetOptions {
 	if x != nil {
 		return x.GetOptions
 	}
@@ -258,10 +257,10 @@ func (x *UpdateSensorRequest) GetSensor() *v1alpha1.Sensor {
 }
 
 type DeleteSensorRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Namespace     string                 `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	DeleteOptions *v1.DeleteOptions      `protobuf:"bytes,3,opt,name=deleteOptions,proto3" json:"deleteOptions,omitempty"`
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Name          string                  `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Namespace     string                  `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	DeleteOptions *k8sproto.DeleteOptions `protobuf:"bytes,3,opt,name=deleteOptions,proto3" json:"deleteOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -310,7 +309,7 @@ func (x *DeleteSensorRequest) GetNamespace() string {
 	return ""
 }
 
-func (x *DeleteSensorRequest) GetDeleteOptions() *v1.DeleteOptions {
+func (x *DeleteSensorRequest) GetDeleteOptions() *k8sproto.DeleteOptions {
 	if x != nil {
 		return x.DeleteOptions
 	}
@@ -361,8 +360,8 @@ type SensorsLogsRequest struct {
 	// optional - only return entries for this trigger
 	TriggerName string `protobuf:"bytes,3,opt,name=triggerName,proto3" json:"triggerName,omitempty"`
 	// option - only return entries where `msg` contains this regular expressions
-	Grep          string             `protobuf:"bytes,4,opt,name=grep,proto3" json:"grep,omitempty"`
-	PodLogOptions *v11.PodLogOptions `protobuf:"bytes,5,opt,name=podLogOptions,proto3" json:"podLogOptions,omitempty"`
+	Grep          string                  `protobuf:"bytes,4,opt,name=grep,proto3" json:"grep,omitempty"`
+	PodLogOptions *k8sproto.PodLogOptions `protobuf:"bytes,5,opt,name=podLogOptions,proto3" json:"podLogOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -425,7 +424,7 @@ func (x *SensorsLogsRequest) GetGrep() string {
 	return ""
 }
 
-func (x *SensorsLogsRequest) GetPodLogOptions() *v11.PodLogOptions {
+func (x *SensorsLogsRequest) GetPodLogOptions() *k8sproto.PodLogOptions {
 	if x != nil {
 		return x.PodLogOptions
 	}
@@ -438,10 +437,10 @@ type LogEntry struct {
 	Namespace  string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
 	SensorName string                 `protobuf:"bytes,2,opt,name=sensorName,proto3" json:"sensorName,omitempty"`
 	// optional - any trigger name
-	TriggerName string   `protobuf:"bytes,3,opt,name=triggerName,proto3" json:"triggerName,omitempty"`
-	Level       string   `protobuf:"bytes,5,opt,name=level,proto3" json:"level,omitempty"`
-	Time        *v1.Time `protobuf:"bytes,6,opt,name=time,proto3" json:"time,omitempty"`
-	Msg         string   `protobuf:"bytes,7,opt,name=msg,proto3" json:"msg,omitempty"`
+	TriggerName string         `protobuf:"bytes,3,opt,name=triggerName,proto3" json:"triggerName,omitempty"`
+	Level       string         `protobuf:"bytes,5,opt,name=level,proto3" json:"level,omitempty"`
+	Time        *k8sproto.Time `protobuf:"bytes,6,opt,name=time,proto3" json:"time,omitempty"`
+	Msg         string         `protobuf:"bytes,7,opt,name=msg,proto3" json:"msg,omitempty"`
 	// optional - trigger dependency name
 	DependencyName string `protobuf:"bytes,8,opt,name=dependencyName,proto3" json:"dependencyName,omitempty"`
 	// optional - Cloud Event context
@@ -508,7 +507,7 @@ func (x *LogEntry) GetLevel() string {
 	return ""
 }
 
-func (x *LogEntry) GetTime() *v1.Time {
+func (x *LogEntry) GetTime() *k8sproto.Time {
 	if x != nil {
 		return x.Time
 	}
@@ -658,23 +657,23 @@ func file_pkg_apiclient_sensor_sensor_proto_rawDescGZIP() []byte {
 
 var file_pkg_apiclient_sensor_sensor_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_pkg_apiclient_sensor_sensor_proto_goTypes = []any{
-	(*ListSensorsRequest)(nil),   // 0: sensor.ListSensorsRequest
-	(*CreateSensorRequest)(nil),  // 1: sensor.CreateSensorRequest
-	(*GetSensorRequest)(nil),     // 2: sensor.GetSensorRequest
-	(*UpdateSensorRequest)(nil),  // 3: sensor.UpdateSensorRequest
-	(*DeleteSensorRequest)(nil),  // 4: sensor.DeleteSensorRequest
-	(*DeleteSensorResponse)(nil), // 5: sensor.DeleteSensorResponse
-	(*SensorsLogsRequest)(nil),   // 6: sensor.SensorsLogsRequest
-	(*LogEntry)(nil),             // 7: sensor.LogEntry
-	(*SensorWatchEvent)(nil),     // 8: sensor.SensorWatchEvent
-	(*v1.ListOptions)(nil),       // 9: k8s.io.apimachinery.pkg.apis.meta.v1.ListOptions
-	(*v1alpha1.Sensor)(nil),      // 10: github.com.argoproj.argo_events.pkg.apis.events.v1alpha1.Sensor
-	(*v1.CreateOptions)(nil),     // 11: k8s.io.apimachinery.pkg.apis.meta.v1.CreateOptions
-	(*v1.GetOptions)(nil),        // 12: k8s.io.apimachinery.pkg.apis.meta.v1.GetOptions
-	(*v1.DeleteOptions)(nil),     // 13: k8s.io.apimachinery.pkg.apis.meta.v1.DeleteOptions
-	(*v11.PodLogOptions)(nil),    // 14: k8s.io.api.core.v1.PodLogOptions
-	(*v1.Time)(nil),              // 15: k8s.io.apimachinery.pkg.apis.meta.v1.Time
-	(*v1alpha1.SensorList)(nil),  // 16: github.com.argoproj.argo_events.pkg.apis.events.v1alpha1.SensorList
+	(*ListSensorsRequest)(nil),     // 0: sensor.ListSensorsRequest
+	(*CreateSensorRequest)(nil),    // 1: sensor.CreateSensorRequest
+	(*GetSensorRequest)(nil),       // 2: sensor.GetSensorRequest
+	(*UpdateSensorRequest)(nil),    // 3: sensor.UpdateSensorRequest
+	(*DeleteSensorRequest)(nil),    // 4: sensor.DeleteSensorRequest
+	(*DeleteSensorResponse)(nil),   // 5: sensor.DeleteSensorResponse
+	(*SensorsLogsRequest)(nil),     // 6: sensor.SensorsLogsRequest
+	(*LogEntry)(nil),               // 7: sensor.LogEntry
+	(*SensorWatchEvent)(nil),       // 8: sensor.SensorWatchEvent
+	(*k8sproto.ListOptions)(nil),   // 9: k8s.io.apimachinery.pkg.apis.meta.v1.ListOptions
+	(*v1alpha1.Sensor)(nil),        // 10: github.com.argoproj.argo_events.pkg.apis.events.v1alpha1.Sensor
+	(*k8sproto.CreateOptions)(nil), // 11: k8s.io.apimachinery.pkg.apis.meta.v1.CreateOptions
+	(*k8sproto.GetOptions)(nil),    // 12: k8s.io.apimachinery.pkg.apis.meta.v1.GetOptions
+	(*k8sproto.DeleteOptions)(nil), // 13: k8s.io.apimachinery.pkg.apis.meta.v1.DeleteOptions
+	(*k8sproto.PodLogOptions)(nil), // 14: k8s.io.api.core.v1.PodLogOptions
+	(*k8sproto.Time)(nil),          // 15: k8s.io.apimachinery.pkg.apis.meta.v1.Time
+	(*v1alpha1.SensorList)(nil),    // 16: github.com.argoproj.argo_events.pkg.apis.events.v1alpha1.SensorList
 }
 var file_pkg_apiclient_sensor_sensor_proto_depIdxs = []int32{
 	9,  // 0: sensor.ListSensorsRequest.listOptions:type_name -> k8s.io.apimachinery.pkg.apis.meta.v1.ListOptions

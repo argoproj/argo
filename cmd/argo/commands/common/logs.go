@@ -11,6 +11,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	workflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	"github.com/argoproj/argo-workflows/v4/util/logging"
@@ -80,7 +81,7 @@ func streamWorkflowLogs(ctx context.Context, serviceClient workflowpkg.WorkflowS
 		Name:       workflow,
 		Namespace:  namespace,
 		PodName:    podName,
-		LogOptions: logOptions,
+		LogOptions: k8sproto.PodLogOptionsFrom(logOptions),
 		Selector:   selector,
 		Grep:       grep,
 	})

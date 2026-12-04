@@ -1,16 +1,5 @@
 export SHELL:=bash
 export SHELLOPTS:=$(if $(SHELLOPTS),$(SHELLOPTS):)pipefail:errexit
-# Kubernetes v1.35 (k8s.io/* v0.35) moved ProtoMessage() behind this build tag;
-# k8s v1.36 removes it entirely. With the tag, k8s types keep satisfying
-# protoiface.MessageV1, so the protoadapt legacy bridge works. This export only
-# reaches builds driven through make — plain `go build`/`go test`/gopls get no
-# tag and instead rely on the patched vendor tree from hack/vendor-patches.sh
-# (which `make vendor` maintains; plain `go mod vendor` silently reverts it).
-# Module consumers of pkg/apiclient get neither: see the compatibility probe in
-# pkg/apiclient/protocompat.go and docs/upgrading.md.
-# Note: because Go takes the last -tags flag, a caller-supplied GOFLAGS=-tags=x
-# is overridden by this append for make-driven builds.
-export GOFLAGS += -tags=kubernetes_protomessage_one_more_release
 
 .PHONY: help
 help: ## Showcase the help instructions for all documented `make` commands (not an exhaustive list)
@@ -249,7 +238,6 @@ proto-vendor: proto_vendor
 .PHONY: vendor
 vendor:
 	go mod vendor
-	hack/vendor-patches.sh
 override LDFLAGS += \
   -X github.com/argoproj/argo-workflows/v4.version=$(VERSION) \
   -X github.com/argoproj/argo-workflows/v4.buildDate=$(BUILD_DATE) \
@@ -313,6 +301,11 @@ vendor/modules.txt: go.mod go.sum
 # _.primary/_.secondary.swagger.json are not built via protoc, so are excluded.
 $(filter-out pkg/apiclient/_.%,$(SWAGGER_FILES)) pkg/apiclient/artifact/artifact.swagger.json: vendor/modules.txt
 
+# The Kubernetes types embedded in API messages are generated as Go types in
+# pkg/apiclient/k8sproto, which the protobuf runtime can marshal; see its doc.go.
+K8SPROTO_GO_PKG := github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto
+K8SPROTO_MAP    := Mk8s.io/apimachinery/pkg/apis/meta/v1/generated.proto=$(K8SPROTO_GO_PKG),Mk8s.io/api/core/v1/generated.proto=$(K8SPROTO_GO_PKG)
+
 # protoc,my.proto
 define protoc
 	# protoc $(1)
@@ -328,7 +321,7 @@ define protoc
       -I /usr/local/include \
       -I $(CURDIR) \
       -I $(CURDIR)/proto_vendor \
-      --go_out=paths=source_relative:. \
+      --go_out=paths=source_relative,$(K8SPROTO_MAP):. \
       --go-grpc_out=require_unimplemented_servers=false,paths=source_relative:. \
       --grpc-gateway_out=paths=source_relative:. \
       --openapiv2_out=openapi_naming_strategy=fqn:. \
@@ -477,7 +470,12 @@ endif
 endif
 
 .PHONY: types
-types: check-pwd pkg/apis/workflow/v1alpha1/generated.proto pkg/apis/workflow/v1alpha1/openapi_generated.go pkg/apis/workflow/v1alpha1/zz_generated.deepcopy.go
+types: check-pwd pkg/apiclient/k8sproto/zz_generated.k8sproto.go pkg/apis/workflow/v1alpha1/generated.proto pkg/apis/workflow/v1alpha1/openapi_generated.go pkg/apis/workflow/v1alpha1/zz_generated.deepcopy.go
+
+# The wrappers mirror the vendored Kubernetes types, so regenerate them before
+# anything compiles pkg/apiclient against new k8s.io/* versions.
+pkg/apiclient/k8sproto/zz_generated.k8sproto.go: hack/k8sprotogen/main.go vendor/modules.txt
+	cd pkg/apiclient/k8sproto && go generate .
 
 .PHONY: swagger
 swagger: \

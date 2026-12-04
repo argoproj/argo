@@ -8,11 +8,10 @@ package eventsource
 
 import (
 	v1alpha1 "github.com/argoproj/argo-events/pkg/apis/events/v1alpha1"
+	k8sproto "github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
-	v11 "k8s.io/api/core/v1"
-	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -132,7 +131,7 @@ func (x *GetEventSourceRequest) GetNamespace() string {
 type ListEventSourcesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	ListOptions   *v1.ListOptions        `protobuf:"bytes,2,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
+	ListOptions   *k8sproto.ListOptions  `protobuf:"bytes,2,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -174,7 +173,7 @@ func (x *ListEventSourcesRequest) GetNamespace() string {
 	return ""
 }
 
-func (x *ListEventSourcesRequest) GetListOptions() *v1.ListOptions {
+func (x *ListEventSourcesRequest) GetListOptions() *k8sproto.ListOptions {
 	if x != nil {
 		return x.ListOptions
 	}
@@ -182,10 +181,10 @@ func (x *ListEventSourcesRequest) GetListOptions() *v1.ListOptions {
 }
 
 type DeleteEventSourceRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Namespace     string                 `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	DeleteOptions *v1.DeleteOptions      `protobuf:"bytes,3,opt,name=deleteOptions,proto3" json:"deleteOptions,omitempty"`
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Name          string                  `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Namespace     string                  `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	DeleteOptions *k8sproto.DeleteOptions `protobuf:"bytes,3,opt,name=deleteOptions,proto3" json:"deleteOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -234,7 +233,7 @@ func (x *DeleteEventSourceRequest) GetNamespace() string {
 	return ""
 }
 
-func (x *DeleteEventSourceRequest) GetDeleteOptions() *v1.DeleteOptions {
+func (x *DeleteEventSourceRequest) GetDeleteOptions() *k8sproto.DeleteOptions {
 	if x != nil {
 		return x.DeleteOptions
 	}
@@ -311,8 +310,8 @@ type EventSourcesLogsRequest struct {
 	// optional - only return entries for this event name (e.g. `example`)
 	EventName string `protobuf:"bytes,4,opt,name=eventName,proto3" json:"eventName,omitempty"`
 	// optional - only return entries where `msg` matches this regular expression
-	Grep          string             `protobuf:"bytes,5,opt,name=grep,proto3" json:"grep,omitempty"`
-	PodLogOptions *v11.PodLogOptions `protobuf:"bytes,6,opt,name=podLogOptions,proto3" json:"podLogOptions,omitempty"`
+	Grep          string                  `protobuf:"bytes,5,opt,name=grep,proto3" json:"grep,omitempty"`
+	PodLogOptions *k8sproto.PodLogOptions `protobuf:"bytes,6,opt,name=podLogOptions,proto3" json:"podLogOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -382,7 +381,7 @@ func (x *EventSourcesLogsRequest) GetGrep() string {
 	return ""
 }
 
-func (x *EventSourcesLogsRequest) GetPodLogOptions() *v11.PodLogOptions {
+func (x *EventSourcesLogsRequest) GetPodLogOptions() *k8sproto.PodLogOptions {
 	if x != nil {
 		return x.PodLogOptions
 	}
@@ -397,10 +396,10 @@ type LogEntry struct {
 	// optional - the event source type (e.g. `webhook`)
 	EventSourceType string `protobuf:"bytes,3,opt,name=eventSourceType,proto3" json:"eventSourceType,omitempty"`
 	// optional - the event name (e.g. `example`)
-	EventName     string   `protobuf:"bytes,4,opt,name=eventName,proto3" json:"eventName,omitempty"`
-	Level         string   `protobuf:"bytes,5,opt,name=level,proto3" json:"level,omitempty"`
-	Time          *v1.Time `protobuf:"bytes,6,opt,name=time,proto3" json:"time,omitempty"`
-	Msg           string   `protobuf:"bytes,7,opt,name=msg,proto3" json:"msg,omitempty"`
+	EventName     string         `protobuf:"bytes,4,opt,name=eventName,proto3" json:"eventName,omitempty"`
+	Level         string         `protobuf:"bytes,5,opt,name=level,proto3" json:"level,omitempty"`
+	Time          *k8sproto.Time `protobuf:"bytes,6,opt,name=time,proto3" json:"time,omitempty"`
+	Msg           string         `protobuf:"bytes,7,opt,name=msg,proto3" json:"msg,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -470,7 +469,7 @@ func (x *LogEntry) GetLevel() string {
 	return ""
 }
 
-func (x *LogEntry) GetTime() *v1.Time {
+func (x *LogEntry) GetTime() *k8sproto.Time {
 	if x != nil {
 		return x.Time
 	}
@@ -646,10 +645,10 @@ var file_pkg_apiclient_eventsource_eventsource_proto_goTypes = []any{
 	(*EventSourceWatchEvent)(nil),      // 7: eventsource.EventSourceWatchEvent
 	(*EventSourceDeletedResponse)(nil), // 8: eventsource.EventSourceDeletedResponse
 	(*v1alpha1.EventSource)(nil),       // 9: github.com.argoproj.argo_events.pkg.apis.events.v1alpha1.EventSource
-	(*v1.ListOptions)(nil),             // 10: k8s.io.apimachinery.pkg.apis.meta.v1.ListOptions
-	(*v1.DeleteOptions)(nil),           // 11: k8s.io.apimachinery.pkg.apis.meta.v1.DeleteOptions
-	(*v11.PodLogOptions)(nil),          // 12: k8s.io.api.core.v1.PodLogOptions
-	(*v1.Time)(nil),                    // 13: k8s.io.apimachinery.pkg.apis.meta.v1.Time
+	(*k8sproto.ListOptions)(nil),       // 10: k8s.io.apimachinery.pkg.apis.meta.v1.ListOptions
+	(*k8sproto.DeleteOptions)(nil),     // 11: k8s.io.apimachinery.pkg.apis.meta.v1.DeleteOptions
+	(*k8sproto.PodLogOptions)(nil),     // 12: k8s.io.api.core.v1.PodLogOptions
+	(*k8sproto.Time)(nil),              // 13: k8s.io.apimachinery.pkg.apis.meta.v1.Time
 	(*v1alpha1.EventSourceList)(nil),   // 14: github.com.argoproj.argo_events.pkg.apis.events.v1alpha1.EventSourceList
 }
 var file_pkg_apiclient_eventsource_eventsource_proto_depIdxs = []int32{

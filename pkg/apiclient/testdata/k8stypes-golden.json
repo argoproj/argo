@@ -1,0 +1,34 @@
+{
+  "CreateOptions": {
+    "proto": "0a046172676f2a130a03416c6c1a046172676f2206537472696374",
+    "json": "{\"namespace\":\"argo\",\"createOptions\":{\"dryRun\":[\"All\"],\"fieldManager\":\"argo\",\"fieldValidation\":\"Strict\"}}"
+  },
+  "DeleteOptions": {
+    "proto": "0a02776612046172676f1a1e080012090a0375696412023536220a466f726567726f756e642a03416c6c",
+    "json": "{\"name\":\"wf\",\"namespace\":\"argo\",\"deleteOptions\":{\"gracePeriodSeconds\":0,\"preconditions\":{\"uid\":\"uid\",\"resourceVersion\":\"56\"},\"propagationPolicy\":\"Foreground\",\"dryRun\":[\"All\"]}}"
+  },
+  "Event": {
+    "proto": "0a0541444445441289010a1e0a02657612001a046172676f22002a0032003800420808a5ebdcca061000121c0a08576f726b666c6f7712046172676f1a02776622002a0032003a001a0f576f726b666c6f7752756e6e696e67220c313030252072756e6e696e672a040a001200320808a5ebdcca0610003a0808a5ebdcca06100040024a064e6f726d616c5200620072007a00",
+    "json": "{\"type\":\"ADDED\",\"object\":{\"metadata\":{\"name\":\"ev\",\"namespace\":\"argo\",\"creationTimestamp\":\"2026-01-02T03:04:05Z\"},\"involvedObject\":{\"kind\":\"Workflow\",\"namespace\":\"argo\",\"name\":\"wf\"},\"reason\":\"WorkflowRunning\",\"message\":\"100% running\",\"source\":{},\"firstTimestamp\":\"2026-01-02T03:04:05Z\",\"lastTimestamp\":\"2026-01-02T03:04:05Z\",\"count\":2,\"type\":\"Normal\",\"eventTime\":null,\"reportingComponent\":\"\",\"reportingInstance\":\"\"}}"
+  },
+  "GetOptions": {
+    "proto": "0a02776612046172676f1a040a023334",
+    "json": "{\"name\":\"wf\",\"namespace\":\"argo\",\"getOptions\":{\"resourceVersion\":\"34\"}}"
+  },
+  "ListOptions": {
+    "proto": "0a046172676f12390a03613d62120f6d657461646174612e6e616d653d78180122023132281e38054205746f6b656e4801520c4e6f744f6c6465725468616e5801",
+    "json": "{\"namespace\":\"argo\",\"listOptions\":{\"labelSelector\":\"a=b\",\"fieldSelector\":\"metadata.name=x\",\"watch\":true,\"allowWatchBookmarks\":true,\"resourceVersion\":\"12\",\"resourceVersionMatch\":\"NotOlderThan\",\"timeoutSeconds\":30,\"limit\":5,\"continue\":\"token\",\"sendInitialEvents\":true}}"
+  },
+  "PodLogOptions": {
+    "proto": "0a02776612046172676f22270a046d61696e10011801203c2a0808a5ebdcca0610003001380a408008480052065374646f7574",
+    "json": "{\"name\":\"wf\",\"namespace\":\"argo\",\"logOptions\":{\"container\":\"main\",\"follow\":true,\"previous\":true,\"sinceSeconds\":60,\"sinceTime\":\"2026-01-02T03:04:05Z\",\"timestamps\":true,\"tailLines\":10,\"limitBytes\":1024,\"stream\":\"Stdout\"}}"
+  },
+  "Time": {
+    "proto": "0a046172676f320808a5ebdcca0610003a0568656c6c6f",
+    "json": "{\"namespace\":\"argo\",\"time\":\"2026-01-02T03:04:05Z\",\"msg\":\"hello\"}"
+  },
+  "ZeroTime": {
+    "proto": "0a046172676f3200",
+    "json": "{\"namespace\":\"argo\",\"time\":null}"
+  }
+}
