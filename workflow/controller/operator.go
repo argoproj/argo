@@ -4601,9 +4601,7 @@ func setPodNameParams(params map[string]string, podName string) {
 }
 
 func (woc *wfOperationCtx) getServiceAccountTokenName(ctx context.Context, name string) (string, error) {
-	if name == "" {
-		name = "default"
-	}
+	name = effectiveServiceAccountName(name)
 	account, err := woc.controller.kubeclientset.CoreV1().ServiceAccounts(woc.wf.Namespace).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		return "", err

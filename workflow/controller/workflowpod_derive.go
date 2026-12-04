@@ -275,6 +275,16 @@ func (sa podServiceAccount) applyTo(spec *apiv1.PodSpec) {
 	}
 }
 
+// effectiveServiceAccountName is the service account a pod whose
+// serviceAccountName is name runs as: the namespace's default service account
+// when name is empty.
+func effectiveServiceAccountName(name string) string {
+	if name == "" {
+		return "default"
+	}
+	return name
+}
+
 // executorServiceAccountName resolves the service account the executor
 // containers run as: the template's executor SA takes precedence over the
 // workflow-level executor SA. Returns "" when neither is set.

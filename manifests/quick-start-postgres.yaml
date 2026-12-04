@@ -136823,6 +136823,8 @@ spec:
                     x-kubernetes-list-type: atomic
                   executorServiceAccountName:
                     type: string
+                  executorUsesPodServiceAccount:
+                    type: boolean
                   initialReplicas:
                     format: int32
                     type: integer

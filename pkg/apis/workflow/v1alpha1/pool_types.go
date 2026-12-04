@@ -69,11 +69,18 @@ type PoolSpec struct {
 	AutomountServiceAccountToken *bool `json:"automountServiceAccountToken,omitempty" protobuf:"varint,7,opt,name=automountServiceAccountToken"`
 
 	// ExecutorServiceAccountName is the resolved service account the worker
-	// container runs as, set when the executor runs as its own service account.
-	// The pool controller mints short-lived tokens for it, which only the
-	// worker container mounts.
+	// container runs as, set when the executor runs as a service account other
+	// than the pod's. The pool controller mints short-lived tokens for it,
+	// which only the worker container mounts.
 	// +optional
 	ExecutorServiceAccountName string `json:"executorServiceAccountName,omitempty" protobuf:"bytes,8,opt,name=executorServiceAccountName"`
+
+	// ExecutorUsesPodServiceAccount is set when the executor's service account
+	// is the pod's own. The worker container then mounts a token of the pod's
+	// account that the kubelet issues, whether or not the pod's token is
+	// automounted, and the pool controller mints none.
+	// +optional
+	ExecutorUsesPodServiceAccount bool `json:"executorUsesPodServiceAccount,omitempty" protobuf:"varint,23,opt,name=executorUsesPodServiceAccount"`
 
 	// ArtifactRepository is the selected artifact repository, with its key
 	// format as written.

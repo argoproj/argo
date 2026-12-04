@@ -5921,6 +5921,16 @@ func (m *PoolSpec) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	i--
+	if m.ExecutorUsesPodServiceAccount {
+		dAtA[i] = 1
+	} else {
+		dAtA[i] = 0
+	}
+	i--
+	dAtA[i] = 0x1
+	i--
+	dAtA[i] = 0xb8
 	i = encodeVarintGenerated(dAtA, i, uint64(m.ReleaseReserveSeconds))
 	i--
 	dAtA[i] = 0x1
@@ -12502,6 +12512,7 @@ func (m *PoolSpec) Size() (n int) {
 	n += 3
 	n += 2 + sovGenerated(uint64(m.TerminationGracePeriodSeconds))
 	n += 2 + sovGenerated(uint64(m.ReleaseReserveSeconds))
+	n += 3
 	return n
 }
 
@@ -15545,6 +15556,7 @@ func (this *PoolSpec) String() string {
 		`InitlessPod:` + fmt.Sprintf("%v", this.InitlessPod) + `,`,
 		`TerminationGracePeriodSeconds:` + fmt.Sprintf("%v", this.TerminationGracePeriodSeconds) + `,`,
 		`ReleaseReserveSeconds:` + fmt.Sprintf("%v", this.ReleaseReserveSeconds) + `,`,
+		`ExecutorUsesPodServiceAccount:` + fmt.Sprintf("%v", this.ExecutorUsesPodServiceAccount) + `,`,
 		`}`,
 	}, "")
 	return s
@@ -34662,6 +34674,26 @@ func (m *PoolSpec) Unmarshal(dAtA []byte) error {
 					break
 				}
 			}
+		case 23:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ExecutorUsesPodServiceAccount", wireType)
+			}
+			var v int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGenerated
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.ExecutorUsesPodServiceAccount = bool(v != 0)
 		default:
 			iNdEx = preIndex
 			skippy, err := skipGenerated(dAtA[iNdEx:])

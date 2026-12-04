@@ -134,6 +134,7 @@ func TestPooledObjectsRoundTrip(t *testing.T) {
 			ServiceAccountName:            "runner",
 			AutomountServiceAccountToken:  new(false),
 			ExecutorServiceAccountName:    "executor",
+			ExecutorUsesPodServiceAccount: true,
 			ArtifactRepository:            &ArtifactRepository{S3: &S3ArtifactRepository{KeyFormat: "{{workflow.name}}/{{node.taskName}}"}},
 			ArtifactSecrets:               []apiv1.SecretKeySelector{{LocalObjectReference: apiv1.LocalObjectReference{Name: "s3"}, Key: "accessKey"}},
 			ArtifactPlugins:               []PoolArtifactPlugin{{Name: "my-plugin", Image: "plugin:v1", ConnectionTimeoutSeconds: 5, Command: []string{"/plugin", "serve"}}},

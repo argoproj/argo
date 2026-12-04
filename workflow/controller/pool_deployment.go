@@ -110,8 +110,8 @@ func buildPoolDeployment(namespace, hash string, spec *wfv1.PoolSpec) (*appsv1.D
 		serviceAccountName:           spec.ServiceAccountName,
 		automountServiceAccountToken: spec.AutomountServiceAccountToken,
 	}.applyTo(&podSpec)
-	if spec.ExecutorServiceAccountName != "" {
-		podSpec.Volumes = append(podSpec.Volumes, poolExecutorTokenVolume(dispatch.PoolExecutorTokenSecretName(poolDeploymentName(spec.Name, hash))))
+	if poolWorkerMountsToken(spec) {
+		podSpec.Volumes = append(podSpec.Volumes, poolWorkerTokenVolume(spec, hash))
 	}
 
 	workerCfg := execCfg()
@@ -236,7 +236,7 @@ func poolWorkerContainer(tmpl *wfv1.Template, cfg execContainerConfig, spec *wfv
 	worker := buildExecContainer(common.WorkerContainerName, tmpl, cfg)
 	worker.Command = append([]string{"argoexec", "worker"}, logOpts...)
 	withoutWorkflowUID(worker)
-	if spec.ExecutorServiceAccountName != "" {
+	if poolWorkerMountsToken(spec) {
 		worker.VolumeMounts = append(worker.VolumeMounts, executorTokenVolumeMount())
 	}
 	worker.Env = append(worker.Env,
@@ -272,20 +272,32 @@ func poolMainContainer(tmpl *wfv1.Template, spec *wfv1.PoolSpec, argoexecPath st
 	return main, nil
 }
 
-// poolExecutorTokenVolume holds what the in-cluster config of an argoexec
-// running as the executor's service account reads: the token the pool
-// controller mints into the Secret, the cluster's CA and the namespace, which
-// a pod's legacy token Secret would hold. It is projected and mounted without
-// a subPath, so the kubelet updates the token as the pool controller
-// refreshes it.
-func poolExecutorTokenVolume(secretName string) apiv1.Volume {
+// poolWorkerMountsToken reports whether worker mounts a token of its own
+// (poolWorkerTokenVolume) rather than the pod's automounted one, as it does
+// whenever the executor has a service account.
+func poolWorkerMountsToken(spec *wfv1.PoolSpec) bool {
+	return spec.ExecutorServiceAccountName != "" || spec.ExecutorUsesPodServiceAccount
+}
+
+// poolWorkerTokenVolume holds what the in-cluster config of worker reads: its
+// token, the cluster's CA and the namespace. The token is the one the pool
+// controller mints into the pool's Secret for the executor's service account,
+// or, for an executor that runs as the pod's account, one of the pod's
+// account that the kubelet issues, so worker has it even when the pod's token
+// isn't automounted. It is projected and mounted without a subPath, so the
+// kubelet updates the token as it is refreshed.
+func poolWorkerTokenVolume(spec *wfv1.PoolSpec, hash string) apiv1.Volume {
+	token := apiv1.VolumeProjection{ServiceAccountToken: &apiv1.ServiceAccountTokenProjection{Path: apiv1.ServiceAccountTokenKey}}
+	if spec.ExecutorServiceAccountName != "" {
+		token = apiv1.VolumeProjection{Secret: &apiv1.SecretProjection{
+			LocalObjectReference: apiv1.LocalObjectReference{Name: dispatch.PoolExecutorTokenSecretName(poolDeploymentName(spec.Name, hash))},
+			Items:                []apiv1.KeyToPath{{Key: apiv1.ServiceAccountTokenKey, Path: apiv1.ServiceAccountTokenKey}},
+		}}
+	}
 	return apiv1.Volume{
 		Name: common.ServiceAccountTokenVolumeName,
 		VolumeSource: apiv1.VolumeSource{Projected: &apiv1.ProjectedVolumeSource{Sources: []apiv1.VolumeProjection{
-			{Secret: &apiv1.SecretProjection{
-				LocalObjectReference: apiv1.LocalObjectReference{Name: secretName},
-				Items:                []apiv1.KeyToPath{{Key: apiv1.ServiceAccountTokenKey, Path: apiv1.ServiceAccountTokenKey}},
-			}},
+			token,
 			{ConfigMap: &apiv1.ConfigMapProjection{
 				LocalObjectReference: apiv1.LocalObjectReference{Name: "kube-root-ca.crt"},
 				Items:                []apiv1.KeyToPath{{Key: apiv1.ServiceAccountRootCAKey, Path: apiv1.ServiceAccountRootCAKey}},

@@ -106,7 +106,16 @@ func buildPoolSpec(ctx context.Context, in *podBuilderInputs, x poolSpecExtras) 
 	}
 	spec.ServiceAccountName = sa.serviceAccountName
 	spec.AutomountServiceAccountToken = sa.automountServiceAccountToken
-	spec.ExecutorServiceAccountName = sa.executorServiceAccountName
+	// An executor that runs as the pod's own account uses a token of the pod's
+	// account, which the kubelet issues and refreshes, rather than one the pool
+	// controller mints (see poolWorkerTokenVolume).
+	switch {
+	case sa.executorServiceAccountName == "":
+	case effectiveServiceAccountName(sa.executorServiceAccountName) == effectiveServiceAccountName(sa.serviceAccountName):
+		spec.ExecutorUsesPodServiceAccount = true
+	default:
+		spec.ExecutorServiceAccountName = sa.executorServiceAccountName
+	}
 
 	spec.ArtifactSecrets = poolArtifactSecrets(tmpl, in.artifactRepository)
 	spec.ArtifactPlugins, err = poolArtifactPlugins(ctx, tmpl, in)

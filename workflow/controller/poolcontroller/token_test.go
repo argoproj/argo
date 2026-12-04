@@ -270,14 +270,21 @@ func TestExecutorTokenForbidden(t *testing.T) {
 }
 
 // TestNoExecutorTokenWithoutExecutorAccount checks that a pool without an
-// executor service account has no token Secret.
+// executor service account, or whose executor runs as the pod's account, has
+// no token Secret.
 func TestNoExecutorTokenWithoutExecutorAccount(t *testing.T) {
-	h, minted, _ := tokenHarness(t)
-	h.dispatch("node-1", poolSpec("my-pool", 1, 120))
-	h.mustReconcile(testNamespace)
-	h.cacheCreated()
-	assert.Zero(t, h.mustReconcile(testNamespace))
-	assert.NotContains(t, h.createdDeployments()[0].Annotations, common.AnnotationKeyPoolExecutorServiceAccount)
-	assert.Empty(t, h.secretActions())
-	assert.Empty(t, *minted)
+	podAccount := poolSpec("my-pool", 1, 120)
+	podAccount.ExecutorUsesPodServiceAccount = true
+	for name, spec := range map[string]*wfv1.PoolSpec{"none": poolSpec("my-pool", 1, 120), "pod account": podAccount} {
+		t.Run(name, func(t *testing.T) {
+			h, minted, _ := tokenHarness(t)
+			h.dispatch("node-1", spec)
+			h.mustReconcile(testNamespace)
+			h.cacheCreated()
+			assert.Zero(t, h.mustReconcile(testNamespace))
+			assert.NotContains(t, h.createdDeployments()[0].Annotations, common.AnnotationKeyPoolExecutorServiceAccount)
+			assert.Empty(t, h.secretActions())
+			assert.Empty(t, *minted)
+		})
+	}
 }
