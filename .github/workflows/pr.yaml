@@ -1,7 +1,9 @@
 name: PR
 
+# pull_request, not pull_request_target: the check only reads the PR title from
+# the event payload, so the read-only token fork PRs get is enough.
 on:
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - edited
