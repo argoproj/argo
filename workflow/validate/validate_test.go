@@ -3118,6 +3118,44 @@ spec:
       - "i am running"
 `
 
+func TestRetryNodeAntiAffinityType(t *testing.T) {
+	const wf = `
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: retry-affinity-
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    retryStrategy:
+      limit: 1
+      affinity:
+        nodeAntiAffinity: %s
+    container:
+      image: alpine:3.23
+`
+	tests := []struct {
+		nodeAntiAffinity string
+		wantErr          string
+	}{
+		{nodeAntiAffinity: "{}"},
+		{nodeAntiAffinity: "{type: Required}"},
+		{nodeAntiAffinity: "{type: Preferred}"},
+		{nodeAntiAffinity: "{type: preferred}", wantErr: "preferred is not a valid nodeAntiAffinity type, must be Required or Preferred"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.nodeAntiAffinity, func(t *testing.T) {
+			err := validate(logging.TestContext(t.Context()), fmt.Sprintf(wf, tt.nodeAntiAffinity))
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestInitContainerHasName(t *testing.T) {
 	err := validate(logging.TestContext(t.Context()), testInitContainerHasName)
 	require.EqualError(t, err, "templates.main.tasks.spurious initContainers must all have container name")
