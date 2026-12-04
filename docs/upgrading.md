@@ -258,6 +258,16 @@ A semaphore that the controller has forgotten also loses its last known limit.
 If its limit has been removed from its ConfigMap or database, the next workflow that uses it as a workflow-level lock fails, and the next node that uses it as a template-level lock ends `Error`.
 Previously the controller kept using the last known limit until it restarted.
 
+### The Java SDK requires Java 11
+
+The Java SDK now depends on the Kubernetes `io.kubernetes:client-java` 28.0.0 instead of 14.0.1, and is built for Java 11.
+You need Java 11 or later to use it.
+This version of client-java has a newer API interface, so if your project also calls the Kubernetes API through client-java with the older interface, update it to match.
+
+`WorkflowSpec.podDisruptionBudget` is now the client-java type `io.kubernetes.client.openapi.models.V1PodDisruptionBudgetSpec`, like the other Kubernetes types in the SDK.
+The generated `IoK8sApiPolicyV1PodDisruptionBudgetSpec` model is gone.
+If you set this field, construct a `V1PodDisruptionBudgetSpec` instead.
+
 ## Upgrading to v4.1.2
 
 ### SSO users are logged out once on upgrade

@@ -35,6 +35,7 @@ The [Go SDK](./go-sdk-guide.md) is a fully-featured client for Argo Workflows. I
 
 The [Java](https://github.com/argoproj/argo-workflows/blob/main/sdks/java) library is auto-generated using OpenAPI Generator.
 It is community supported.
+From v4.2.0 it is published to [Maven Central](https://central.sonatype.com/artifact/io.argoproj.workflow/argo-client-java) as `io.argoproj.workflow:argo-client-java`.
 
 ### Hera Python SDK
 

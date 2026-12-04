@@ -403,7 +403,7 @@ jobs:
         if: ${{matrix.test == 'test-java-sdk'}}
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
-          java-version: '8'
+          java-version: '11'
           distribution: temurin
           cache: maven
       - name: Set up k3d cluster and E2E tooling

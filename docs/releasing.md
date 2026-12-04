@@ -147,6 +147,9 @@ GitHub Actions will automatically build and publish your release.
 This takes about 1h.
 Set yourself a reminder to check this was successful.
 
+The Java SDK is uploaded to Maven Central but not released while `central.autoPublish` is `false` in `sdks/java/central-profile.xml`.
+Once the `SDKs` workflow has finished, check the deployment in the [Central Portal](https://central.sonatype.com/publishing/deployments) and select Publish.
+
 ## Update Changelog (all releases)
 
 Once the tag is published, GitHub Actions will automatically open a PR to update the changelog.
