@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -404,18 +405,25 @@ func (s *workflowServer) WatchEvents(req *workflowpkg.WatchEventsRequest, ws wor
 	}
 	s.instanceIDService.With(opts)
 	eventInterface := kubeClient.CoreV1().Events(req.Namespace)
-	watch, err := eventInterface.Watch(ctx, *opts)
+	eventWatch, err := eventInterface.Watch(ctx, *opts)
 	if err != nil {
 		return sutils.ToStatusError(err, codes.Internal)
 	}
-	defer watch.Stop()
+	defer eventWatch.Stop()
 
+	return pipeWatch(ws, eventWatch, func(_ watch.EventType, e *corev1.Event) error {
+		return ws.Send(e)
+	})
+}
+
+// pipeWatch leaves w running on return; the caller that created the watch stops it.
+func pipeWatch[T runtime.Object](ws grpc.ServerStream, w watch.Interface, send func(watch.EventType, T) error) error {
+	ctx := ws.Context()
 	logger := logging.RequireLoggerFromContext(ctx)
 	logger.Debug(ctx, "Piping events to channel")
 	defer logger.Debug(ctx, "Result channel done")
 
-	err = ws.SendHeader(metadata.MD{})
-
+	err := ws.SendHeader(metadata.MD{})
 	if err != nil {
 		return sutils.ToStatusError(err, codes.Internal)
 	}
@@ -424,18 +432,19 @@ func (s *workflowServer) WatchEvents(req *workflowpkg.WatchEventsRequest, ws wor
 		select {
 		case <-ctx.Done():
 			return nil
-		case event, open := <-watch.ResultChan():
+		case event, open := <-w.ResultChan():
 			if !open {
+				// The API server ends watches periodically; ResourceExhausted makes clients reconnect.
 				return sutils.ToStatusError(io.EOF, codes.ResourceExhausted)
 			}
 			logger.Debug(ctx, "Received event")
-			e, ok := event.Object.(*corev1.Event)
+			obj, ok := event.Object.(T)
 			if !ok {
 				// object is probably metav1.Status, `FromObject` can deal with anything
 				return sutils.ToStatusError(apierr.FromObject(event.Object), codes.Internal)
 			}
 			logger.Debug(ctx, "Sending event")
-			err = ws.Send(e)
+			err = send(event.Type, obj)
 			if err != nil {
 				return sutils.ToStatusError(err, codes.Internal)
 			}
@@ -464,38 +473,12 @@ func (s *workflowServer) WatchWorkflowPod(req *workflowpkg.WatchWorkflowPodReque
 	}
 	defer podWatch.Stop()
 
-	logger := logging.RequireLoggerFromContext(ctx)
-	logger.Debug(ctx, "Piping pod events to channel")
-	defer logger.Debug(ctx, "Pod result channel done")
-
-	err = ws.SendHeader(metadata.MD{})
-	if err != nil {
-		return sutils.ToStatusError(err, codes.Internal)
-	}
-
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case event, open := <-podWatch.ResultChan():
-			if !open {
-				// The API server ends watches periodically; ResourceExhausted makes clients reconnect, as in WatchEvents.
-				return sutils.ToStatusError(io.EOF, codes.ResourceExhausted)
-			}
-			pod, ok := event.Object.(*corev1.Pod)
-			if !ok {
-				// object is probably metav1.Status, `FromObject` can deal with anything
-				return sutils.ToStatusError(apierr.FromObject(event.Object), codes.Internal)
-			}
-			// Strip managedFields from a copy: watch.Interface does not promise exclusive ownership of the objects it emits.
-			pod = pod.DeepCopy()
-			pod.ManagedFields = nil
-			err = ws.Send(&workflowpkg.WorkflowPodWatchEvent{Type: string(event.Type), Object: pod})
-			if err != nil {
-				return sutils.ToStatusError(err, codes.Internal)
-			}
-		}
-	}
+	return pipeWatch(ws, podWatch, func(eventType watch.EventType, pod *corev1.Pod) error {
+		// Strip managedFields from a copy: watch.Interface does not promise exclusive ownership of the objects it emits.
+		pod = pod.DeepCopy()
+		pod.ManagedFields = nil
+		return ws.Send(&workflowpkg.WorkflowPodWatchEvent{Type: string(eventType), Object: pod})
+	})
 }
 
 func (s *workflowServer) DeleteWorkflow(ctx context.Context, req *workflowpkg.WorkflowDeleteRequest) (*workflowpkg.WorkflowDeleteResponse, error) {

@@ -5,6 +5,7 @@ import (
 	"io"
 
 	"google.golang.org/grpc"
+	corev1 "k8s.io/api/core/v1"
 
 	workflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 	"github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
@@ -29,7 +30,7 @@ func (c *argoKubeWorkflowServiceClient) ListWorkflows(ctx context.Context, req *
 }
 
 func (c *argoKubeWorkflowServiceClient) WatchWorkflows(ctx context.Context, req *workflowpkg.WatchWorkflowsRequest, _ ...grpc.CallOption) (workflowpkg.WorkflowService_WatchWorkflowsClient, error) {
-	intermediary := newWorkflowWatchIntermediary(ctx)
+	intermediary := newWatchIntermediary[*workflowpkg.WorkflowWatchEvent](ctx)
 	go func() {
 		defer intermediary.cancel()
 		err := c.delegate.WatchWorkflows(req, intermediary)
@@ -43,7 +44,7 @@ func (c *argoKubeWorkflowServiceClient) WatchWorkflows(ctx context.Context, req 
 }
 
 func (c *argoKubeWorkflowServiceClient) WatchEvents(ctx context.Context, req *workflowpkg.WatchEventsRequest, _ ...grpc.CallOption) (workflowpkg.WorkflowService_WatchEventsClient, error) {
-	intermediary := newEventWatchIntermediary(ctx)
+	intermediary := newWatchIntermediary[*corev1.Event](ctx)
 	go func() {
 		defer intermediary.cancel()
 		err := c.delegate.WatchEvents(req, intermediary)
@@ -57,7 +58,7 @@ func (c *argoKubeWorkflowServiceClient) WatchEvents(ctx context.Context, req *wo
 }
 
 func (c *argoKubeWorkflowServiceClient) WatchWorkflowPod(ctx context.Context, req *workflowpkg.WatchWorkflowPodRequest, _ ...grpc.CallOption) (workflowpkg.WorkflowService_WatchWorkflowPodClient, error) {
-	intermediary := newWorkflowPodWatchIntermediary(ctx)
+	intermediary := newWatchIntermediary[*workflowpkg.WorkflowPodWatchEvent](ctx)
 	go func() {
 		defer intermediary.cancel()
 		err := c.delegate.WatchWorkflowPod(req, intermediary)

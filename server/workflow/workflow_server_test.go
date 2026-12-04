@@ -1152,6 +1152,58 @@ func TestWatchWorkflowPod(t *testing.T) {
 	})
 }
 
+type testWatchEventsServer struct {
+	testServerStream
+	events chan *corev1.Event
+}
+
+func (t testWatchEventsServer) Send(e *corev1.Event) error {
+	t.events <- e
+	return nil
+}
+
+func TestWatchEvents(t *testing.T) {
+	start := func(t *testing.T) (chan *corev1.Event, *watch.FakeWatcher, chan error) {
+		t.Helper()
+		server, ctx := getWorkflowServer(t)
+		kubeClient := auth.GetKubeClient(ctx).(*fake.Clientset)
+		events := make(chan *corev1.Event, 8)
+		fakeWatch := watch.NewFake()
+		done := make(chan error, 1)
+		kubeClient.PrependWatchReactor("events", func(ktesting.Action) (bool, watch.Interface, error) {
+			return true, fakeWatch, nil
+		})
+		ctx, cancel := context.WithCancel(ctx)
+		t.Cleanup(cancel)
+		go func() {
+			done <- server.WatchEvents(&workflowpkg.WatchEventsRequest{Namespace: "workflows"}, &testWatchEventsServer{testServerStream{ctx}, events})
+		}()
+		return events, fakeWatch, done
+	}
+
+	t.Run("StreamsTheEventObjects", func(t *testing.T) {
+		events, fakeWatch, _ := start(t)
+		fakeWatch.Add(&corev1.Event{ObjectMeta: metav1.ObjectMeta{Name: "the-event"}})
+		assert.Equal(t, "the-event", receiveWithin(t, events).Name)
+	})
+
+	t.Run("ReturnsResourceExhaustedWhenTheWatchCloses", func(t *testing.T) {
+		_, fakeWatch, done := start(t)
+		fakeWatch.Stop()
+		err := receiveWithin(t, done)
+		require.Error(t, err)
+		assert.Equal(t, codes.ResourceExhausted, status.Code(err))
+	})
+
+	t.Run("ReturnsAnErrorForANonEventObject", func(t *testing.T) {
+		_, fakeWatch, done := start(t)
+		fakeWatch.Error(&metav1.Status{Status: metav1.StatusFailure, Message: "boom", Code: 500})
+		err := receiveWithin(t, done)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "boom")
+	})
+}
+
 func TestSubmitWorkflowFromResource(t *testing.T) {
 	server, ctx := getWorkflowServer(t)
 	t.Run("SubmitFromWorkflowTemplate fails if missing parameters", func(t *testing.T) {
