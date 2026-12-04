@@ -19,7 +19,7 @@ go get github.com/argoproj/argo-workflows/v4@latest
 
 ### Building programs that use the Argo Server client
 
-From v4.2, each Argo release's Argo Server client (`github.com/argoproj/argo-workflows/v4/pkg/apiclient`) compiles against exactly one minor version of `k8s.io/api` and `k8s.io/apimachinery`: v0.35 for this release.
+From v4.2, each Argo release's Argo Server client (`github.com/argoproj/argo-workflows/v4/pkg/apiclient`) compiles against exactly one minor version of `k8s.io/api` and `k8s.io/apimachinery`: v0.35 in v4.2.
 Keep them, and the `k8s.io/*` modules that require them such as `k8s.io/client-go`, at that version.
 The `k8sproto` types described below have exactly the fields of the Kubernetes types of that version, so they don't compile against a version that adds or removes a field: for example, `k8s.io/apimachinery` v0.36 adds `ListOptions.ShardSelector`.
 

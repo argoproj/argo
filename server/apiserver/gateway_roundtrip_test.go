@@ -273,8 +273,8 @@ func TestGatewayRoundtrip_QueryParamsPopulateK8sOptions(t *testing.T) {
 		{
 			// The DeleteOptions then travel over gRPC. Kubernetes tags the
 			// propagationPolicy field (a string type) as varint;
-			// k8sproto.DeleteOptions corrects the tag. Before that, any non-nil
-			// DeleteOptions panicked the protobuf runtime. The fake answers
+			// k8sproto.DeleteOptions corrects the tag. Without the wrapper, any
+			// non-nil DeleteOptions panics the protobuf runtime. The fake answers
 			// FailedPrecondition with the options it received.
 			name:       "delete options",
 			method:     http.MethodDelete,
