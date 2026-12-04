@@ -17,6 +17,7 @@ If you observe the Controller using its total CPU or memory requests, you should
 
 At scale the Controller's memory usage is dominated by its informer caches, which hold every live Workflow, Pod and related object it watches.
 Since v4.1 the Controller strips `metadata.managedFields` from objects before caching them, which reduces the memory needed per cached object; keep this in mind when comparing heap profiles across versions.
+Since v4.2 the Controller also strips the `kubectl.kubernetes.io/last-applied-configuration` annotation from its cached WorkflowTemplates and ClusterWorkflowTemplates, which matters most on GitOps-managed installs where client-side `kubectl apply` stores a copy of each spec there.
 
 ### Adding Goroutines to Increase Concurrency
 
@@ -26,6 +27,7 @@ If you have sufficient CPU cores, you can take advantage of them with more gorou
 - If you're using `TTLStrategy` in your Workflows and you notice they're not being deleted fast enough, increase `--workflow-ttl-workers`.
 - If you're using `PodGC` in your Workflows and you notice the Pods aren't being deleted fast enough, increase `--pod-cleanup-workers`.
 - If you're using a lot of `CronWorkflows` and they don't seem to be firing on time, increase `--cron-workflow-workers`.
+- If you're using hot workers with many pools and their Deployments aren't created or deleted fast enough, increase `--pool-workers`.
 
 ### K8S API Client Side Rate Limiting
 

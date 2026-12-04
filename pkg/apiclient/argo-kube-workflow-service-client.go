@@ -5,7 +5,6 @@ import (
 	"io"
 
 	"google.golang.org/grpc"
-	corev1 "k8s.io/api/core/v1"
 
 	workflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 	"github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
@@ -44,7 +43,7 @@ func (c *argoKubeWorkflowServiceClient) WatchWorkflows(ctx context.Context, req 
 }
 
 func (c *argoKubeWorkflowServiceClient) WatchEvents(ctx context.Context, req *workflowpkg.WatchEventsRequest, _ ...grpc.CallOption) (workflowpkg.WorkflowService_WatchEventsClient, error) {
-	intermediary := newWatchIntermediary[*corev1.Event](ctx)
+	intermediary := newWatchIntermediary[*workflowpkg.EventWatchEvent](ctx)
 	go func() {
 		defer intermediary.cancel()
 		err := c.delegate.WatchEvents(req, intermediary)
@@ -123,7 +122,7 @@ func (c *argoKubeWorkflowServiceClient) logs(ctx context.Context, req *workflowp
 
 func (c *argoKubeWorkflowServiceClient) PodLogs(ctx context.Context, req *workflowpkg.WorkflowLogRequest, _ ...grpc.CallOption) (workflowpkg.WorkflowService_PodLogsClient, error) {
 	return c.logs(ctx, req, func(req *workflowpkg.WorkflowLogRequest, i *logsIntermediary) error {
-		return c.delegate.PodLogs(req, i)
+		return c.delegate.PodLogs(req, i) //nolint:staticcheck // pass-through of the deprecated RPC
 	})
 }
 

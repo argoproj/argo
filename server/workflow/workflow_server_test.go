@@ -1021,7 +1021,7 @@ func TestPodLogs(t *testing.T) {
 	server, ctx := getWorkflowServer(t)
 	ctx, cancel := context.WithCancel(ctx)
 	go func() {
-		err := server.PodLogs(&workflowpkg.WorkflowLogRequest{
+		err := server.PodLogs(&workflowpkg.WorkflowLogRequest{ //nolint:staticcheck // tests the deprecated RPC
 			Name:       "hello-world-9tql2",
 			Namespace:  "workflows",
 			LogOptions: &corev1.PodLogOptions{},
@@ -1154,20 +1154,20 @@ func TestWatchWorkflowPod(t *testing.T) {
 
 type testWatchEventsServer struct {
 	testServerStream
-	events chan *corev1.Event
+	events chan *workflowpkg.EventWatchEvent
 }
 
-func (t testWatchEventsServer) Send(e *corev1.Event) error {
+func (t testWatchEventsServer) Send(e *workflowpkg.EventWatchEvent) error {
 	t.events <- e
 	return nil
 }
 
 func TestWatchEvents(t *testing.T) {
-	start := func(t *testing.T) (chan *corev1.Event, *watch.FakeWatcher, chan error) {
+	start := func(t *testing.T) (chan *workflowpkg.EventWatchEvent, *watch.FakeWatcher, chan error) {
 		t.Helper()
 		server, ctx := getWorkflowServer(t)
 		kubeClient := auth.GetKubeClient(ctx).(*fake.Clientset)
-		events := make(chan *corev1.Event, 8)
+		events := make(chan *workflowpkg.EventWatchEvent, 8)
 		fakeWatch := watch.NewFake()
 		done := make(chan error, 1)
 		kubeClient.PrependWatchReactor("events", func(ktesting.Action) (bool, watch.Interface, error) {
@@ -1184,7 +1184,9 @@ func TestWatchEvents(t *testing.T) {
 	t.Run("StreamsTheEventObjects", func(t *testing.T) {
 		events, fakeWatch, _ := start(t)
 		fakeWatch.Add(&corev1.Event{ObjectMeta: metav1.ObjectMeta{Name: "the-event"}})
-		assert.Equal(t, "the-event", receiveWithin(t, events).Name)
+		got := receiveWithin(t, events)
+		assert.Equal(t, string(watch.Added), got.Type)
+		assert.Equal(t, "the-event", got.Object.Name)
 	})
 
 	t.Run("ReturnsResourceExhaustedWhenTheWatchCloses", func(t *testing.T) {

@@ -131,7 +131,7 @@ func TestPostMain_RecordsErrorsAndContinues(t *testing.T) {
 }
 
 func TestPlanFor_InitlessLayout(t *testing.T) {
-	plan := planFor(&wfv1.Template{Container: &apiv1.Container{}}, true, []wfv1.ArtifactPluginName{"s3", "gcs"})
+	plan := planFor(&wfv1.Template{Container: &apiv1.Container{}}, LayoutInitless, []wfv1.ArtifactPluginName{"s3", "gcs"})
 
 	assert.Equal(t, []string{
 		"write-template",
@@ -143,14 +143,14 @@ func TestPlanFor_InitlessLayout(t *testing.T) {
 }
 
 func TestPlanFor_InitlessNoPlugins(t *testing.T) {
-	plan := planFor(&wfv1.Template{Container: &apiv1.Container{}}, true, nil)
+	plan := planFor(&wfv1.Template{Container: &apiv1.Container{}}, LayoutInitless, nil)
 	assert.Equal(t, "parallel(load-artifacts)", plan.Prepare[2].Name)
 }
 
 // The legacy layout installs the binary and never loads plugin artifacts in
 // this container: each plugin has its own artifact-plugin-init container.
 func TestPlanFor_LegacyLayout(t *testing.T) {
-	plan := planFor(&wfv1.Template{Container: &apiv1.Container{}}, false, []wfv1.ArtifactPluginName{"s3"})
+	plan := planFor(&wfv1.Template{Container: &apiv1.Container{}}, LayoutLegacy, []wfv1.ArtifactPluginName{"s3"})
 
 	assert.Equal(t, []string{"install-argoexec", "stage-files", "load-artifacts"}, stageNames(plan.Prepare))
 	assert.Equal(t, []string{"initialize-output", "wait"}, stageNames(plan.Run))
@@ -158,9 +158,9 @@ func TestPlanFor_LegacyLayout(t *testing.T) {
 }
 
 func TestPlanFor_ResourceTemplateCollectsLogsOnly(t *testing.T) {
-	for _, initless := range []bool{false, true} {
-		plan := planFor(&wfv1.Template{Resource: &wfv1.ResourceTemplate{Action: "get"}}, initless, nil)
-		assert.Equal(t, []string{"report-logs"}, stageNames(plan.Collect), "initless=%v", initless)
+	for _, layout := range []Layout{LayoutLegacy, LayoutInitless} {
+		plan := planFor(&wfv1.Template{Resource: &wfv1.ResourceTemplate{Action: "get"}}, layout, nil)
+		assert.Equal(t, []string{"report-logs"}, stageNames(plan.Collect), "layout=%v", layout)
 	}
 }
 
@@ -174,9 +174,12 @@ func TestPlansAreWellFormed(t *testing.T) {
 		"resource":  {Resource: &wfv1.ResourceTemplate{}},
 	}
 	for name, tmpl := range templates {
-		for _, initless := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/initless=%v", name, initless), func(t *testing.T) {
-				plan := planFor(tmpl, initless, []wfv1.ArtifactPluginName{"s3"})
+		for _, layout := range []Layout{LayoutLegacy, LayoutInitless, LayoutPool} {
+			if layout == LayoutPool && name == "resource" {
+				continue // a pool runs container and script templates only
+			}
+			t.Run(fmt.Sprintf("%s/layout=%v", name, layout), func(t *testing.T) {
+				plan := planFor(tmpl, layout, []wfv1.ArtifactPluginName{"s3"})
 				seen := map[string]bool{}
 				for phase, stages := range map[string][]Stage{"Prepare": plan.Prepare, "Run": plan.Run, "Collect": plan.Collect} {
 					require.NotEmpty(t, stages, "phase %s has no stages", phase)
@@ -193,4 +196,29 @@ func TestPlansAreWellFormed(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestInstall checks the install plan: one well-formed stage, which only
+// copies the binary, run on an executor with no task, template, runtime
+// executor or API clients.
+func TestInstall(t *testing.T) {
+	ctx := logging.TestContext(t.Context())
+	plan := installPlan(nil, "/shared")
+	require.Len(t, plan.Prepare, 1)
+	assert.Equal(t, "copy-argoexec", plan.Prepare[0].Name)
+	assert.NotNil(t, plan.Prepare[0].Run)
+	assert.False(t, plan.Prepare[0].NeedsMainOutputs)
+	assert.Empty(t, plan.Run)
+	assert.Empty(t, plan.Collect)
+
+	var installedTo []string
+	require.NoError(t, Install(ctx, func(dir string) error {
+		installedTo = append(installedTo, dir)
+		return nil
+	}, "/shared"))
+	assert.Equal(t, []string{"/shared"}, installedTo)
+
+	err := Install(ctx, func(string) error { return assert.AnError }, "/shared")
+	require.ErrorIs(t, err, assert.AnError)
+	assert.ErrorContains(t, err, "copy-argoexec")
 }

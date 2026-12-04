@@ -164,7 +164,8 @@ metadata:
 ```
 
 !!! Note
-    All users MUST map to a cluster service account (such as the one above) before a namespace service account can apply.
+    The highest-precedence matching namespace service account applies when either no rule matches in the installation namespace, or its `rbac-rule-precedence` is higher than the matched service account in the installation namespace.
+    Without a matching service account in the installation namespace, Argo Server denies the user every request that isn't in a namespace, such as ClusterWorkflowTemplates, and every request to a namespace where no service account matches.
 
 Now, for the namespace that you own, configure a service account that allows members of your team to perform operations in your namespace.
 Make sure that the precedence of the namespace service account is higher than the precedence of the login service account. Create an appropriate role for this service account and bind it with a role-binding.
@@ -191,6 +192,15 @@ sso:
   # Expiry defines how long your login is valid for in hours. (optional)
   sessionExpiry: 240h
 ```
+
+!!! Note
+    The OIDC exchange happens once, at login.
+    Claims (including group membership used for [RBAC rules](#sso-rbac)) are fixed for the lifetime of the session.
+    Argo Server doesn't re-check them against the identity provider until the user logs in again.
+    If a user's group membership changes at the IdP — for example they're removed from a group used to grant access — a session opened before that change keeps acting on the old claims until it naturally expires via `sessionExpiry`.
+    A session token can also remain valid for up to one additional minute past that point, due to the default clock-skew leeway in the underlying JWT validation.
+    Argo does not support refresh-token-based mid-session revalidation.
+    See the [Token Revocation](#token-revocation) section above to force re-login for all users.
 
 ## Custom claims
 

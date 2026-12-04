@@ -7,7 +7,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	corev1 "k8s.io/api/core/v1"
 
 	workflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 )
@@ -47,7 +46,7 @@ func TestWatchIntermediarySend(t *testing.T) {
 		testWatchIntermediarySend(t, &workflowpkg.WorkflowWatchEvent{Type: "ADDED"})
 	})
 	t.Run("event", func(t *testing.T) {
-		testWatchIntermediarySend(t, &corev1.Event{})
+		testWatchIntermediarySend(t, &workflowpkg.EventWatchEvent{Type: "ADDED"})
 	})
 	t.Run("pod", func(t *testing.T) {
 		testWatchIntermediarySend(t, &workflowpkg.WorkflowPodWatchEvent{Type: "ADDED"})
@@ -55,7 +54,7 @@ func TestWatchIntermediarySend(t *testing.T) {
 }
 
 func TestWatchIntermediaryRecvReturnsTheError(t *testing.T) {
-	intermediary := newWatchIntermediary[*corev1.Event](t.Context())
+	intermediary := newWatchIntermediary[*workflowpkg.EventWatchEvent](t.Context())
 	intermediary.error <- assert.AnError
 
 	received, err := intermediary.Recv()

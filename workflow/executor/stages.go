@@ -34,7 +34,31 @@ var (
 	loadArtifacts = Stage{Name: "load-artifacts", Run: func(ctx context.Context, we *WorkflowExecutor) error {
 		return we.LoadArtifactsWithoutPlugins(ctx)
 	}}
+	// clearPool empties main's emptyDir volumes and removes what other
+	// tasks left in a pool pod's shared directories, so a pool pod's task
+	// sees no other task's files there.
+	clearPool = Stage{Name: "clear-pool", Run: func(ctx context.Context, we *WorkflowExecutor) error {
+		return we.clearPoolForTask(ctx)
+	}}
+	// createPoolTask creates a pool pod's task's own directories.
+	createPoolTask = Stage{Name: "create-pool-task", Run: func(_ context.Context, we *WorkflowExecutor) error {
+		return we.createPoolTask()
+	}}
+	// writePoolTask writes the task file a pool pod's main runs the task
+	// from, once everything else main needs is in place.
+	writePoolTask = Stage{Name: "write-pool-task", Run: func(_ context.Context, we *WorkflowExecutor) error {
+		return we.writePoolTask()
+	}}
 )
+
+// copyArgoexec copies the argoexec binary into dir with install and
+// nothing else: the whole job of `argoexec install`, a pool pod's init
+// container. It needs neither the template nor API access.
+func copyArgoexec(install func(dir string) error, dir string) Stage {
+	return Stage{Name: "copy-argoexec", Run: func(context.Context, *WorkflowExecutor) error {
+		return install(dir)
+	}}
+}
 
 // loadArtifactsFromPlugin loads the input artifacts served by one artifact
 // plugin; the plan adds one of these per plugin, run in parallel.
@@ -46,12 +70,19 @@ func loadArtifactsFromPlugin(name wfv1.ArtifactPluginName) Stage {
 
 // Run-phase stages.
 var (
+	// initializeOutput writes the placeholder result even after SIGTERM, so
+	// the controller knows outputs are on their way.
 	initializeOutput = Stage{Name: "initialize-output", Run: func(ctx context.Context, we *WorkflowExecutor) error {
-		we.InitializeOutput(ctx)
+		we.InitializeOutput(context.WithoutCancel(ctx))
 		return nil
 	}}
 	waitMain = Stage{Name: "wait", Run: func(ctx context.Context, we *WorkflowExecutor) error {
 		return we.Wait(ctx)
+	}}
+	// runInPool hands a pool pod's task to main and waits for main to run
+	// it.
+	runInPool = Stage{Name: "run-in-pool", Run: func(ctx context.Context, we *WorkflowExecutor) error {
+		return we.runPoolMain(ctx)
 	}}
 )
 
@@ -74,13 +105,43 @@ var (
 		return nil
 	}}
 	reportOutputs = Stage{Name: "report-outputs", Run: func(ctx context.Context, we *WorkflowExecutor) error {
-		return we.ReportOutputs(ctx, we.savedArtifacts)
+		return we.ReportOutputs(ctx, we.savedArtifacts, true)
+	}}
+	// reportPoolLogs archives and reports main's log alone, if there is
+	// one, for a pool pod's task whose node was ended by the controller.
+	reportPoolLogs = Stage{Name: "report-pool-logs", Run: func(ctx context.Context, we *WorkflowExecutor) error {
+		return we.reportPoolLogs(ctx)
 	}}
 	// reportLogs is the resource template's whole Collect phase: its output
 	// parameters were already reported by `argoexec resource`, and a full
 	// report-outputs would overwrite them with the template's empty values.
 	reportLogs = Stage{Name: "report-logs", Run: func(ctx context.Context, we *WorkflowExecutor) error {
 		return we.ReportOutputsLogs(ctx)
+	}}
+)
+
+// Stages a role runs once its part of the flow is over, even after a
+// panic.
+var (
+	killArtifactSidecars = Stage{Name: "kill-artifact-sidecars", Run: func(ctx context.Context, we *WorkflowExecutor) error {
+		return we.KillArtifactSidecars(ctx)
+	}}
+	finalizeOutput = Stage{Name: "finalize-output", Run: func(ctx context.Context, we *WorkflowExecutor) error {
+		we.FinalizeOutput(ctx)
+		return nil
+	}}
+	// completePoolTask completes a pool pod's task's claim, or stops the
+	// worker if it can't.
+	completePoolTask = Stage{Name: "complete-pool-task", Run: func(ctx context.Context, we *WorkflowExecutor) error {
+		return we.completePoolTask(ctx)
+	}}
+	// removePoolTask removes a pool pod's task's own directories.
+	removePoolTask = Stage{Name: "remove-pool-task", Run: func(ctx context.Context, we *WorkflowExecutor) error {
+		return we.afterPoolTask(ctx, we.removePoolTask())
+	}}
+	// wipeEmptyDirs empties main's emptyDir volumes after a pool pod's task.
+	wipeEmptyDirs = Stage{Name: "wipe-empty-dirs", Run: func(ctx context.Context, we *WorkflowExecutor) error {
+		return we.afterPoolTask(ctx, we.wipeEmptyDirs())
 	}}
 )
 

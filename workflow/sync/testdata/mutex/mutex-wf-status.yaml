@@ -1,0 +1,53 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  creationTimestamp: "2020-07-31T20:35:41Z"
+  generateName: synchronization-wf-level-
+  generation: 5
+  labels:
+    workflows.argoproj.io/phase: Running
+  name: synchronization-wf-level-xxs94
+  namespace: default
+  resourceVersion: "347429"
+  selfLink: /apis/argoproj.io/v1alpha1/namespaces/default/workflows/synchronization-wf-level-xxs94
+  uid: fad73006-e1f3-4234-b04b-38c0bf79c5c1
+spec:
+  entrypoint: whalesay
+  synchronization:
+    mutexes:
+      - name: test
+  templates:
+  - container:
+      args:
+      - hello world
+      command:
+      - cowsay
+      image: docker/whalesay:latest
+      name: ""
+      resources: {}
+    inputs: {}
+    metadata: {}
+    name: whalesay
+    outputs: {}
+status:
+  finishedAt: null
+  nodes:
+    synchronization-wf-level-xxs94:
+      displayName: synchronization-wf-level-xxs94
+      finishedAt: null
+      hostNodeName: docker-desktop
+      id: synchronization-wf-level-xxs94
+      message: ContainerCreating
+      name: synchronization-wf-level-xxs94
+      phase: Pending
+      startedAt: "2020-07-31T20:35:49Z"
+      templateName: whalesay
+      templateScope: local/synchronization-wf-level-xxs94
+      type: Pod
+  phase: Running
+  startedAt: "2020-07-31T20:35:49Z"
+  synchronization:
+    mutex:
+      holding:
+      - holder: synchronization-wf-level-xxs94
+        mutex: default/Mutex/test

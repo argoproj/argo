@@ -20,6 +20,12 @@ const (
 	SupervisorContainerName     = "supervisor"
 	ArtifactPluginSidecarPrefix = "artifact-plugin-"
 	ArtifactPluginInitPrefix    = InitContainerName + "-artifact-"
+	// WorkerContainerName is the argoexec container of a pool's worker pod,
+	// which claims pooled tasks and handles their artifacts and results. It is
+	// deliberately not one of IsArgoAuxilliary's names: those apply to every
+	// pod, and a user sidecar named worker on a workflow pod stays a user
+	// container.
+	WorkerContainerName = "worker"
 
 	// AnnotationKeyDefaultContainer is the annotation that specify container that will be used by default in case of kubectl commands for example
 	AnnotationKeyDefaultContainer = "kubectl.kubernetes.io/default-container"
@@ -73,6 +79,10 @@ const (
 	AnnotationKeyTraceID = workflow.WorkflowFullName + "/trace-id"
 	// AnnotationKeySpanID is added as an annotation to workflows and pods for their span-id
 	AnnotationKeySpanID = workflow.WorkflowFullName + "/span-id"
+	// AnnotationKeyPoolRetentionSeconds is on a hot worker pool's Deployment: how long the pool is kept once no task uses it.
+	AnnotationKeyPoolRetentionSeconds = workflow.WorkflowFullName + "/pool-retention-seconds"
+	// AnnotationKeyPoolControllerVersion is on a pooled WorkflowTaskSet: the version of the controller that wrote its spec.pool, which its metadata alone can then tell.
+	AnnotationKeyPoolControllerVersion = workflow.WorkflowFullName + "/pool-controller-version"
 
 	// LabelKeyControllerInstanceID is the label the controller will carry forward to workflows/pod labels
 	// for the purposes of workflow segregation
@@ -120,6 +130,18 @@ const (
 	LabelKeyArtifactGCPodHash = workflow.WorkflowFullName + "/artifact-gc-pod"
 	// LabelKeyReportOutputsCompleted is a label applied to WorkflowTaskResults indicating whether all the outputs have been reported.
 	LabelKeyReportOutputsCompleted = workflow.WorkflowFullName + "/report-outputs-completed"
+	// LabelKeyPoolName is a label applied to pooled WorkflowTaskSets, their WorkflowTaskResults, and pool Deployments and their pods, naming the pool.
+	LabelKeyPoolName = workflow.WorkflowFullName + "/pool-name"
+	// LabelKeyPoolHash is a label applied alongside LabelKeyPoolName, holding the pool's full hash.
+	LabelKeyPoolHash = workflow.WorkflowFullName + "/pool-hash"
+	// LabelKeyWorkerPod is a label applied to a pooled WorkflowTaskResult, naming the worker pod that claimed it.
+	LabelKeyWorkerPod = workflow.WorkflowFullName + "/worker-pod"
+	// LabelKeyWorkerPodUID is a label applied to a pooled WorkflowTaskResult, holding the UID of the worker pod that claimed it.
+	LabelKeyWorkerPodUID = workflow.WorkflowFullName + "/worker-pod-uid"
+	// LabelKeyTaskSetUID is a label applied to a pooled WorkflowTaskResult, holding the UID of the WorkflowTaskSet it claims.
+	LabelKeyTaskSetUID = workflow.WorkflowFullName + "/task-set-uid"
+	// LabelKeyInterrupt is a label the controller applies to a pooled WorkflowTaskResult to tell its worker to stop the task.
+	LabelKeyInterrupt = workflow.WorkflowFullName + "/interrupt"
 
 	// LabelKeyCronWorkflowCompleted is a label applied to the cron workflow when the configured stopping condition is achieved
 	LabelKeyCronWorkflowCompleted = workflow.CronWorkflowFullName + "/completed"
@@ -188,6 +210,18 @@ const (
 	EnvVarDeadline = "ARGO_DEADLINE"
 	// EnvVarTerminationGracePeriodSeconds is pod.spec.terminationGracePeriodSeconds
 	EnvVarTerminationGracePeriodSeconds = "ARGO_TERMINATION_GRACE_PERIOD_SECONDS"
+	// EnvVarPoolHash is the hash of the hot worker pool a worker pod belongs to,
+	// set on a pool pod's worker container from its pool-hash label.
+	EnvVarPoolHash = "ARGO_POOL_HASH"
+	// EnvVarReleaseReserveSeconds is how long before the end of a pool pod's
+	// termination grace period its worker stops a running task to release it,
+	// set on the pool pod's worker and main containers.
+	EnvVarReleaseReserveSeconds = "ARGO_RELEASE_RESERVE_SECONDS"
+	// EnvVarDebugPauseBefore and EnvVarDebugPauseAfter, set to "true" in a
+	// template's env, pause its main container before and after its
+	// command (Debug Pause).
+	EnvVarDebugPauseBefore = "ARGO_DEBUG_PAUSE_BEFORE"
+	EnvVarDebugPauseAfter  = "ARGO_DEBUG_PAUSE_AFTER"
 	// EnvVarIncludeScriptOutput capture the stdout and stderr
 	EnvVarIncludeScriptOutput = "ARGO_INCLUDE_SCRIPT_OUTPUT"
 	// EnvVarTemplate is the template
@@ -229,6 +263,9 @@ const (
 	LabelValueTypeConfigMapParameter = "Parameter"
 	// LabelValueTypeConfigMapExecutorPlugin is a key for configmaps that contains an executor plugin.
 	LabelValueTypeConfigMapExecutorPlugin = "ExecutorPlugin"
+	// LabelValueTypeConfigMapWorkflowDefaults is a key for configmaps that contain
+	// namespace-level workflow defaults.
+	LabelValueTypeConfigMapWorkflowDefaults = "WorkflowDefaults"
 
 	KubeConfigDefaultMountPath    = "/kube/config"
 	KubeConfigDefaultVolumeName   = "kubeconfig"
@@ -265,13 +302,6 @@ const (
 
 	// ArgoProgressPath defines the path to a file used for self reporting progress
 	ArgoProgressPath = VarRunArgoPath + "/progress"
-
-	// StatusMarkerPath is the marker file the supervisor writes atomically once
-	// pre-main setup concludes (init-less pod mode). The emissary in main waits
-	// for it before exec'ing the user command. Its contents encode the outcome:
-	// empty means success; a non-empty body is the failure reason, which the
-	// emissary logs before exiting non-zero.
-	StatusMarkerPath = VarRunArgoPath + "/status"
 
 	// ExitCodeSupervisorPreMainFailure is the exit code main's emissary uses
 	// when the supervisor's status marker reports a failure before exec'ing the user
