@@ -1,4 +1,4 @@
-import {APIRequestContext, expect} from '@playwright/test';
+import {APIRequestContext, APIResponse, expect} from '@playwright/test';
 
 import {bearer, ENV_FACTOR, NAMESPACE} from './auth';
 import type {TestResource} from './workflows';
@@ -21,6 +21,34 @@ const ARCHIVING_STATUS = 'workflows.argoproj.io/workflow-archiving-status';
 let archiveEnabled: Promise<boolean> | undefined;
 
 const TERMINAL_PHASES = new Set(['Succeeded', 'Failed', 'Error']);
+
+/** Fails unless a DELETE succeeded or found nothing to delete. */
+async function checkDeleted(res: APIResponse, what: string): Promise<void> {
+    if (!res.ok() && res.status() !== 404) {
+        throw new Error(`delete ${what} failed: ${res.status()} ${await res.text()}`);
+    }
+}
+
+/** Waits for every promise to settle and returns the reasons of those that rejected. */
+async function failures(promises: Promise<unknown>[]): Promise<unknown[]> {
+    return (await Promise.allSettled(promises)).flatMap(r => (r.status === 'rejected' ? [r.reason] : []));
+}
+
+/** Throws one error carrying all of `errors`, if there are any. */
+function throwIfAny(errors: unknown[], what: string): void {
+    if (errors.length > 0) {
+        throw new Error(`${what}:\n\n${errors.map(err => (err instanceof Error ? (err.stack ?? err.message) : String(err))).join('\n\n')}`);
+    }
+}
+
+/** Runs every step in order, whatever failed before it, then fails with all their errors. */
+async function inOrder(what: string, steps: (() => Promise<unknown>)[]): Promise<void> {
+    const errors: unknown[] = [];
+    for (const step of steps) {
+        await step().catch(err => errors.push(err));
+    }
+    throwIfAny(errors, what);
+}
 
 // Seeds and inspects backend state directly over the REST API (proxied through
 // the webpack dev server at /api/v1). Tests prefer submitting here and waiting
@@ -176,7 +204,7 @@ export class ApiClient {
     }
 
     private async delete(kind: Kind, name: string): Promise<void> {
-        await this.request.delete(this.path(kind, name), {headers: this.headers});
+        await checkDeleted(await this.request.delete(this.path(kind, name), {headers: this.headers}), `${kind} ${name}`);
     }
 
     /**
@@ -189,35 +217,33 @@ export class ApiClient {
      * what it can and then fails, rather than leave a row behind unnoticed.
      */
     private async deleteWorkflowEverywhere(name: string, uid?: string): Promise<void> {
-        let archive: boolean;
-        try {
-            archive = await this.archiveEnabled();
-        } catch (err) {
-            await this.delete('workflow', name);
-            throw err;
-        }
-        if (!archive) {
-            return this.delete('workflow', name);
-        }
-        try {
-            const res = await this.request.get(this.path('workflow', name), {headers: this.headers});
-            if (res.ok()) {
-                const wf = await res.json();
-                uid ??= wf.metadata.uid;
-                if (TERMINAL_PHASES.has(wf.status?.phase)) {
-                    await this.waitForArchived(name);
+        let archive = false;
+        await inOrder(`cleaning up workflow ${name}`, [
+            async () => (archive = await this.archiveEnabled()),
+            async () => {
+                if (!archive) {
+                    return;
+                }
+                const res = await this.request.get(this.path('workflow', name), {headers: this.headers});
+                if (res.ok()) {
+                    const wf = await res.json();
+                    uid ??= wf.metadata.uid;
+                    if (TERMINAL_PHASES.has(wf.status?.phase)) {
+                        await this.waitForArchived(name);
+                    }
+                }
+            },
+            () => this.delete('workflow', name),
+            async () => {
+                if (archive && uid) {
+                    await this.deleteArchivedWorkflow(uid);
                 }
             }
-        } finally {
-            await this.delete('workflow', name);
-            if (uid) {
-                await this.deleteArchivedWorkflow(uid);
-            }
-        }
+        ]);
     }
 
     private async deleteArchivedWorkflow(uid: string): Promise<void> {
-        await this.request.delete(`api/v1/archived-workflows/${uid}?namespace=${this.namespace}`, {headers: this.headers});
+        await checkDeleted(await this.request.delete(`api/v1/archived-workflows/${uid}?namespace=${this.namespace}`, {headers: this.headers}), `archived workflow ${uid}`);
     }
 
     /**
@@ -227,15 +253,19 @@ export class ApiClient {
      * spans a minute can leave one behind. Delete those by their cron label.
      */
     private async deleteCronWorkflowEverywhere(name: string): Promise<void> {
-        await this.delete('cronWorkflow', name);
-        if (!(await this.archiveEnabled())) {
-            return;
-        }
-        const selector = encodeURIComponent(`workflows.argoproj.io/cron-workflow=${name}`);
-        const res = await this.request.get(`api/v1/archived-workflows?namespace=${this.namespace}&listOptions.labelSelector=${selector}`, {headers: this.headers});
-        expect(res.ok(), `list archived workflows of ${name} failed: ${res.status()}`).toBeTruthy();
-        const {items} = await res.json();
-        await Promise.all((items ?? []).map((wf: any) => this.deleteArchivedWorkflow(wf.metadata.uid)));
+        await inOrder(`cleaning up cron workflow ${name}`, [
+            () => this.delete('cronWorkflow', name),
+            async () => {
+                if (!(await this.archiveEnabled())) {
+                    return;
+                }
+                const selector = encodeURIComponent(`workflows.argoproj.io/cron-workflow=${name}`);
+                const res = await this.request.get(`api/v1/archived-workflows?namespace=${this.namespace}&listOptions.labelSelector=${selector}`, {headers: this.headers});
+                expect(res.ok(), `list archived workflows of ${name} failed: ${res.status()}`).toBeTruthy();
+                const {items} = await res.json();
+                throwIfAny(await failures((items ?? []).map((wf: any) => this.deleteArchivedWorkflow(wf.metadata.uid))), `deleting archived workflows of cron workflow ${name}`);
+            }
+        ]);
     }
 
     /**
@@ -244,7 +274,7 @@ export class ApiClient {
      * a test that leaves something behind fails rather than the test after it.
      */
     async cleanup(): Promise<void> {
-        const results = await Promise.allSettled(
+        const errors = await failures(
             this.created.splice(0).map(({kind, name, uid}) => {
                 switch (kind) {
                     case 'workflow':
@@ -256,9 +286,6 @@ export class ApiClient {
                 }
             })
         );
-        const errors = results.flatMap(r => (r.status === 'rejected' ? [r.reason] : []));
-        if (errors.length > 0) {
-            throw new Error(`teardown failed:\n\n${errors.map(err => err?.stack ?? String(err)).join('\n\n')}`);
-        }
+        throwIfAny(errors, 'teardown failed');
     }
 }
