@@ -22,8 +22,10 @@ go get github.com/argoproj/argo-workflows/v4@latest
 From v4.2, the Argo Server client (`github.com/argoproj/argo-workflows/v4/pkg/apiclient`) needs the Kubernetes client libraries (`k8s.io/api`, `k8s.io/apimachinery`, `k8s.io/client-go` and the other `k8s.io/*` modules) at v0.35.
 `pkg/apiclient` does not compile against `k8s.io/client-go` v0.36.
 
-Request and response fields that carry a Kubernetes type, such as `ListOptions`, use the type of the same name from `pkg/apiclient/k8sproto`.
+Request and response fields that carry a Kubernetes type, such as `ListOptions`, use the type of the same name from `github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto`.
+Each has the same fields as the Kubernetes type, so `opts.Limit` reads directly.
 Convert with `k8sproto.<Type>From(...)` and `.K8s()`, for example `ListOptions: k8sproto.ListOptionsFrom(&metav1.ListOptions{Limit: 5})`.
+Both convert a pointer without copying, so the result shares memory with the value it came from: changing the result of `.K8s()` changes the request.
 
 ## Quick Start
 
