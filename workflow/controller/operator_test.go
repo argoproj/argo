@@ -6787,6 +6787,50 @@ func TestFailNodesWithoutCreatedPodsAfterDeadlineOrShutdown(t *testing.T) {
 		assert.Equal(t, "Stopped with strategy 'Stop'", woc.wf.Status.Nodes[retryNodeID].Message)
 	})
 
+	t.Run("RetryNodeStaysRunningWhileStepsOrDAGAttemptRunning", func(t *testing.T) {
+		workflow := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-shutting-down-with-nodes-in-pending-after-reconciliation.yaml")
+		woc := newWorkflowOperationCtx(ctx, workflow, controller)
+
+		woc.execWf.Spec.Shutdown = "Stop"
+		woc.execWf.Spec.ActiveDeadlineSeconds = nil
+
+		// A retried DAG: every leaf is fulfilled, but the attempt itself is
+		// still Running until the wrapper executes it again.
+		retryNodeName := "retry-node"
+		attemptNodeName := "retry-node(0)"
+		leafNodeName := "retry-node(0).a"
+		retryNodeID := woc.wf.NodeID(retryNodeName)
+		attemptNodeID := woc.wf.NodeID(attemptNodeName)
+		leafNodeID := woc.wf.NodeID(leafNodeName)
+
+		woc.wf.Status.Nodes.Set(ctx, leafNodeID, wfv1.NodeStatus{
+			ID:    leafNodeID,
+			Name:  leafNodeName,
+			Type:  wfv1.NodeTypePod,
+			Phase: wfv1.NodeFailed,
+		})
+		woc.wf.Status.Nodes.Set(ctx, attemptNodeID, wfv1.NodeStatus{
+			ID:       attemptNodeID,
+			Name:     attemptNodeName,
+			Type:     wfv1.NodeTypeDAG,
+			Phase:    wfv1.NodeRunning,
+			NodeFlag: &wfv1.NodeFlag{Retried: true},
+			Children: []string{leafNodeID},
+		})
+		woc.wf.Status.Nodes.Set(ctx, retryNodeID, wfv1.NodeStatus{
+			ID:       retryNodeID,
+			Name:     retryNodeName,
+			Type:     wfv1.NodeTypeRetry,
+			Phase:    wfv1.NodeRunning,
+			Children: []string{attemptNodeID},
+		})
+
+		woc.failNodesWithoutCreatedPodsAfterDeadlineOrShutdown(ctx)
+
+		assert.Equal(t, wfv1.NodeRunning, woc.wf.Status.Nodes[retryNodeID].Phase,
+			"the wrapper must wait for its attempt, or the attempt is never executed again and stays Running")
+	})
+
 	t.Run("Deadline", func(t *testing.T) {
 		workflow := wfv1.MustUnmarshalWorkflow("@testdata/operator/workflow-shutting-down-with-nodes-in-pending-after-reconciliation.yaml")
 		woc := newWorkflowOperationCtx(ctx, workflow, controller)
@@ -6821,6 +6865,181 @@ func TestFailNodesWithoutCreatedPodsAfterDeadlineOrShutdown(t *testing.T) {
 		assert.Equal(t, wfv1.NodeRunning, woc.wf.Status.Nodes[step1NodeName].Phase)
 		assert.Equal(t, wfv1.NodeFailed, woc.wf.Status.Nodes[step2NodeName].Phase)
 	})
+}
+
+// A shutdown fails a Retry node once its children are fulfilled. When the
+// retried template is a Steps or DAG, the attempt node is only completed when
+// the Retry node executes it again, so failing the Retry node first leaves the
+// attempt Running in a completed workflow, and a daemon inside it is never
+// stopped, so the workflow never completes.
+func TestShutdownRetriedStepsOrDAG(t *testing.T) {
+	const dagWorkflow = `
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: shutdown-retried-dag
+  namespace: argo
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    retryStrategy:
+      limit: 1
+    dag:
+      tasks:
+      - name: a
+        template: echo
+  - name: echo
+    container:
+      image: argoproj/argosay:v2
+`
+	const stepsWorkflow = `
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: shutdown-retried-steps
+  namespace: argo
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    retryStrategy:
+      limit: 1
+    steps:
+    - - name: a
+        template: echo
+  - name: echo
+    container:
+      image: argoproj/argosay:v2
+`
+	// A retried DAG whose task runs a retried Steps.
+	const nestedWorkflow = `
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: shutdown-retried-nested
+  namespace: argo
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    retryStrategy:
+      limit: 1
+    dag:
+      tasks:
+      - name: inner
+        template: inner
+  - name: inner
+    retryStrategy:
+      limit: 1
+    steps:
+    - - name: a
+        template: echo
+  - name: echo
+    container:
+      image: argoproj/argosay:v2
+`
+	// A daemon, a step that has finished and a suspend node waiting for approval.
+	const daemonWorkflow = `
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: shutdown-retried-dag-daemon
+  namespace: argo
+spec:
+  entrypoint: main
+  onExit: exit-handler
+  templates:
+  - name: main
+    retryStrategy:
+      limit: 1
+    dag:
+      tasks:
+      - name: proxy
+        template: proxy
+      - name: a
+        template: echo
+        depends: proxy
+      - name: approve
+        template: approve
+        depends: a
+  - name: echo
+    container:
+      image: argoproj/argosay:v2
+  - name: proxy
+    daemon: true
+    container:
+      image: argoproj/argosay:v2
+  - name: approve
+    suspend: {}
+  - name: exit-handler
+    steps:
+    - - name: notify
+        template: echo
+`
+	tests := []struct {
+		name     string
+		workflow string
+		shutdown wfv1.ShutdownStrategy
+		// pod phases, by node display name, to reach before the shutdown
+		before map[string]apiv1.PodPhase
+		// operations to run before the shutdown
+		operations int
+	}{
+		{"DAGStop", dagWorkflow, wfv1.ShutdownStrategyStop, map[string]apiv1.PodPhase{"a": apiv1.PodRunning}, 1},
+		{"DAGTerminate", dagWorkflow, wfv1.ShutdownStrategyTerminate, map[string]apiv1.PodPhase{"a": apiv1.PodRunning}, 1},
+		{"StepsStop", stepsWorkflow, wfv1.ShutdownStrategyStop, map[string]apiv1.PodPhase{"a": apiv1.PodRunning}, 1},
+		{"NestedStop", nestedWorkflow, wfv1.ShutdownStrategyStop, map[string]apiv1.PodPhase{"a": apiv1.PodRunning}, 1},
+		{"NestedTerminate", nestedWorkflow, wfv1.ShutdownStrategyTerminate, map[string]apiv1.PodPhase{"a": apiv1.PodRunning}, 1},
+		{"DAGWithDaemonStop", daemonWorkflow, wfv1.ShutdownStrategyStop, map[string]apiv1.PodPhase{"proxy": apiv1.PodRunning, "a": apiv1.PodSucceeded}, 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := logging.TestContext(t.Context())
+			wf := wfv1.MustUnmarshalWorkflow(tt.workflow)
+			cancel, controller := newController(ctx, wf)
+			defer cancel()
+
+			woc := newWorkflowOperationCtx(ctx, wf, controller)
+			woc.operate(ctx)
+			for range tt.operations {
+				setPodPhases(ctx, woc, func(node *wfv1.NodeStatus) apiv1.PodPhase { return tt.before[node.DisplayName] })
+				woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
+				woc.operate(ctx)
+			}
+			require.Equal(t, wfv1.WorkflowRunning, woc.wf.Status.Phase)
+
+			wf = woc.wf.DeepCopy()
+			wf.Spec.Shutdown = tt.shutdown
+			woc = newWorkflowOperationCtx(ctx, wf, controller)
+			woc.operate(ctx)
+			for range 5 {
+				if woc.wf.Status.Fulfilled() {
+					break
+				}
+				// The pods of the main templates end as they are stopped, the
+				// exit handler's pod completes.
+				setPodPhases(ctx, woc, func(node *wfv1.NodeStatus) apiv1.PodPhase {
+					switch {
+					case node.Fulfilled():
+						return ""
+					case node.IsPartOfExitHandler(ctx, woc.wf.Status.Nodes):
+						return apiv1.PodSucceeded
+					default:
+						return apiv1.PodFailed
+					}
+				})
+				woc = newWorkflowOperationCtx(ctx, woc.wf, controller)
+				woc.operate(ctx)
+			}
+
+			require.Equal(t, wfv1.WorkflowFailed, woc.wf.Status.Phase)
+			assert.Equal(t, fmt.Sprintf("Stopped with strategy '%s'", tt.shutdown), woc.wf.Status.Message)
+			for _, node := range woc.wf.Status.Nodes {
+				assert.True(t, node.Phase.Completed(), "%s node %s is left %s in a completed workflow", node.Type, node.Name, node.Phase)
+			}
+		})
+	}
 }
 
 func TestWorkflowTemplateOnExitValidation(t *testing.T) {
