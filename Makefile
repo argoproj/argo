@@ -322,8 +322,8 @@ define protoc
       -I $(CURDIR) \
       -I $(CURDIR)/proto_vendor \
       --go_out=paths=source_relative,$(K8SPROTO_MAP):. \
-      --go-grpc_out=require_unimplemented_servers=false,paths=source_relative,$(K8SPROTO_MAP):. \
-      --grpc-gateway_out=paths=source_relative,$(K8SPROTO_MAP):. \
+      --go-grpc_out=require_unimplemented_servers=false,paths=source_relative:. \
+      --grpc-gateway_out=paths=source_relative:. \
       --openapiv2_out=openapi_naming_strategy=fqn:. \
       $(1)
     # Bridge gogo-generated v1alpha1 types (which lack ProtoReflect) to the

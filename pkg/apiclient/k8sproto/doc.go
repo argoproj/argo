@@ -14,4 +14,4 @@
 //	opts := req.GetGetOptions().K8s() // *metav1.GetOptions
 package k8sproto
 
-//go:generate go run ../../../hack/k8sprotogen -out zz_generated.k8sproto.go
+//go:generate go run ../../../hack/k8sprotogen

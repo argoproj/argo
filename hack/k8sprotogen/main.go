@@ -15,11 +15,13 @@
 //
 // Protobuf encoding is delegated to the Kubernetes type's own Marshal and
 // Unmarshal, so the wire bytes are exactly the Kubernetes ones.
+//
+// It runs as part of `make codegen`, through the go:generate directive in
+// pkg/apiclient/k8sproto/doc.go, and writes to the current directory.
 package main
 
 import (
 	"bytes"
-	"flag"
 	"fmt"
 	"go/format"
 	"log"
@@ -49,14 +51,12 @@ var wrapped = []reflect.Type{
 var importAliases = map[string]string{
 	"k8s.io/api/core/v1":                   "corev1",
 	"k8s.io/apimachinery/pkg/apis/meta/v1": "metav1",
-	"k8s.io/apimachinery/pkg/types":        "types",
 	"time":                                 "time",
 }
 
-func main() {
-	out := flag.String("out", "zz_generated.k8sproto.go", "output file")
-	flag.Parse()
+const out = "zz_generated.k8sproto.go"
 
+func main() {
 	g := &generator{imports: map[string]bool{}}
 	names := map[string]bool{}
 	for _, t := range wrapped {
@@ -79,7 +79,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("formatting generated code: %v\n%s", err, src.String())
 	}
-	if err := os.WriteFile(*out, formatted, 0o644); err != nil {
+	if err := os.WriteFile(out, formatted, 0o644); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -106,8 +106,6 @@ func (g *generator) typeExpr(t reflect.Type) string {
 		return "*" + g.typeExpr(t.Elem())
 	case reflect.Slice:
 		return "[]" + g.typeExpr(t.Elem())
-	case reflect.Map:
-		return "map[" + g.typeExpr(t.Key()) + "]" + g.typeExpr(t.Elem())
 	default:
 		log.Fatalf("unsupported unnamed field type %s", t)
 		return ""
@@ -122,7 +120,7 @@ func protobufTag(f reflect.StructField) (string, bool) {
 		return "", false
 	}
 	base := f.Type
-	for base.Kind() == reflect.Pointer || (base.Kind() == reflect.Slice && base.Elem().Kind() != reflect.Uint8) {
+	for base.Kind() == reflect.Pointer || base.Kind() == reflect.Slice {
 		base = base.Elem()
 	}
 	if rest, ok := strings.CutPrefix(tag, "varint,"); ok && base.Kind() == reflect.String {
@@ -139,8 +137,7 @@ func (g *generator) wrap(t reflect.Type) {
 	fmt.Fprintf(w, "\n// %s is %s as a field of an Argo Server API message.\n", name, src)
 	fmt.Fprintf(w, "// Convert with %sFrom and K8s.\n", name)
 	fmt.Fprintf(w, "type %s struct {\n", name)
-	for i := range t.NumField() {
-		f := t.Field(i)
+	for f := range t.Fields() {
 		if !f.IsExported() {
 			log.Fatalf("%s has unexported field %s, which a wrapper cannot copy", t, f.Name)
 		}
