@@ -12,7 +12,7 @@ endif
 WD                    := $(shell echo "`pwd`/client")
 
 DOCKER = docker run --rm --user $(shell id -u):$(shell id -g) -v $(WD):/wd --workdir /wd
-MVN = $(DOCKER) -v $(HOME)/.m2:/tmp/.m2 -e JAVA_SDK_MAVEN_PASSWORD=${JAVA_SDK_MAVEN_PASSWORD} maven:3-openjdk-8 mvn -Duser.home=/tmp -s settings.xml
+MVN = $(DOCKER) -v $(HOME)/.m2:/tmp/.m2 -e JAVA_SDK_MAVEN_PASSWORD=${JAVA_SDK_MAVEN_PASSWORD} maven:3-eclipse-temurin-11 mvn -Duser.home=/tmp -s settings.xml
 CHOWN = chown -R $(shell id -u):$(shell id -g)
 
 publish: generate
@@ -66,7 +66,7 @@ else
 		--import-mappings ObjectMeta=io.kubernetes.client.openapi.models.V1ObjectMeta \
 		--import-mappings ObjectReference=io.kubernetes.client.openapi.models.V1ObjectReference \
 		--import-mappings PersistentVolumeClaim=io.kubernetes.client.openapi.models.V1PersistentVolumeClaim \
-		--import-mappings PodDisruptionBudgetSpec=io.kubernetes.client.openapi.models.V1beta1PodDisruptionBudgetSpec \
+		--import-mappings io.k8s.api.policy.v1.PodDisruptionBudgetSpec=io.kubernetes.client.openapi.models.V1PodDisruptionBudgetSpec \
 		--import-mappings PodDNSConfig=io.kubernetes.client.openapi.models.V1PodDNSConfig \
 		--import-mappings PodSecurityContext=io.kubernetes.client.openapi.models.V1PodSecurityContext \
 		--import-mappings Probe=io.kubernetes.client.openapi.models.V1Probe \
@@ -81,7 +81,7 @@ else
 	# https://vsupalov.com/docker-shared-permissions/#set-the-docker-user-when-running-your-container
 	$(CHOWN) $(WD) || sudo $(CHOWN) $(WD)
 	# adding kubernetes-client
-	cd client && sed 's/<dependencies>/<dependencies><dependency><groupId>io.kubernetes<\/groupId><artifactId>client-java<\/artifactId><version>14.0.1<\/version><\/dependency>/g' pom.xml > tmp && mv tmp pom.xml
+	cd client && sed 's/<dependencies>/<dependencies><dependency><groupId>io.kubernetes<\/groupId><artifactId>client-java<\/artifactId><version>28.0.0<\/version><\/dependency>/g' pom.xml | sed 's/<java.version>1.8<\/java.version>/<java.version>11<\/java.version>/' > tmp && mv tmp pom.xml
 endif
 
 client/pom.xml: generate
