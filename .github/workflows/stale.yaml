@@ -33,7 +33,7 @@ jobs:
           # timing
           days-before-stale: 14 # 2 weeks of inactivity
           days-before-close: 14 # 2 more weeks of inactivity
-          # budget: a ceiling, not a spend; high enough for one full pass over every
+          # API request budget ceiling: high enough for one full pass over every
           # labelled item in a single run, since the saved progress cache is usually
           # evicted before the next run
           operations-per-run: 500
