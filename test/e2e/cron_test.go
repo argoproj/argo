@@ -238,8 +238,7 @@ spec:
           args: ["sleep", "300s"]`).
 			When().
 			CreateCronWorkflow().
-			WaitForWorkflowListCount(3*time.Minute, 2).
-			WaitForCronWorkflowActiveCount(2).
+			WaitForCronWorkflowActiveCount(3*time.Minute, 2).
 			Then().
 			ExpectCron(func(t *testing.T, cronWf *wfv1.CronWorkflow) {
 				assert.Len(t, cronWf.Status.Active, 2)

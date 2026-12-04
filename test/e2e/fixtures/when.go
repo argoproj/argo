@@ -430,23 +430,25 @@ func (w *When) WaitForWorkflowListFailedCount(count int) *When {
 
 func (w *When) WaitForCronWorkflowCompleted(timeout time.Duration) *When {
 	w.t.Helper()
-	return w.waitForCronWorkflow(timeout+timeoutBias, Label+","+common.LabelKeyCronWorkflowCompleted+"=true", -1)
+	return w.waitForCronWorkflow(timeout+timeoutBias, Label+","+common.LabelKeyCronWorkflowCompleted+"=true", anyActiveCount)
 }
 
 func (w *When) WaitForCronWorkflow() *When {
 	w.t.Helper()
-	return w.WaitForCronWorkflowActiveCount(1)
+	return w.waitForCronWorkflow(defaultTimeout, Label, 1)
 }
 
 // WaitForCronWorkflowActiveCount waits until the cron workflow's status.active lists count workflows.
 // The controller creates a workflow before it records it in status.active, so wait for this
 // rather than for the workflow list before checking status.active.
-func (w *When) WaitForCronWorkflowActiveCount(count int) *When {
+func (w *When) WaitForCronWorkflowActiveCount(timeout time.Duration, count int) *When {
 	w.t.Helper()
-	return w.waitForCronWorkflow(defaultTimeout, Label, count)
+	return w.waitForCronWorkflow(timeout+timeoutBias, Label, count)
 }
 
-// waitForCronWorkflow ignores status.active when activeCount is negative.
+// anyActiveCount tells waitForCronWorkflow not to check status.active.
+const anyActiveCount = -1
+
 func (w *When) waitForCronWorkflow(timeout time.Duration, labelSelector string, activeCount int) *When {
 	w.t.Helper()
 	if w.cronWf == nil {
@@ -469,7 +471,7 @@ func (w *When) waitForCronWorkflow(timeout time.Duration, labelSelector string, 
 				w.t.Error(err)
 				return w
 			}
-			if len(cronWfList.Items) == 1 && (activeCount < 0 || len(cronWfList.Items[0].Status.Active) == activeCount) {
+			if len(cronWfList.Items) == 1 && (activeCount == anyActiveCount || len(cronWfList.Items[0].Status.Active) == activeCount) {
 				_, _ = fmt.Printf("Condition met after %s\n", time.Since(start).Truncate(time.Second))
 				return w
 			}
