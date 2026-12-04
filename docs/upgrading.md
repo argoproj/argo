@@ -243,8 +243,8 @@ The protobuf wire encoding of existing messages is unchanged, but there are API-
   Request and response fields that held a Kubernetes type (`ListOptions`, `GetOptions`, `CreateOptions`, `DeleteOptions`, `PodLogOptions`, `Time` and `Event`) now hold the type of the same name from `github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto`, with the same fields.
   Convert with `k8sproto.<Type>From(...)` and `.K8s()`, for example `ListOptions: k8sproto.ListOptionsFrom(&metav1.ListOptions{LabelSelector: "app=demo"})`.
   Both convert a pointer without copying, so changing the result of `.K8s()` changes the request.
-  Programs that import `pkg/apiclient` must keep the Kubernetes client libraries (`k8s.io/*`) at v0.35.
-  `pkg/apiclient` does not compile against `k8s.io/client-go` v0.36.
+  Programs that import `pkg/apiclient` must keep `k8s.io/api` and `k8s.io/apimachinery`, and so `k8s.io/client-go`, at v0.35.
+  Each Argo release compiles against exactly one Kubernetes minor version, because the `k8sproto` types must have exactly the fields of the Kubernetes types.
 
 ### Idle in-memory locks no longer report `locks_held` and `locks_pending`
 
