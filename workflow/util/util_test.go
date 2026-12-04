@@ -1816,17 +1816,13 @@ kind: Workflow
 metadata:
   annotations:
     workflows.argoproj.io/pod-name-format: v2
-  creationTimestamp: "2025-09-11T01:49:53Z"
   generateName: subdag-iterate-
-  generation: 11
   labels:
     default-label: thisLabelIsFromWorkflowDefaults
     workflows.argoproj.io/completed: "true"
     workflows.argoproj.io/phase: Succeeded
   name: subdag-iterate-jrfch
   namespace: argo
-  resourceVersion: "23615"
-  uid: cb4f47aa-0433-47a9-be7f-0df86e723441
 spec:
   activeDeadlineSeconds: 300
   arguments:
@@ -1846,10 +1842,7 @@ spec:
         name: echo-group
         template: echo-subdag
         withParam: '{{workflow.parameters.msgs}}'
-    inputs: {}
-    metadata: {}
     name: main
-    outputs: {}
   - dag:
       tasks:
       - arguments:
@@ -1869,9 +1862,7 @@ spec:
     inputs:
       parameters:
       - name: msg
-    metadata: {}
     name: echo-subdag
-    outputs: {}
   - container:
       args:
       - echo {{inputs.parameters.message}}
@@ -1879,50 +1870,26 @@ spec:
       - sh
       - -c
       image: busybox
-      name: ""
-      resources: {}
     inputs:
       parameters:
       - name: message
-    metadata: {}
     name: echo
-    outputs: {}
   ttlStrategy:
     secondsAfterCompletion: 7200
   workflowMetadata:
     labels:
       default-label: thisLabelIsFromWorkflowDefaults
 status:
-  artifactGCStatus:
-    notSpecified: true
-  artifactRepositoryRef:
-    artifactRepository:
-      archiveLogs: true
-      s3:
-        accessKeySecret:
-          key: accesskey
-          name: my-minio-cred
-        bucket: my-bucket
-        endpoint: minio:9000
-        insecure: true
-        secretKeySecret:
-          key: secretkey
-          name: my-minio-cred
-    configMap: artifact-repositories
-    key: default-v1
-    namespace: argo
   conditions:
   - status: "False"
     type: PodRunning
   - status: "True"
     type: Completed
-  finishedAt: "2025-09-11T01:51:08Z"
   nodes:
     subdag-iterate-jrfch:
       children:
       - subdag-iterate-jrfch-1869003913
       displayName: subdag-iterate-jrfch
-      finishedAt: "2025-09-11T01:51:08Z"
       id: subdag-iterate-jrfch
       name: subdag-iterate-jrfch
       outboundNodes:
@@ -1930,19 +1897,11 @@ status:
       - subdag-iterate-jrfch-2240770818
       - subdag-iterate-jrfch-656740947
       phase: Succeeded
-      progress: 6/6
-      resourcesDuration:
-        cpu: 0
-        memory: 18
-      startedAt: "2025-09-11T01:49:53Z"
       templateName: main
-      templateScope: local/subdag-iterate-jrfch
       type: DAG
     subdag-iterate-jrfch-656740947:
       boundaryID: subdag-iterate-jrfch-851163487
       displayName: echo-bye
-      finishedAt: "2025-09-11T01:51:05Z"
-      hostNodeName: k3d-k3s-default-server-0
       id: subdag-iterate-jrfch-656740947
       inputs:
         parameters:
@@ -1956,22 +1915,14 @@ status:
             key: subdag-iterate-jrfch/subdag-iterate-jrfch-echo-656740947/main.log
         exitCode: "0"
       phase: Succeeded
-      progress: 1/1
-      resourcesDuration:
-        cpu: 0
-        memory: 3
-      startedAt: "2025-09-11T01:50:59Z"
       taskResultSynced: true
       templateName: echo
-      templateScope: local/subdag-iterate-jrfch
       type: Pod
     subdag-iterate-jrfch-682257755:
       boundaryID: subdag-iterate-jrfch-4005883592
       children:
       - subdag-iterate-jrfch-2240770818
       displayName: echo-param
-      finishedAt: "2025-09-11T01:50:56Z"
-      hostNodeName: k3d-k3s-default-server-0
       id: subdag-iterate-jrfch-682257755
       inputs:
         parameters:
@@ -1985,21 +1936,14 @@ status:
             key: subdag-iterate-jrfch/subdag-iterate-jrfch-echo-682257755/main.log
         exitCode: "0"
       phase: Succeeded
-      progress: 1/1
-      resourcesDuration:
-        cpu: 0
-        memory: 3
-      startedAt: "2025-09-11T01:49:53Z"
       taskResultSynced: true
       templateName: echo
-      templateScope: local/subdag-iterate-jrfch
       type: Pod
     subdag-iterate-jrfch-851163487:
       boundaryID: subdag-iterate-jrfch
       children:
       - subdag-iterate-jrfch-4188005058
       displayName: echo-group(2:baz)
-      finishedAt: "2025-09-11T01:51:08Z"
       id: subdag-iterate-jrfch-851163487
       inputs:
         parameters:
@@ -2009,20 +1953,13 @@ status:
       outboundNodes:
       - subdag-iterate-jrfch-656740947
       phase: Succeeded
-      progress: 2/2
-      resourcesDuration:
-        cpu: 0
-        memory: 6
-      startedAt: "2025-09-11T01:49:53Z"
       templateName: echo-subdag
-      templateScope: local/subdag-iterate-jrfch
       type: DAG
     subdag-iterate-jrfch-1295605062:
       boundaryID: subdag-iterate-jrfch
       children:
       - subdag-iterate-jrfch-3231869949
       displayName: echo-group(0:foo)
-      finishedAt: "2025-09-11T01:51:08Z"
       id: subdag-iterate-jrfch-1295605062
       inputs:
         parameters:
@@ -2032,19 +1969,11 @@ status:
       outboundNodes:
       - subdag-iterate-jrfch-1786915540
       phase: Succeeded
-      progress: 2/2
-      resourcesDuration:
-        cpu: 0
-        memory: 6
-      startedAt: "2025-09-11T01:49:53Z"
       templateName: echo-subdag
-      templateScope: local/subdag-iterate-jrfch
       type: DAG
     subdag-iterate-jrfch-1786915540:
       boundaryID: subdag-iterate-jrfch-1295605062
       displayName: echo-bye
-      finishedAt: "2025-09-11T01:51:05Z"
-      hostNodeName: k3d-k3s-default-server-0
       id: subdag-iterate-jrfch-1786915540
       inputs:
         parameters:
@@ -2058,14 +1987,8 @@ status:
             key: subdag-iterate-jrfch/subdag-iterate-jrfch-echo-1786915540/main.log
         exitCode: "0"
       phase: Succeeded
-      progress: 1/1
-      resourcesDuration:
-        cpu: 0
-        memory: 3
-      startedAt: "2025-09-11T01:50:59Z"
       taskResultSynced: true
       templateName: echo
-      templateScope: local/subdag-iterate-jrfch
       type: Pod
     subdag-iterate-jrfch-1869003913:
       boundaryID: subdag-iterate-jrfch
@@ -2074,24 +1997,15 @@ status:
       - subdag-iterate-jrfch-4005883592
       - subdag-iterate-jrfch-851163487
       displayName: echo-group
-      finishedAt: "2025-09-11T01:51:08Z"
       id: subdag-iterate-jrfch-1869003913
       name: subdag-iterate-jrfch.echo-group
       nodeFlag: {}
       phase: Succeeded
-      progress: 6/6
-      resourcesDuration:
-        cpu: 0
-        memory: 18
-      startedAt: "2025-09-11T01:49:53Z"
       templateName: echo-subdag
-      templateScope: local/subdag-iterate-jrfch
       type: TaskGroup
     subdag-iterate-jrfch-2240770818:
       boundaryID: subdag-iterate-jrfch-4005883592
       displayName: echo-bye
-      finishedAt: "2025-09-11T01:51:05Z"
-      hostNodeName: k3d-k3s-default-server-0
       id: subdag-iterate-jrfch-2240770818
       inputs:
         parameters:
@@ -2105,22 +2019,14 @@ status:
             key: subdag-iterate-jrfch/subdag-iterate-jrfch-echo-2240770818/main.log
         exitCode: "0"
       phase: Succeeded
-      progress: 1/1
-      resourcesDuration:
-        cpu: 0
-        memory: 3
-      startedAt: "2025-09-11T01:50:59Z"
       taskResultSynced: true
       templateName: echo
-      templateScope: local/subdag-iterate-jrfch
       type: Pod
     subdag-iterate-jrfch-3231869949:
       boundaryID: subdag-iterate-jrfch-1295605062
       children:
       - subdag-iterate-jrfch-1786915540
       displayName: echo-param
-      finishedAt: "2025-09-11T01:50:56Z"
-      hostNodeName: k3d-k3s-default-server-0
       id: subdag-iterate-jrfch-3231869949
       inputs:
         parameters:
@@ -2134,21 +2040,14 @@ status:
             key: subdag-iterate-jrfch/subdag-iterate-jrfch-echo-3231869949/main.log
         exitCode: "0"
       phase: Succeeded
-      progress: 1/1
-      resourcesDuration:
-        cpu: 0
-        memory: 3
-      startedAt: "2025-09-11T01:49:53Z"
       taskResultSynced: true
       templateName: echo
-      templateScope: local/subdag-iterate-jrfch
       type: Pod
     subdag-iterate-jrfch-4005883592:
       boundaryID: subdag-iterate-jrfch
       children:
       - subdag-iterate-jrfch-682257755
       displayName: echo-group(1:bar)
-      finishedAt: "2025-09-11T01:51:08Z"
       id: subdag-iterate-jrfch-4005883592
       inputs:
         parameters:
@@ -2158,21 +2057,13 @@ status:
       outboundNodes:
       - subdag-iterate-jrfch-2240770818
       phase: Succeeded
-      progress: 2/2
-      resourcesDuration:
-        cpu: 0
-        memory: 6
-      startedAt: "2025-09-11T01:49:53Z"
       templateName: echo-subdag
-      templateScope: local/subdag-iterate-jrfch
       type: DAG
     subdag-iterate-jrfch-4188005058:
       boundaryID: subdag-iterate-jrfch-851163487
       children:
       - subdag-iterate-jrfch-656740947
       displayName: echo-param
-      finishedAt: "2025-09-11T01:50:56Z"
-      hostNodeName: k3d-k3s-default-server-0
       id: subdag-iterate-jrfch-4188005058
       inputs:
         parameters:
@@ -2186,21 +2077,10 @@ status:
             key: subdag-iterate-jrfch/subdag-iterate-jrfch-echo-4188005058/main.log
         exitCode: "0"
       phase: Succeeded
-      progress: 1/1
-      resourcesDuration:
-        cpu: 0
-        memory: 3
-      startedAt: "2025-09-11T01:49:53Z"
       taskResultSynced: true
       templateName: echo
-      templateScope: local/subdag-iterate-jrfch
       type: Pod
-  phase: Succeeded
-  progress: 6/6
-  resourcesDuration:
-    cpu: 0
-    memory: 18
-  startedAt: "2025-09-11T01:49:53Z"`
+  phase: Succeeded`
 
 	wf := wfv1.MustUnmarshalWorkflow(workflowYaml)
 
@@ -2357,9 +2237,6 @@ status:
       type: DAG
       phase: Failed
       templateName: main
-      templateScope: local/workflow-retry
-      startedAt: "2026-03-24T00:40:00Z"
-      finishedAt: "2026-03-24T00:42:32Z"
       children:
         - workflow-retry-2014360908
       outboundNodes:
@@ -2373,9 +2250,6 @@ status:
       phase: Failed
       boundaryID: workflow-retry
       templateName: passfail
-      templateScope: local/workflow-retry
-      startedAt: "2026-03-24T00:40:00Z"
-      finishedAt: "2026-03-24T00:42:22Z"
       nodeFlag: {}
       children:
         - workflow-retry-816771446
@@ -2388,9 +2262,6 @@ status:
       phase: Succeeded
       boundaryID: workflow-retry
       templateName: passfail
-      templateScope: local/workflow-retry
-      startedAt: "2026-03-24T00:40:00Z"
-      finishedAt: "2026-03-24T00:41:25Z"
       nodeFlag:
         retried: true
       children:
@@ -2402,11 +2273,7 @@ status:
       type: Pod
       phase: Succeeded
       boundaryID: workflow-retry
-      hostNodeName: node1
       templateName: passfail
-      templateScope: local/workflow-retry
-      startedAt: "2026-03-24T00:40:00Z"
-      finishedAt: "2026-03-24T00:41:25Z"
       taskResultSynced: true
       inputs:
         parameters:
@@ -2422,9 +2289,6 @@ status:
       phase: Failed
       boundaryID: workflow-retry
       templateName: passfail
-      templateScope: local/workflow-retry
-      startedAt: "2026-03-24T00:40:00Z"
-      finishedAt: "2026-03-24T00:42:22Z"
       message: No more retries left
       nodeFlag:
         retried: true
@@ -2437,20 +2301,14 @@ status:
       type: Pod
       phase: Failed
       boundaryID: workflow-retry
-      hostNodeName: node1
       templateName: passfail
-      templateScope: local/workflow-retry
-      startedAt: "2026-03-24T00:40:00Z"
-      finishedAt: "2026-03-24T00:42:22Z"
       taskResultSynced: true
       inputs:
         parameters:
           - name: pfparam
             value: fail
       outputs:
-        exitCode: "1"
-  startedAt: "2026-03-24T00:40:00Z"
-  finishedAt: "2026-03-24T00:42:32Z"`
+        exitCode: "1"`
 
 	wf := wfv1.MustUnmarshalWorkflow(workflowYaml)
 

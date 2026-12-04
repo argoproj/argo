@@ -7,10 +7,7 @@ spec:
   entrypoint: suspend
   templates:
   -
-    inputs: {}
-    metadata: {}
     name: suspend
-    outputs: {}
     steps:
     - -
         name: approve
@@ -22,8 +19,6 @@ spec:
         name: release
         template: whalesay
   -
-    inputs: {}
-    metadata: {}
     name: approve
     outputs:
       parameters:
@@ -38,46 +33,34 @@ spec:
       command:
       - cowsay
       image: docker/whalesay
-      name: ""
-      resources: {}
     inputs:
       parameters:
       - name: message
-    metadata: {}
     name: whalesay
-    outputs: {}
 status:
-  finishedAt: null
   nodes:
     suspend-template-kgfn7:
       children:
       - suspend-template-kgfn7-1405476480
       displayName: suspend-template-kgfn7
-      finishedAt: null
       id: suspend-template-kgfn7
       name: suspend-template-kgfn7
       phase: Running
-      startedAt: "2020-06-25T18:01:56Z"
       templateName: suspend
-      templateScope: local/suspend-template-kgfn7
       type: Steps
     suspend-template-kgfn7-1405476480:
       boundaryID: suspend-template-kgfn7
       children:
       - suspend-template-kgfn7-2667278707
       displayName: '[0]'
-      finishedAt: null
       id: suspend-template-kgfn7-1405476480
       name: suspend-template-kgfn7[0]
       phase: Running
-      startedAt: "2020-06-25T18:01:56Z"
       templateName: suspend
-      templateScope: local/suspend-template-kgfn7
       type: StepGroup
     suspend-template-kgfn7-2667278707:
       boundaryID: suspend-template-kgfn7
       displayName: approve
-      finishedAt: null
       id: suspend-template-kgfn7-2667278707
       name: suspend-template-kgfn7[0].approve
       outputs:
@@ -90,9 +73,6 @@ status:
           valueFrom:
             supplied: {}
       phase: Running
-      startedAt: "2020-06-25T18:01:56Z"
       templateName: approve
-      templateScope: local/suspend-template-kgfn7
       type: Suspend
   phase: Running
-  startedAt: "2020-06-25T18:01:56Z"
