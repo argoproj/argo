@@ -59,7 +59,6 @@ func TestCRDExamples(t *testing.T) {
 			pathLower := strings.ToLower(path)
 			if strings.Contains(pathLower, "/malformed/") ||
 				strings.Contains(pathLower, "/expectedfailures/") ||
-				strings.Contains(pathLower, "/lintfail/") ||
 				strings.Contains(pathLower, "/convert/") {
 				return nil
 			}
