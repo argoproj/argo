@@ -41,38 +41,8 @@ func nodeExists(woc *wfOperationCtx, name string) bool {
 // 1. Dependants must not be dispatched before a completed task's exit hook
 // finishes (#12192), and a task that already succeeded must never get a second
 // retry attempt.
-var regDependantWaitsForHook = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: reg-hook
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    dag:
-      tasks:
-      - name: z
-        template: retried
-        hooks:
-          exit:
-            template: echo
-      - name: b
-        template: echo
-        depends: z
-  - name: retried
-    retryStrategy:
-      limit: 1
-    container:
-      image: argoproj/argosay:v2
-  - name: echo
-    container:
-      image: argoproj/argosay:v2
-`
-
 func TestRegression_DependantWaitsForExitHookOfRetriedTask(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(regDependantWaitsForHook)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_regression/dependant-waits-for-hook.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -94,35 +64,8 @@ func TestRegression_DependantWaitsForExitHookOfRetriedTask(t *testing.T) {
 // retried dependency must not be dispatched in the pass that finalizes the
 // retry node, or the retry node sees an unfulfilled descendant and starts a
 // second attempt for a task that already succeeded.
-var regNoSecondAttempt = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: reg-retry
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    dag:
-      tasks:
-      - name: z
-        template: retried
-      - name: b
-        template: echo
-        depends: z
-  - name: retried
-    retryStrategy:
-      limit: 1
-    container:
-      image: argoproj/argosay:v2
-  - name: echo
-    container:
-      image: argoproj/argosay:v2
-`
-
 func TestRegression_NoSecondAttemptAfterSuccessWithDependant(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(regNoSecondAttempt)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_regression/no-second-attempt.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -142,30 +85,8 @@ func TestRegression_NoSecondAttemptAfterSuccessWithDependant(t *testing.T) {
 
 // 2. A Steps template whose earlier group failed must end Failed even when a
 // step in a later group carries continueOn.
-var regStepsFailedGroupThenContinueOn = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: reg-steps-cont
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    steps:
-    - - name: A
-        template: echo
-    - - name: B
-        template: echo
-        continueOn:
-          failed: true
-  - name: echo
-    container:
-      image: argoproj/argosay:v2
-`
-
 func TestRegression_StepsFailedGroupIsNotExcusedByLaterContinueOn(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(regStepsFailedGroupThenContinueOn)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_regression/steps-failed-group-then-continue-on.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -179,52 +100,8 @@ func TestRegression_StepsFailedGroupIsNotExcusedByLaterContinueOn(t *testing.T) 
 
 // 3. With failFast: false, one task's hard error must not end the DAG while a
 // sibling branch is still running.
-var regTaskErrorKeepsSiblingsRunning = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: reg-ff
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    dag:
-      failFast: false
-      tasks:
-      - name: A
-        template: producer
-      - name: B
-        template: consumer
-        depends: A
-        arguments:
-          artifacts:
-          - name: nope
-            from: "{{tasks.A.outputs.artifacts.nope}}"
-      - name: C
-        template: echo
-        depends: A
-  - name: producer
-    container:
-      image: argoproj/argosay:v2
-    outputs:
-      artifacts:
-      - name: nope
-        path: /tmp/nope
-  - name: consumer
-    inputs:
-      artifacts:
-      - name: nope
-        path: /tmp/nope
-    container:
-      image: argoproj/argosay:v2
-  - name: echo
-    container:
-      image: argoproj/argosay:v2
-`
-
 func TestRegression_TaskErrorDoesNotAbortDAGWithFailFastFalse(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(regTaskErrorKeepsSiblingsRunning)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_regression/task-error-keeps-siblings-running.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -245,31 +122,8 @@ func TestRegression_TaskErrorDoesNotAbortDAGWithFailFastFalse(t *testing.T) {
 }
 
 // 4. An exit hook on an expanded task runs once per item, on the item node.
-var regExitHookPerItem = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: reg-items
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    dag:
-      tasks:
-      - name: A
-        template: echo
-        withItems: [alpha, beta]
-        hooks:
-          exit:
-            template: echo
-  - name: echo
-    container:
-      image: argoproj/argosay:v2
-`
-
 func TestRegression_ExitHookRunsPerExpandedItem(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(regExitHookPerItem)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_regression/exit-hook-per-item.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -282,27 +136,8 @@ func TestRegression_ExitHookRunsPerExpandedItem(t *testing.T) {
 }
 
 // 5. An inline template on an expanded step must still be executed.
-var regInlineWithItems = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: reg-inline
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    steps:
-    - - name: A
-        withItems: [alpha, beta]
-        inline:
-          container:
-            image: argoproj/argosay:v2
-            args: ["{{item}}"]
-`
-
 func TestRegression_InlineTemplateOnExpandedStep(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(regInlineWithItems)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_regression/inline-with-items.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -317,43 +152,8 @@ func TestRegression_InlineTemplateOnExpandedStep(t *testing.T) {
 }
 
 // 6. spec.volumes may reference a step's output parameter (docs/variables.md).
-var regVolumeFromStepOutput = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: reg-vol
-  namespace: default
-spec:
-  entrypoint: main
-  volumes:
-  - name: work
-    persistentVolumeClaim:
-      claimName: "{{steps.gen.outputs.parameters.pvc}}"
-  templates:
-  - name: main
-    steps:
-    - - name: gen
-        template: gen
-    - - name: use
-        template: use
-  - name: gen
-    container:
-      image: argoproj/argosay:v2
-    outputs:
-      parameters:
-      - name: pvc
-        valueFrom:
-          path: /tmp/pvc
-  - name: use
-    container:
-      image: argoproj/argosay:v2
-      volumeMounts:
-      - name: work
-        mountPath: /work
-`
-
 func TestRegression_VolumesSubstitutedFromStepOutput(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(regVolumeFromStepOutput)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_regression/volume-from-step-output.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -382,28 +182,8 @@ func TestRegression_VolumesSubstitutedFromStepOutput(t *testing.T) {
 
 // 7. {{steps.name}} inside an expanded step is the expanded step name, without
 // the engine's internal group prefix.
-var regStepsNameExpanded = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: reg-name
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    steps:
-    - - name: A
-        template: echo
-        withItems: [alpha]
-  - name: echo
-    container:
-      image: argoproj/argosay:v2
-      args: ["{{steps.name}}"]
-`
-
 func TestRegression_StepsNameForExpandedStep(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(regStepsNameExpanded)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_regression/steps-name-expanded.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -425,34 +205,8 @@ func TestRegression_StepsNameForExpandedStep(t *testing.T) {
 
 // 9. A task whose only dependency is omitted in the same pass must still be
 // linked under that dependency's (Omitted) node, not left with no parent.
-var regOrphanedDependant = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: reg-orphan
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    dag:
-      tasks:
-      - name: A
-        template: echo
-      - name: B
-        template: echo
-        depends: A
-      - name: C
-        template: echo
-        depends: B.Omitted
-        when: "false"
-  - name: echo
-    container:
-      image: argoproj/argosay:v2
-`
-
 func TestRegression_DependantOfOmittedTaskIsLinked(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(regOrphanedDependant)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_regression/orphaned-dependant.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -474,30 +228,8 @@ func TestRegression_DependantOfOmittedTaskIsLinked(t *testing.T) {
 
 // 10. A StepGroup stays Running until every step in it has finished, even
 // after one step has failed; it is only then marked Failed.
-var regStepGroupWaitsForSiblings = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: reg-sg
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    steps:
-    - - name: A
-        template: echo
-      - name: B
-        template: echo
-    - - name: C
-        template: echo
-  - name: echo
-    container:
-      image: argoproj/argosay:v2
-`
-
 func TestRegression_StepGroupWaitsForRunningSiblings(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(regStepGroupWaitsForSiblings)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_regression/step-group-waits-for-siblings.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -539,41 +271,8 @@ func TestRegression_StepGroupWaitsForRunningSiblings(t *testing.T) {
 
 // 11. A throttle (parallelism reached) while starting an exit hook is not an
 // error of the task or the boundary; the hook is simply tried again later.
-var regHookThrottled = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: reg-throttle
-  namespace: default
-spec:
-  entrypoint: main
-  parallelism: 2
-  templates:
-  - name: main
-    dag:
-      tasks:
-      - name: a-long
-        template: echo
-      - name: b-nested
-        template: nested
-        hooks:
-          exit:
-            template: echo
-      - name: c-x
-        template: echo
-  - name: nested
-    dag:
-      tasks:
-      - name: skip
-        template: echo
-        when: "false"
-  - name: echo
-    container:
-      image: argoproj/argosay:v2
-`
-
 func TestRegression_ThrottledExitHookIsNotAnError(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(regHookThrottled)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_regression/hook-throttled.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -598,39 +297,8 @@ func TestRegression_ThrottledExitHookIsNotAnError(t *testing.T) {
 
 // 12. Item expansion must see workflow-level globals (#14718): an expression
 // tag that mixes {{item}} with a workflow parameter is resolved at expansion.
-var regExpansionGlobals = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: reg-glob
-  namespace: default
-spec:
-  entrypoint: main
-  arguments:
-    parameters:
-    - name: suffix
-      value: "-x"
-  templates:
-  - name: main
-    dag:
-      tasks:
-      - name: a
-        template: echo
-        withItems: [alpha, beta]
-        arguments:
-          parameters:
-          - name: v
-            value: "{{= item + workflow.parameters.suffix }}"
-  - name: echo
-    inputs:
-      parameters:
-      - name: v
-    container:
-      image: argoproj/argosay:v2
-`
-
 func TestRegression_ExpansionSeesWorkflowParameters(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(regExpansionGlobals)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_regression/expansion-globals.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -649,41 +317,8 @@ func TestRegression_ExpansionSeesWorkflowParameters(t *testing.T) {
 // plain string is an expansion error (#7950), not a literal that reaches the
 // pod. Only withParam can carry this past validation, which cannot see the
 // items' shape.
-var regItemKeyOnString = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: reg-itemkey
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    dag:
-      tasks:
-      - name: gen
-        template: echo
-      - name: a
-        template: consume
-        depends: gen
-        withParam: "{{tasks.gen.outputs.result}}"
-        arguments:
-          parameters:
-          - name: v
-            value: "{{item.name}}"
-  - name: echo
-    container:
-      image: argoproj/argosay:v2
-  - name: consume
-    inputs:
-      parameters:
-      - name: v
-    container:
-      image: argoproj/argosay:v2
-`
-
 func TestRegression_UnresolvedItemKeyIsAnError(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(regItemKeyOnString)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_regression/item-key-on-string.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -707,40 +342,8 @@ func TestRegression_UnresolvedItemKeyIsAnError(t *testing.T) {
 // 13b. A reference to a dependency output that is not (yet) in scope requeues
 // the workflow (#15513) instead of running the task with the literal tag. A
 // container's result passes validation but is only present once captured.
-var regMissingOutputRequeues = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: reg-requeue
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    dag:
-      tasks:
-      - name: a
-        template: echo
-      - name: b
-        template: consume
-        depends: a
-        arguments:
-          parameters:
-          - name: v
-            value: "{{tasks.a.outputs.result}}"
-  - name: echo
-    container:
-      image: argoproj/argosay:v2
-  - name: consume
-    inputs:
-      parameters:
-      - name: v
-    container:
-      image: argoproj/argosay:v2
-`
-
 func TestRegression_MissingDependencyOutputRequeues(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(regMissingOutputRequeues)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_regression/missing-output-requeues.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -757,44 +360,8 @@ func TestRegression_MissingDependencyOutputRequeues(t *testing.T) {
 // once per item, on the item node, so the group has no hook child;
 // main ran a DAG task's on the TaskGroup and counted it as an item, a bug
 // fixed here, not a regression.
-var regHookNotAnItem = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: reg-hookitem
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    dag:
-      tasks:
-      - name: a
-        template: echo
-        withItems: [alpha, beta]
-        hooks:
-          running:
-            expression: "true"
-            template: instant
-      - name: b
-        template: echo
-        depends: a.AnySucceeded
-      - name: c
-        template: echo
-        depends: a.AllFailed
-  - name: instant
-    dag:
-      tasks:
-      - name: never
-        template: echo
-        when: "false"
-  - name: echo
-    container:
-      image: argoproj/argosay:v2
-`
-
 func TestRegression_HookChildIsNotAnItem(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(regHookNotAnItem)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_regression/hook-not-an-item.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -818,31 +385,8 @@ func TestRegression_HookChildIsNotAnItem(t *testing.T) {
 
 // 15. A partially failed group is a real outcome: "a.Failed && a.AnySucceeded"
 // waits for the group and then runs, rather than being omitted up front.
-var regPartialGroup = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: reg-partial
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    dag:
-      tasks:
-      - name: a
-        template: echo
-        withItems: [alpha, beta]
-      - name: b
-        template: echo
-        depends: a.Failed && a.AnySucceeded
-  - name: echo
-    container:
-      image: argoproj/argosay:v2
-`
-
 func TestRegression_PartiallyFailedGroupCanSatisfyDepends(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(regPartialGroup)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_regression/partial-group.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
@@ -873,57 +417,6 @@ func TestRegression_PartiallyFailedGroupCanSatisfyDepends(t *testing.T) {
 // 17. The failure message on a boundary is deterministic: for Steps it names
 // the failing child of the group that stopped execution, and a DAG never
 // names a retry attempt.
-var regStepsMessage = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: reg-msg
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    steps:
-    - - name: a
-        template: echo
-        continueOn:
-          failed: true
-    - - name: b
-        template: echo
-  - name: echo
-    container:
-      image: argoproj/argosay:v2
-`
-
-var regDAGMessage = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: reg-dagmsg
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    dag:
-      failFast: false
-      tasks:
-      - name: a
-        template: retried
-      - name: b
-        template: echo
-      - name: c
-        template: echo
-  - name: retried
-    retryStrategy:
-      limit: 1
-    container:
-      image: argoproj/argosay:v2
-  - name: echo
-    container:
-      image: argoproj/argosay:v2
-`
-
 func TestRegression_BoundaryFailureMessageIsDeterministic(t *testing.T) {
 	runToFailure := func(manifest string) *wfOperationCtx {
 		ctx := logging.TestContext(t.Context())
@@ -937,14 +430,14 @@ func TestRegression_BoundaryFailureMessageIsDeterministic(t *testing.T) {
 	messageRE := regexp.MustCompile(`^child '(.+)' failed$`)
 
 	for range 6 {
-		woc := runToFailure(regStepsMessage)
+		woc := runToFailure("@testdata/engine_regression/steps-message.yaml")
 		assert.Equal(t, fmt.Sprintf("child '%s' failed", woc.wf.NodeID("reg-msg[1].b")), woc.wf.Status.Message,
 			"the group that stopped the Steps template names its failing child")
 	}
 
 	var seen []string
 	for range 6 {
-		woc := runToFailure(regDAGMessage)
+		woc := runToFailure("@testdata/engine_regression/dag-message.yaml")
 		msg := woc.wf.Status.Message
 		seen = append(seen, msg)
 		if m := messageRE.FindStringSubmatch(msg); m != nil {
@@ -961,35 +454,8 @@ func TestRegression_BoundaryFailureMessageIsDeterministic(t *testing.T) {
 // A depends expression is only evaluated once every task it references has
 // finished, as on main: "a || b" does not run while b is still running although
 // a has succeeded, and "a.Failed && b" is not omitted early either.
-var regDependsWaitsForAll = `
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  name: reg-waitall
-  namespace: default
-spec:
-  entrypoint: main
-  templates:
-  - name: main
-    dag:
-      tasks:
-      - name: a
-        template: echo
-      - name: b
-        template: echo
-      - name: either
-        template: echo
-        depends: a || b
-      - name: never
-        template: echo
-        depends: a.Failed && b
-  - name: echo
-    container:
-      image: argoproj/argosay:v2
-`
-
 func TestRegression_DependsWaitsForEveryReferencedTask(t *testing.T) {
-	wf := wfv1.MustUnmarshalWorkflow(regDependsWaitsForAll)
+	wf := wfv1.MustUnmarshalWorkflow("@testdata/engine_regression/depends-waits-for-all.yaml")
 	ctx := logging.TestContext(t.Context())
 	cancel, controller := newController(ctx, wf)
 	defer cancel()
