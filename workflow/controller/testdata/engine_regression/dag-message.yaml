@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: reg-dagmsg
+  namespace: default
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    dag:
+      failFast: false
+      tasks:
+      - name: a
+        template: retried
+      - name: b
+        template: echo
+      - name: c
+        template: echo
+  - name: retried
+    retryStrategy:
+      limit: 1
+    container:
+      image: argoproj/argosay:v2
+  - name: echo
+    container:
+      image: argoproj/argosay:v2

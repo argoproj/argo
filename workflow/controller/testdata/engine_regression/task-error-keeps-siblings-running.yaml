@@ -1,0 +1,41 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: reg-ff
+  namespace: default
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    dag:
+      failFast: false
+      tasks:
+      - name: A
+        template: producer
+      - name: B
+        template: consumer
+        depends: A
+        arguments:
+          artifacts:
+          - name: nope
+            from: "{{tasks.A.outputs.artifacts.nope}}"
+      - name: C
+        template: echo
+        depends: A
+  - name: producer
+    container:
+      image: argoproj/argosay:v2
+    outputs:
+      artifacts:
+      - name: nope
+        path: /tmp/nope
+  - name: consumer
+    inputs:
+      artifacts:
+      - name: nope
+        path: /tmp/nope
+    container:
+      image: argoproj/argosay:v2
+  - name: echo
+    container:
+      image: argoproj/argosay:v2

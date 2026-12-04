@@ -1,0 +1,32 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: reg-vol
+  namespace: default
+spec:
+  entrypoint: main
+  volumes:
+  - name: work
+    persistentVolumeClaim:
+      claimName: "{{steps.gen.outputs.parameters.pvc}}"
+  templates:
+  - name: main
+    steps:
+    - - name: gen
+        template: gen
+    - - name: use
+        template: use
+  - name: gen
+    container:
+      image: argoproj/argosay:v2
+    outputs:
+      parameters:
+      - name: pvc
+        valueFrom:
+          path: /tmp/pvc
+  - name: use
+    container:
+      image: argoproj/argosay:v2
+      volumeMounts:
+      - name: work
+        mountPath: /work

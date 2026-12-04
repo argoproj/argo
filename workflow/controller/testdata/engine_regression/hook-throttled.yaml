@@ -1,0 +1,30 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: reg-throttle
+  namespace: default
+spec:
+  entrypoint: main
+  parallelism: 2
+  templates:
+  - name: main
+    dag:
+      tasks:
+      - name: a-long
+        template: echo
+      - name: b-nested
+        template: nested
+        hooks:
+          exit:
+            template: echo
+      - name: c-x
+        template: echo
+  - name: nested
+    dag:
+      tasks:
+      - name: skip
+        template: echo
+        when: "false"
+  - name: echo
+    container:
+      image: argoproj/argosay:v2

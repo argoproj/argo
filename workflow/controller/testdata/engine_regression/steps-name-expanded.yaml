@@ -1,0 +1,17 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: reg-name
+  namespace: default
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    steps:
+    - - name: A
+        template: echo
+        withItems: [alpha]
+  - name: echo
+    container:
+      image: argoproj/argosay:v2
+      args: ["{{steps.name}}"]

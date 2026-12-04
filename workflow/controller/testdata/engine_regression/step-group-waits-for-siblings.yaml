@@ -1,0 +1,19 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: reg-sg
+  namespace: default
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    steps:
+    - - name: A
+        template: echo
+      - name: B
+        template: echo
+    - - name: C
+        template: echo
+  - name: echo
+    container:
+      image: argoproj/argosay:v2

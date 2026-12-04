@@ -1,0 +1,16 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  name: reg-inline
+  namespace: default
+spec:
+  entrypoint: main
+  templates:
+  - name: main
+    steps:
+    - - name: A
+        withItems: [alpha, beta]
+        inline:
+          container:
+            image: argoproj/argosay:v2
+            args: ["{{item}}"]
