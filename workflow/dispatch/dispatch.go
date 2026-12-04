@@ -122,6 +122,13 @@ func PoolLabels(spec *wfv1.PoolSpec, hash string) map[string]string {
 	return labels
 }
 
+// PoolExecutorTokenSecretName is the name of the Secret holding the executor
+// service account's token for the pool's Deployment named deployment, which
+// the pool controller creates and refreshes and the worker container mounts.
+func PoolExecutorTokenSecretName(deployment string) string {
+	return deployment + "-executor-token"
+}
+
 // Enqueued is the TaskSet a task was enqueued as.
 type Enqueued struct {
 	TaskSet *wfv1.WorkflowTaskSet

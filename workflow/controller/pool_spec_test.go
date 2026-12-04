@@ -234,7 +234,6 @@ func TestPoolSpecContents(t *testing.T) {
 	in.config.InitlessPod = &config.InitlessPodConfig{Enabled: true}
 	in.config.HotWorkers = &config.HotWorkersConfig{TerminationGracePeriodSeconds: new(int64(40)), ReleaseReserveSeconds: new(int64(15))}
 	in.execCfg.kubeConfig = &config.KubeConfig{SecretName: "kc", SecretKey: "config"}
-	x.executorTokenSecretName = "exec-sa-token"
 
 	spec, _ := mustPoolHash(ctx, t, in, x)
 	assert.Equal(t, "pool", spec.Name)
@@ -247,7 +246,7 @@ func TestPoolSpecContents(t *testing.T) {
 	assert.Nil(t, spec.WorkflowSpec)
 	assert.Equal(t, "tmpl-sa", spec.ServiceAccountName)
 	assert.Equal(t, new(false), spec.AutomountServiceAccountToken)
-	assert.Equal(t, "exec-sa-token", spec.ExecutorServiceAccountTokenSecretName)
+	assert.Equal(t, "exec-sa", spec.ExecutorServiceAccountName)
 	assert.Equal(t, "{{workflow.name}}/{{node.taskName}}", spec.ArtifactRepository.S3.KeyFormat)
 	assert.Equal(t, "instance", spec.InstanceID)
 	assert.Equal(t, "v4.0.0", spec.ControllerVersion)
@@ -281,6 +280,47 @@ func TestPoolSpecContents(t *testing.T) {
 	})
 }
 
+// TestPoolSpecExecutorServiceAccount checks that an executor service account
+// that resolves to the pod's own, an empty name being the namespace's default
+// service account, is recorded as ExecutorUsesPodServiceAccount, whose token
+// the pool controller doesn't mint, and any other as ExecutorServiceAccountName.
+func TestPoolSpecExecutorServiceAccount(t *testing.T) {
+	for _, tt := range []struct {
+		name, pod, executor string
+		automountOff        bool
+		wantName            string
+		wantPod             bool
+	}{
+		{name: "same name", pod: "runner", executor: "runner", wantPod: true},
+		{name: "same name, automount off", pod: "runner", executor: "runner", automountOff: true, wantPod: true},
+		{name: "unset pod account and default", pod: "", executor: "default", wantPod: true},
+		{name: "default on both", pod: "default", executor: "default", wantPod: true},
+		{name: "another account", pod: "runner", executor: "exec", wantName: "exec"},
+		{name: "another account than the default", pod: "", executor: "exec", wantName: "exec"},
+		{name: "another account than default", pod: "default", executor: "exec", automountOff: true, wantName: "exec"},
+		{name: "no executor account", pod: "default"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := logging.TestContext(t.Context())
+			in, x := poolTestInputs()
+			in.execWfSpec.ServiceAccountName = tt.pod
+			if tt.executor != "" {
+				in.tmpl.Executor = &wfv1.ExecutorConfig{ServiceAccountName: tt.executor}
+			}
+			if tt.automountOff {
+				in.tmpl.AutomountServiceAccountToken = new(false)
+			}
+			spec, _ := mustPoolHash(ctx, t, in, x)
+			assert.Equal(t, tt.pod, spec.ServiceAccountName)
+			assert.Equal(t, tt.wantName, spec.ExecutorServiceAccountName)
+			assert.Equal(t, tt.wantPod, spec.ExecutorUsesPodServiceAccount)
+			if tt.automountOff {
+				assert.Equal(t, new(false), spec.AutomountServiceAccountToken)
+			}
+		})
+	}
+}
+
 func TestBuildPoolSpecErrors(t *testing.T) {
 	ctx := logging.TestContext(t.Context())
 	for _, tt := range []struct {
@@ -290,9 +330,6 @@ func TestBuildPoolSpecErrors(t *testing.T) {
 	}{
 		{"not pooled", func(in *podBuilderInputs, _ *poolSpecExtras) { in.tmpl.Pool = nil }, `template "tmpl" is not pooled`},
 		{"no type", func(in *podBuilderInputs, _ *poolSpecExtras) { in.tmpl.Container = nil }, "only container and script templates can be pooled"},
-		{"executor account without token", func(in *podBuilderInputs, _ *poolSpecExtras) {
-			in.tmpl.Executor = &wfv1.ExecutorConfig{ServiceAccountName: "exec"}
-		}, `no token Secret for executor service account "exec"`},
 		{"automount off without executor account", func(in *podBuilderInputs, _ *poolSpecExtras) {
 			in.tmpl.AutomountServiceAccountToken = new(false)
 		}, "executor.serviceAccountName must not be empty"},

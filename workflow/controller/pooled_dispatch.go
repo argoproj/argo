@@ -280,7 +280,7 @@ func (woc *wfOperationCtx) recordPooledTask(ctx context.Context, nodeID string, 
 // environment. workflowTemplateName is where the template comes from, for its
 // default pool name. It returns nil when the workflow deadline has passed, so
 // the task must not start. Like build, it creates nothing; it may look up the
-// image's entrypoint and the executor's token Secret.
+// image's entrypoint.
 func (pb *podBuilder) buildPooledTask(ctx context.Context, workflowTemplateName string) (*dispatch.Task, error) {
 	in := &pb.in
 	opts := in.opts
@@ -342,11 +342,6 @@ func (pb *podBuilder) buildPooledTask(ctx context.Context, workflowTemplateName 
 		executorLogArgs:      pb.deps.getExecutorLogOpts(ctx),
 		workflowTemplateName: workflowTemplateName,
 		controllerVersion:    argo.GetVersion().Version,
-	}
-	if name := executorServiceAccountName(in.tmpl, wfSpec); name != "" {
-		if x.executorTokenSecretName, err = pb.deps.getServiceAccountTokenName(ctx, name); err != nil {
-			return nil, err
-		}
 	}
 	spec, err := buildPoolSpec(ctx, in, x)
 	if err != nil {

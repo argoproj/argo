@@ -140,15 +140,20 @@ func withPoolTestPlugins(in *podBuilderInputs, _ *poolSpecExtras) {
 // with a controller kubeconfig and instance ID.
 func withPoolTestExecutorAccount(in *podBuilderInputs, x *poolSpecExtras) {
 	in.tmpl.Executor = &wfv1.ExecutorConfig{ServiceAccountName: "executor"}
-	x.executorTokenSecretName = "executor-token-abcde"
 	in.execCfg.kubeConfig = &config.KubeConfig{SecretName: "kubeconfig", SecretKey: "admin.conf"}
 	in.execCfg.instanceID = "prod"
 }
 
-func withPoolTestNoAutomount(in *podBuilderInputs, x *poolSpecExtras) {
+func withPoolTestNoAutomount(in *podBuilderInputs, _ *poolSpecExtras) {
 	in.tmpl.AutomountServiceAccountToken = new(false)
 	in.tmpl.Executor = &wfv1.ExecutorConfig{ServiceAccountName: "executor"}
-	x.executorTokenSecretName = "executor-token-abcde"
+}
+
+// withPoolTestPodAccountNoAutomount runs the executor as the pod's own
+// service account, with the pod's token not automounted.
+func withPoolTestPodAccountNoAutomount(in *podBuilderInputs, _ *poolSpecExtras) {
+	in.tmpl.AutomountServiceAccountToken = new(false)
+	in.tmpl.Executor = &wfv1.ExecutorConfig{ServiceAccountName: "runner"}
 }
 
 // poolDeploymentCases are the golden Deployments, each the base inputs
@@ -164,6 +169,7 @@ var poolDeploymentCases = []struct {
 	{name: "executor-service-account", options: []func(*podBuilderInputs, *poolSpecExtras){withPoolTestExecutorAccount}},
 	{name: "executor-service-account-initless", options: []func(*podBuilderInputs, *poolSpecExtras){withPoolTestExecutorAccount, withPoolTestInitless}},
 	{name: "no-automount-initless", options: []func(*podBuilderInputs, *poolSpecExtras){withPoolTestNoAutomount, withPoolTestInitless}},
+	{name: "pod-account-no-automount", options: []func(*podBuilderInputs, *poolSpecExtras){withPoolTestPodAccountNoAutomount}},
 }
 
 // mustPoolDeployment builds spec.pool from the base inputs with options
@@ -253,8 +259,8 @@ func TestPoolDeploymentIsPure(t *testing.T) {
 }
 
 // TestPoolDeploymentCredentialsOnlyInWorker checks that artifact secrets, the
-// executor token and the kubeconfig, every Secret volume of a pool pod, are
-// mounted by worker and no other container.
+// executor token and the kubeconfig, every volume of a pool pod with a Secret
+// in it, are mounted by worker and no other container.
 func TestPoolDeploymentCredentialsOnlyInWorker(t *testing.T) {
 	for _, tt := range poolDeploymentCases {
 		t.Run(tt.name, func(t *testing.T) {
@@ -263,12 +269,12 @@ func TestPoolDeploymentCredentialsOnlyInWorker(t *testing.T) {
 			podSpec := &d.Spec.Template.Spec
 			var secretVolumes []string
 			for _, v := range podSpec.Volumes {
-				if v.Secret != nil {
+				if v.Secret != nil || (v.Projected != nil && slices.ContainsFunc(v.Projected.Sources, func(p apiv1.VolumeProjection) bool { return p.Secret != nil })) {
 					secretVolumes = append(secretVolumes, v.Name)
 				}
 			}
 			require.NotEmpty(t, secretVolumes)
-			if spec.ExecutorServiceAccountTokenSecretName != "" {
+			if spec.ExecutorServiceAccountName != "" {
 				assert.Contains(t, secretVolumes, common.ServiceAccountTokenVolumeName)
 			}
 			for _, c := range allPodContainers(podSpec) {
@@ -286,6 +292,75 @@ func TestPoolDeploymentCredentialsOnlyInWorker(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestPoolDeploymentExecutorToken checks that a pool with an executor service
+// account projects worker's token, with the CA and the namespace, where
+// argoexec's in-cluster config reads them, for worker alone, and without a
+// subPath, which would stop the kubelet updating the token: the token the
+// pool controller mints for another account than the pod's, or one the
+// kubelet issues for the pod's own account, whether or not the pod's token is
+// automounted.
+func TestPoolDeploymentExecutorToken(t *testing.T) {
+	podAccount := func(in *podBuilderInputs, _ *poolSpecExtras) {
+		in.tmpl.Executor = &wfv1.ExecutorConfig{ServiceAccountName: "runner"}
+	}
+	for _, tt := range []struct {
+		name      string
+		options   []func(*podBuilderInputs, *poolSpecExtras)
+		automount *bool
+		minted    bool
+	}{
+		{name: "another account", options: []func(*podBuilderInputs, *poolSpecExtras){withPoolTestExecutorAccount}, minted: true},
+		{name: "another account, automount off", options: []func(*podBuilderInputs, *poolSpecExtras){withPoolTestNoAutomount}, automount: new(false), minted: true},
+		{name: "pod account", options: []func(*podBuilderInputs, *poolSpecExtras){podAccount}},
+		{name: "pod account, automount off", options: []func(*podBuilderInputs, *poolSpecExtras){withPoolTestPodAccountNoAutomount}, automount: new(false)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := logging.TestContext(t.Context())
+			_, d := mustPoolDeployment(ctx, t, tt.options...)
+			podSpec := &d.Spec.Template.Spec
+			assert.Equal(t, tt.automount, podSpec.AutomountServiceAccountToken)
+			token := apiv1.VolumeProjection{ServiceAccountToken: &apiv1.ServiceAccountTokenProjection{Path: "token"}}
+			if tt.minted {
+				token = apiv1.VolumeProjection{Secret: &apiv1.SecretProjection{
+					LocalObjectReference: apiv1.LocalObjectReference{Name: d.Name + "-executor-token"},
+					Items:                []apiv1.KeyToPath{{Key: "token", Path: "token"}},
+				}}
+			}
+			i := slices.IndexFunc(podSpec.Volumes, func(v apiv1.Volume) bool { return v.Name == common.ServiceAccountTokenVolumeName })
+			require.GreaterOrEqual(t, i, 0)
+			assert.Equal(t, apiv1.VolumeSource{Projected: &apiv1.ProjectedVolumeSource{Sources: []apiv1.VolumeProjection{
+				token,
+				{ConfigMap: &apiv1.ConfigMapProjection{
+					LocalObjectReference: apiv1.LocalObjectReference{Name: "kube-root-ca.crt"},
+					Items:                []apiv1.KeyToPath{{Key: "ca.crt", Path: "ca.crt"}},
+				}},
+				{DownwardAPI: &apiv1.DownwardAPIProjection{Items: []apiv1.DownwardAPIVolumeFile{{
+					Path:     "namespace",
+					FieldRef: &apiv1.ObjectFieldSelector{APIVersion: "v1", FieldPath: "metadata.namespace"},
+				}}}},
+			}}}, podSpec.Volumes[i].VolumeSource)
+			for _, c := range allPodContainers(podSpec) {
+				var mounts []apiv1.VolumeMount
+				for _, m := range c.VolumeMounts {
+					if m.Name == common.ServiceAccountTokenVolumeName {
+						mounts = append(mounts, m)
+					}
+				}
+				if c.Name == common.WorkerContainerName {
+					assert.Equal(t, []apiv1.VolumeMount{{Name: common.ServiceAccountTokenVolumeName, MountPath: "/var/run/secrets/kubernetes.io/serviceaccount", ReadOnly: true}}, mounts)
+				} else {
+					assert.Empty(t, mounts, "container %s", c.Name)
+				}
+			}
+		})
+	}
+
+	ctx := logging.TestContext(t.Context())
+	_, d := mustPoolDeployment(ctx, t)
+	assert.False(t, slices.ContainsFunc(d.Spec.Template.Spec.Volumes, func(v apiv1.Volume) bool { return v.Name == common.ServiceAccountTokenVolumeName }),
+		"a pool without an executor service account has no token volume")
 }
 
 // TestPoolWorkerMountsMatchSupervisor checks that worker mounts

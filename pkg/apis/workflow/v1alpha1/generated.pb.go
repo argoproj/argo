@@ -5921,6 +5921,16 @@ func (m *PoolSpec) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
+	i--
+	if m.ExecutorUsesPodServiceAccount {
+		dAtA[i] = 1
+	} else {
+		dAtA[i] = 0
+	}
+	i--
+	dAtA[i] = 0x1
+	i--
+	dAtA[i] = 0xb8
 	i = encodeVarintGenerated(dAtA, i, uint64(m.ReleaseReserveSeconds))
 	i--
 	dAtA[i] = 0x1
@@ -6054,9 +6064,9 @@ func (m *PoolSpec) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 		i--
 		dAtA[i] = 0x4a
 	}
-	i -= len(m.ExecutorServiceAccountTokenSecretName)
-	copy(dAtA[i:], m.ExecutorServiceAccountTokenSecretName)
-	i = encodeVarintGenerated(dAtA, i, uint64(len(m.ExecutorServiceAccountTokenSecretName)))
+	i -= len(m.ExecutorServiceAccountName)
+	copy(dAtA[i:], m.ExecutorServiceAccountName)
+	i = encodeVarintGenerated(dAtA, i, uint64(len(m.ExecutorServiceAccountName)))
 	i--
 	dAtA[i] = 0x42
 	if m.AutomountServiceAccountToken != nil {
@@ -12455,7 +12465,7 @@ func (m *PoolSpec) Size() (n int) {
 	if m.AutomountServiceAccountToken != nil {
 		n += 2
 	}
-	l = len(m.ExecutorServiceAccountTokenSecretName)
+	l = len(m.ExecutorServiceAccountName)
 	n += 1 + l + sovGenerated(uint64(l))
 	if m.ArtifactRepository != nil {
 		l = m.ArtifactRepository.Size()
@@ -12502,6 +12512,7 @@ func (m *PoolSpec) Size() (n int) {
 	n += 3
 	n += 2 + sovGenerated(uint64(m.TerminationGracePeriodSeconds))
 	n += 2 + sovGenerated(uint64(m.ReleaseReserveSeconds))
+	n += 3
 	return n
 }
 
@@ -15530,7 +15541,7 @@ func (this *PoolSpec) String() string {
 		`WorkflowSpec:` + strings.Replace(this.WorkflowSpec.String(), "WorkflowSpec", "WorkflowSpec", 1) + `,`,
 		`ServiceAccountName:` + fmt.Sprintf("%v", this.ServiceAccountName) + `,`,
 		`AutomountServiceAccountToken:` + valueToStringGenerated(this.AutomountServiceAccountToken) + `,`,
-		`ExecutorServiceAccountTokenSecretName:` + fmt.Sprintf("%v", this.ExecutorServiceAccountTokenSecretName) + `,`,
+		`ExecutorServiceAccountName:` + fmt.Sprintf("%v", this.ExecutorServiceAccountName) + `,`,
 		`ArtifactRepository:` + strings.Replace(this.ArtifactRepository.String(), "ArtifactRepository", "ArtifactRepository", 1) + `,`,
 		`ArtifactSecrets:` + repeatedStringForArtifactSecrets + `,`,
 		`ArtifactPlugins:` + repeatedStringForArtifactPlugins + `,`,
@@ -15545,6 +15556,7 @@ func (this *PoolSpec) String() string {
 		`InitlessPod:` + fmt.Sprintf("%v", this.InitlessPod) + `,`,
 		`TerminationGracePeriodSeconds:` + fmt.Sprintf("%v", this.TerminationGracePeriodSeconds) + `,`,
 		`ReleaseReserveSeconds:` + fmt.Sprintf("%v", this.ReleaseReserveSeconds) + `,`,
+		`ExecutorUsesPodServiceAccount:` + fmt.Sprintf("%v", this.ExecutorUsesPodServiceAccount) + `,`,
 		`}`,
 	}, "")
 	return s
@@ -34202,7 +34214,7 @@ func (m *PoolSpec) Unmarshal(dAtA []byte) error {
 			m.AutomountServiceAccountToken = &b
 		case 8:
 			if wireType != 2 {
-				return fmt.Errorf("proto: wrong wireType = %d for field ExecutorServiceAccountTokenSecretName", wireType)
+				return fmt.Errorf("proto: wrong wireType = %d for field ExecutorServiceAccountName", wireType)
 			}
 			var stringLen uint64
 			for shift := uint(0); ; shift += 7 {
@@ -34230,7 +34242,7 @@ func (m *PoolSpec) Unmarshal(dAtA []byte) error {
 			if postIndex > l {
 				return io.ErrUnexpectedEOF
 			}
-			m.ExecutorServiceAccountTokenSecretName = string(dAtA[iNdEx:postIndex])
+			m.ExecutorServiceAccountName = string(dAtA[iNdEx:postIndex])
 			iNdEx = postIndex
 		case 9:
 			if wireType != 2 {
@@ -34662,6 +34674,26 @@ func (m *PoolSpec) Unmarshal(dAtA []byte) error {
 					break
 				}
 			}
+		case 23:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field ExecutorUsesPodServiceAccount", wireType)
+			}
+			var v int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGenerated
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.ExecutorUsesPodServiceAccount = bool(v != 0)
 		default:
 			iNdEx = preIndex
 			skippy, err := skipGenerated(dAtA[iNdEx:])

@@ -81,6 +81,8 @@ const (
 	AnnotationKeySpanID = workflow.WorkflowFullName + "/span-id"
 	// AnnotationKeyPoolRetentionSeconds is on a hot worker pool's Deployment: how long the pool is kept once no task uses it.
 	AnnotationKeyPoolRetentionSeconds = workflow.WorkflowFullName + "/pool-retention-seconds"
+	// AnnotationKeyPoolExecutorServiceAccount is on a hot worker pool's Deployment whose worker runs as the executor's service account: that account, whose tokens the pool controller mints.
+	AnnotationKeyPoolExecutorServiceAccount = workflow.WorkflowFullName + "/pool-executor-service-account"
 	// AnnotationKeyPoolControllerVersion is on a pooled WorkflowTaskSet: the version of the controller that wrote its spec.pool, which its metadata alone can then tell.
 	AnnotationKeyPoolControllerVersion = workflow.WorkflowFullName + "/pool-controller-version"
 
