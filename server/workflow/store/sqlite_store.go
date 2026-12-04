@@ -170,23 +170,11 @@ func (s *SQLiteStore) Add(obj any) error {
 	}
 	s.mtx.Lock()
 	defer s.mtx.Unlock()
-	done := sqlitex.Transaction(s.conn)
-	err := s.upsertWorkflow(wf)
-	defer done(&err)
-	return err
+	return s.inTransaction(func() error { return s.upsertWorkflow(wf) })
 }
 
 func (s *SQLiteStore) Update(obj any) error {
-	wf, ok := obj.(*wfv1.Workflow)
-	if !ok {
-		return fmt.Errorf("unable to convert object to Workflow. object: %v", obj)
-	}
-	s.mtx.Lock()
-	defer s.mtx.Unlock()
-	done := sqlitex.Transaction(s.conn)
-	err := s.upsertWorkflow(wf)
-	defer done(&err)
-	return err
+	return s.Add(obj)
 }
 
 func (s *SQLiteStore) Delete(obj any) error {
@@ -210,10 +198,15 @@ func (s *SQLiteStore) Replace(list []any, resourceVersion string) error {
 	}
 	s.mtx.Lock()
 	defer s.mtx.Unlock()
+	return s.inTransaction(func() error { return s.replaceWorkflows(wfs) })
+}
+
+// inTransaction runs f in a transaction and returns f's error or, if f
+// succeeded, the COMMIT's error. Called with the mutex held.
+func (s *SQLiteStore) inTransaction(f func() error) (err error) {
 	done := sqlitex.Transaction(s.conn)
-	err := s.replaceWorkflows(wfs)
 	defer done(&err)
-	return err
+	return f()
 }
 
 func (s *SQLiteStore) Resync() error {
