@@ -22,7 +22,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/feature/rds/auth v1.7.15
 	github.com/aws/aws-sdk-go-v2/service/sts v1.54.0
 	github.com/blushft/go-diagrams v0.0.0-20250322201119-d91ac4ca5de4
-	github.com/colinmarc/hdfs/v2 v2.9.0
+	github.com/colinmarc/hdfs/v2 v2.10.0
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/creack/pty v1.1.24
 	github.com/doublerebel/bellows v0.0.0-20160303004610-f177d92a03d3
