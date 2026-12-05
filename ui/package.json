@@ -25,7 +25,7 @@
         "chartjs-plugin-annotation": "^0.5.7",
         "classnames": "^2.5.1",
         "cron-parser": "^4.9.0",
-        "cronstrue": "^2.50.0",
+        "cronstrue": "^3.0.0",
         "history": "^4.10.1",
         "linkify-it": "^6.0.0",
         "moment": "^2.30.1",
