@@ -240,3 +240,24 @@ func TestMergeParameters(t *testing.T) {
 		})
 	}
 }
+
+func TestInheritParameterPatterns(t *testing.T) {
+	defined := []wfv1.Parameter{
+		{Name: "a", Pattern: "^a$"},
+		{Name: "b", Pattern: "^b$"},
+		{Name: "c"},
+	}
+	params := []wfv1.Parameter{
+		{Name: "a", Value: wfv1.AnyStringPtr("x")},
+		{Name: "b", Value: wfv1.AnyStringPtr("y"), Pattern: "^own$"},
+		{Name: "c", Value: wfv1.AnyStringPtr("z")},
+		{Name: "d", Value: wfv1.AnyStringPtr("w")},
+	}
+	assert.Equal(t, []wfv1.Parameter{
+		{Name: "a", Value: wfv1.AnyStringPtr("x"), Pattern: "^a$"},
+		{Name: "b", Value: wfv1.AnyStringPtr("y"), Pattern: "^own$"},
+		{Name: "c", Value: wfv1.AnyStringPtr("z")},
+		{Name: "d", Value: wfv1.AnyStringPtr("w")},
+	}, InheritParameterPatterns(params, defined))
+	assert.Empty(t, params[0].Pattern, "input must not be modified")
+}

@@ -43,6 +43,7 @@ import (
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	wfclientset "github.com/argoproj/argo-workflows/v4/pkg/client/clientset/versioned"
 	"github.com/argoproj/argo-workflows/v4/pkg/client/clientset/versioned/typed/workflow/v1alpha1"
+	argoutil "github.com/argoproj/argo-workflows/v4/util"
 	cmdutil "github.com/argoproj/argo-workflows/v4/util/cmd"
 	errorsutil "github.com/argoproj/argo-workflows/v4/util/errors"
 	informerutil "github.com/argoproj/argo-workflows/v4/util/informer"
@@ -313,19 +314,12 @@ func overrideParameters(wf *wfv1.Workflow, parameters []string) error {
 	if len(parameters) > 0 {
 		newParams := make([]wfv1.Parameter, 0)
 		passedParams := make(map[string]bool)
-		patterns := make(map[string]string)
-		for _, param := range wf.Spec.Arguments.Parameters {
-			if param.Pattern != "" {
-				patterns[param.Name] = param.Pattern
-			}
-		}
 		for _, paramStr := range parameters {
 			parts := strings.SplitN(paramStr, "=", 2)
 			if len(parts) != 2 {
 				return fmt.Errorf("expected parameter of the form: NAME=VALUE. Received: %s", paramStr)
 			}
-			// keep the pattern of the overridden parameter so the new value is still validated against it
-			param := wfv1.Parameter{Name: parts[0], Value: wfv1.AnyStringPtr(parts[1]), Pattern: patterns[parts[0]]}
+			param := wfv1.Parameter{Name: parts[0], Value: wfv1.AnyStringPtr(parts[1])}
 			newParams = append(newParams, param)
 			passedParams[param.Name] = true
 		}
@@ -336,6 +330,8 @@ func overrideParameters(wf *wfv1.Workflow, parameters []string) error {
 			}
 			newParams = append(newParams, param)
 		}
+		// keep the pattern of each overridden parameter so the new value is still validated against it
+		newParams = argoutil.InheritParameterPatterns(newParams, wf.Spec.Arguments.Parameters)
 		wf.Spec.Arguments.Parameters = newParams
 		if wf.Status.StoredWorkflowSpec != nil {
 			wf.Status.StoredWorkflowSpec.Arguments.Parameters = newParams

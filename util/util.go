@@ -73,6 +73,30 @@ func MergeParameters(params ...[]wfv1.Parameter) []wfv1.Parameter {
 	return resultParams
 }
 
+// InheritParameterPatterns copies the pattern of each parameter in defined onto the
+// parameter of the same name in params, unless that parameter has its own pattern.
+// Overriding parameters usually only carry a name and value, so without this the
+// pattern of the parameter they override would never be checked.
+func InheritParameterPatterns(params []wfv1.Parameter, defined []wfv1.Parameter) []wfv1.Parameter {
+	patterns := make(map[string]string, len(defined))
+	for _, p := range defined {
+		if p.Pattern != "" {
+			patterns[p.Name] = p.Pattern
+		}
+	}
+	if len(patterns) == 0 {
+		return params
+	}
+	result := make([]wfv1.Parameter, len(params))
+	for i, p := range params {
+		if pattern, ok := patterns[p.Name]; ok && p.Pattern == "" {
+			p.Pattern = pattern
+		}
+		result[i] = p
+	}
+	return result
+}
+
 // MergeArtifacts merges artifact argument slices
 // Merge the slices based on arguments order (first is high priority).
 func MergeArtifacts(artifactSlices ...[]wfv1.Artifact) []wfv1.Artifact {

@@ -190,7 +190,7 @@ func Workflow(ctx context.Context, wftmplGetter templateresolution.WorkflowTempl
 	wfArgs := wf.Spec.Arguments
 
 	if hasWorkflowTemplateRef {
-		wfArgs.Parameters = inheritParameterPatterns(
+		wfArgs.Parameters = util.InheritParameterPatterns(
 			util.MergeParameters(wfArgs.Parameters, wfSpecHolder.GetWorkflowSpec().Arguments.Parameters),
 			wfSpecHolder.GetWorkflowSpec().Arguments.Parameters,
 		)
@@ -1004,30 +1004,6 @@ func (tctx *templateValidationCtx) validateLeaf(scope map[string]any, tmplCtx *t
 		return errors.Errorf(errors.CodeBadRequest, "templates.%s.parallelism is only valid for steps and dag templates", tmpl.Name)
 	}
 	return nil
-}
-
-// inheritParameterPatterns copies the pattern of each template-defined parameter onto the
-// parameter of the same name that overrides it, unless the override defines its own pattern.
-// Submitted parameters usually only carry a name and value, so without this the pattern
-// declared in the referenced (cluster) workflow template would never be checked.
-func inheritParameterPatterns(params []wfv1.Parameter, templateParams []wfv1.Parameter) []wfv1.Parameter {
-	patterns := make(map[string]string, len(templateParams))
-	for _, p := range templateParams {
-		if p.Pattern != "" {
-			patterns[p.Name] = p.Pattern
-		}
-	}
-	if len(patterns) == 0 {
-		return params
-	}
-	result := make([]wfv1.Parameter, len(params))
-	for i, p := range params {
-		if pattern, ok := patterns[p.Name]; ok && p.Pattern == "" {
-			p.Pattern = pattern
-		}
-		result[i] = p
-	}
-	return result
 }
 
 func validateArguments(prefix string, arguments wfv1.Arguments, allowEmptyValues bool) error {
