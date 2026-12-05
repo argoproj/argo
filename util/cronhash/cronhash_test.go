@@ -114,12 +114,3 @@ func TestExpandMalformed(t *testing.T) {
 		})
 	}
 }
-
-func TestExpandAll(t *testing.T) {
-	expanded, err := ExpandAll([]string{"H * * * *", "0 0 * * *"}, "argo", "my-cron-wf")
-	require.NoError(t, err)
-	assert.Equal(t, []string{"9 * * * *", "0 0 * * *"}, expanded)
-
-	_, err = ExpandAll([]string{"0 0 * * *", "H/0 * * * *"}, "argo", "my-cron-wf")
-	require.Error(t, err)
-}

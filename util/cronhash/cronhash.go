@@ -67,19 +67,6 @@ func Expand(schedule, namespace, name string) (string, error) {
 	return prefix + strings.Join(expanded, " "), nil
 }
 
-// ExpandAll expands every schedule, see Expand
-func ExpandAll(schedules []string, namespace, name string) ([]string, error) {
-	expanded := make([]string, len(schedules))
-	for i, schedule := range schedules {
-		s, err := Expand(schedule, namespace, name)
-		if err != nil {
-			return nil, err
-		}
-		expanded[i] = s
-	}
-	return expanded, nil
-}
-
 // splitPrefix splits off a timezone prefix such as `CRON_TZ=Asia/Tokyo`, so it is not taken for a field
 func splitPrefix(schedule string) (string, string) {
 	trimmed := strings.TrimLeft(schedule, " \t")
