@@ -50,6 +50,7 @@ import (
 	"github.com/argoproj/argo-workflows/v4/workflow/controller/estimation"
 	"github.com/argoproj/argo-workflows/v4/workflow/controller/indexes"
 	"github.com/argoproj/argo-workflows/v4/workflow/controller/pod"
+	"github.com/argoproj/argo-workflows/v4/workflow/dispatch"
 	"github.com/argoproj/argo-workflows/v4/workflow/events"
 	hydratorfake "github.com/argoproj/argo-workflows/v4/workflow/hydrator/fake"
 	"github.com/argoproj/argo-workflows/v4/workflow/metrics"
@@ -93,6 +94,9 @@ var defaultServiceAccount = &apiv1.ServiceAccount{
 // test exporter extract metric values from the metrics subsystem
 var testExporter *telemetry.TestMetricsExporter
 
+// newController builds a test controller from fake API objects and configuration
+// callbacks, then starts and syncs its informers. The returned cancel function
+// stops background work and shuts down the workflow queue.
 func newController(ctx context.Context, options ...any) (context.CancelFunc, *WorkflowController) {
 	// get all the objects and add to the fake
 	var objects, coreObjects []runtime.Object
@@ -136,6 +140,7 @@ func newController(ctx context.Context, options ...any) (context.CancelFunc, *Wo
 		dynamicInterface:           dynamicClient,
 		metadataInterface:          metadataClient,
 		wfclientset:                wfclientset,
+		dispatcher:                 dispatch.NewDispatcher(wfclientset),
 		workflowKeyLock:            sync.NewKeyLock(),
 		wfArchive:                  sqldb.NullWorkflowArchive,
 		hydrator:                   hydratorfake.Noop,
@@ -153,6 +158,7 @@ func newController(ctx context.Context, options ...any) (context.CancelFunc, *Wo
 		healthzAge:                 5 * time.Minute,
 		maxOperationTime:           30 * time.Second,
 		requeueTime:                10 * time.Second,
+		completionDutyCyclePercent: 20,
 		lastWrittenVersions: lastWrittenVersions{
 			versions: make(map[types.UID]lastWrittenVersion),
 		},
@@ -190,9 +196,14 @@ func newController(ctx context.Context, options ...any) (context.CancelFunc, *Wo
 		wfc.wfTaskSetInformer = informerFactory.Argoproj().V1alpha1().WorkflowTaskSets()
 		wfc.artGCTaskInformer = informerFactory.Argoproj().V1alpha1().WorkflowArtifactGCTasks()
 		wfc.taskResultInformer = wfc.newWorkflowTaskResultInformer(ctx)
+		wfc.pooledTaskSetInformer = newTestPooledTaskSetInformer(wfc)
+		wfc.poolPodInformer = wfc.newPoolPodInformer(ctx)
+		wfc.recordHotWorkers()
+		_ = wfc.registerPoolGauges()
 		wfc.wftmplInformer = informerFactory.Argoproj().V1alpha1().WorkflowTemplates()
 		_ = wfc.addWorkflowInformerHandlers(ctx)
-		wfc.PodController = pod.NewController(ctx, &wfc.Config, wfc.restConfig, "", wfc.kubeclientset, wfc.wfInformer, wfc.metrics, wfc.enqueueWfFromPodLabel)
+		wfc.PodController = pod.NewController(ctx, &wfc.Config, wfc.restConfig, "", wfc.kubeclientset, wfc.wfInformer, wfc.metrics,
+			wfc.enqueueWfFromPodLabel)
 
 		wfc.typedConfigMapInformer = wfc.newTypedConfigMapInformer(ctx)
 		wfc.createSynchronizationManager(ctx)
@@ -204,6 +215,8 @@ func newController(ctx context.Context, options ...any) (context.CancelFunc, *Wo
 		go wfc.wfTaskSetInformer.Informer().Run(ctx.Done())
 		go wfc.artGCTaskInformer.Informer().Run(ctx.Done())
 		go wfc.taskResultInformer.Run(ctx.Done())
+		go wfc.pooledTaskSetInformer.Run(ctx.Done())
+		go wfc.poolPodInformer.Run(ctx.Done())
 		wfc.cwftmplInformer = informerFactory.Argoproj().V1alpha1().ClusterWorkflowTemplates()
 		go wfc.cwftmplInformer.Informer().Run(ctx.Done())
 		go wfc.typedConfigMapInformer.Run(ctx.Done())
@@ -216,6 +229,8 @@ func newController(ctx context.Context, options ...any) (context.CancelFunc, *Wo
 			wfc.wfTaskSetInformer.Informer(),
 			wfc.artGCTaskInformer.Informer(),
 			wfc.taskResultInformer,
+			wfc.pooledTaskSetInformer,
+			wfc.poolPodInformer,
 			wfc.typedConfigMapInformer,
 		} {
 			for !c.HasSynced() {
@@ -762,6 +777,48 @@ func TestWorkflowController_archivedWorkflowGarbageCollector(t *testing.T) {
 	defer cancel()
 
 	controller.archivedWorkflowGarbageCollector(logging.TestContext(t.Context()))
+}
+
+func TestWorkflowController_deleteOffloadedNodesForWorkflow_InvokesDeleteIfOld(t *testing.T) {
+	ctx := logging.TestContext(t.Context())
+
+	t.Run("MissingWorkflow", func(t *testing.T) {
+		cancel, controller := newController(ctx)
+		defer cancel()
+
+		mockRepo := &sqldbmocks.OffloadNodeStatusRepo{}
+		mockRepo.On("DeleteIfOld", "missing-uid", "v1").Return(nil)
+		mockRepo.On("DeleteIfOld", "missing-uid", "v2").Return(nil)
+		controller.offloadNodeStatusRepo = mockRepo
+
+		err := controller.deleteOffloadedNodesForWorkflow(ctx, "missing-uid", []string{"v1", "v2"})
+		require.NoError(t, err)
+		mockRepo.AssertExpectations(t)
+	})
+
+	t.Run("LiveWorkflowSkipsCurrentVersion", func(t *testing.T) {
+		wf := &wfv1.Workflow{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "live-wf",
+				Namespace: "argo",
+				UID:       "live-uid",
+			},
+			Status: wfv1.WorkflowStatus{
+				OffloadNodeStatusVersion: "v2",
+			},
+		}
+		cancel, controller := newController(ctx, wf)
+		defer cancel()
+
+		mockRepo := &sqldbmocks.OffloadNodeStatusRepo{}
+		// v2 is live so it must NOT be deleted. Only v1 (old) should be deleted with DeleteIfOld.
+		mockRepo.On("DeleteIfOld", "live-uid", "v1").Return(nil)
+		controller.offloadNodeStatusRepo = mockRepo
+
+		err := controller.deleteOffloadedNodesForWorkflow(ctx, "live-uid", []string{"v1", "v2"})
+		require.NoError(t, err)
+		mockRepo.AssertExpectations(t)
+	})
 }
 
 // TestWorkflowController_archiveWorkflowAux_ArchivesOnce pins that a successfully

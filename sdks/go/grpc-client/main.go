@@ -11,6 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/argoproj/argo-workflows/v4/pkg/apiclient"
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	workflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 )
@@ -117,9 +118,9 @@ func main() {
 	fmt.Printf("\nListing recent workflows in namespace '%s'...\n", *namespace)
 	list, err := serviceClient.ListWorkflows(ctx, &workflowpkg.WorkflowListRequest{
 		Namespace: *namespace,
-		ListOptions: &metav1.ListOptions{
+		ListOptions: k8sproto.ListOptionsFrom(&metav1.ListOptions{
 			Limit: 5,
-		},
+		}),
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error listing workflows: %v\n", err)

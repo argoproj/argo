@@ -17,11 +17,13 @@ in
     diffutils
     kubeauto
     mockery
-    protoc-gen-gogo-all
+    protoc-gen-go
+    protoc-gen-go-grpc
     grpc-ecosystem
     go-swagger
     controller-tools
     k8sio-tools
+    openapi-gen
     goreman
     stern
     buf
@@ -87,10 +89,9 @@ in
 
       MODULES=(
         "sigs.k8s.io/controller-tools@v0.18.0"
-        "k8s.io/code-generator@v0.33.1"
-        "github.com/gogo/protobuf@v1.3.2"
-        "github.com/grpc-ecosystem/grpc-gateway@v1.16.0"
-        "k8s.io/kube-openapi@424119656bbf"
+        # renovate: datasource=go depName=k8s.io/code-generator
+        "k8s.io/code-generator@v0.35.4"
+        "k8s.io/kube-openapi@v0.0.0-20260821135717-be32def86098"
       )
 
       export GOFLAGS="-mod=mod"

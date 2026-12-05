@@ -833,26 +833,26 @@ func TestMonitorProgress(t *testing.T) {
 		nil,
 		func(TaskPaths) ContainerRuntimeExecutor { return &mocks.ContainerRuntimeExecutor{} },
 		ProcessConfig{
-			PodName:                      fakePodName,
-			PodUID:                       fakePodUID,
-			Namespace:                    fakeNamespace,
-			AnnotationPatchTickDuration:  annotationPackTickDuration,
-			ReadProgressFileTickDuration: readProgressFileTickDuration,
-			TaskResultRetryTimeout:       90 * time.Second,
+			PodName:                fakePodName,
+			PodUID:                 fakePodUID,
+			Namespace:              fakeNamespace,
+			TaskResultRetryTimeout: 90 * time.Second,
 		},
 	)
 	require.NoError(t, err)
 	assert.Equal(t, 90*time.Second, process.taskResultRetryTimeout)
 	assert.Equal(t, defaultTaskResultBackoff, process.taskResultBackoff)
 	cfg := TaskConfig{
-		WorkflowName:        fakeWorkflow,
-		WorkflowUID:         fakeWorkflowUID,
-		NodeID:              fakeNodeID,
-		Template:            wfv1.Template{},
-		IncludeScriptOutput: false,
-		Deadline:            time.Now(),
+		WorkflowName:              fakeWorkflow,
+		WorkflowUID:               fakeWorkflowUID,
+		NodeID:                    fakeNodeID,
+		Template:                  wfv1.Template{},
+		IncludeScriptOutput:       false,
+		Deadline:                  time.Now(),
+		ProgressPatchTickDuration: annotationPackTickDuration,
+		ProgressFileTickDuration:  readProgressFileTickDuration,
 	}
-	we := process.NewExecutor(Task{Config: cfg, Paths: PodPaths()}, LayoutLegacy, process.NewTaskResultSink(cfg, false))
+	we := process.NewExecutor(Task{Config: cfg, Paths: PodPaths()}, LayoutLegacy, process.NewTaskResultSink(cfg))
 
 	go we.monitorProgress(ctx, progressFile)
 
@@ -952,9 +952,9 @@ func TestReportOutputs(t *testing.T) {
 			},
 			Template: templateWithArtifacts,
 		}
-		we.sink = we.NewTaskResultSink(TaskConfig{}, false)
+		we.sink = we.NewTaskResultSink(TaskConfig{})
 
-		err = we.ReportOutputs(ctx, artifacts)
+		err = we.ReportOutputs(ctx, artifacts, true)
 
 		require.NoError(t, err)
 		assert.Empty(t, we.errors)
@@ -989,7 +989,7 @@ func newFlakyTaskResultExecutor(t *testing.T, outage, retryTimeout time.Duration
 		workflow: fakeWorkflow,
 		nodeID:   fakeNodeID,
 	}
-	we.sink = we.NewTaskResultSink(TaskConfig{WorkflowName: fakeWorkflow, NodeID: fakeNodeID}, false)
+	we.sink = we.NewTaskResultSink(TaskConfig{WorkflowName: fakeWorkflow, NodeID: fakeNodeID})
 	return we, clientset
 }
 
@@ -1011,7 +1011,7 @@ func TestTaskResultRetries(t *testing.T) {
 		we, _ := newFlakyTaskResultExecutor(t, -1, 100*time.Millisecond)
 
 		start := time.Now()
-		err := we.reportResult(ctx, wfv1.NodeResult{Progress: "1/2"})
+		err := we.sink.Send(ctx, wfv1.NodeResult{Progress: "1/2"})
 		require.Error(t, err)
 		assert.True(t, apierr.IsServiceUnavailable(err), "returns the last API error, got %v", err)
 		require.ErrorContains(t, err, "gave up writing task result after 100ms: ")
@@ -1041,7 +1041,7 @@ func TestTaskResultRetries(t *testing.T) {
 		ctx := logging.TestContext(t.Context())
 		we, clientset := newFlakyTaskResultExecutor(t, 200*time.Millisecond, time.Minute)
 
-		require.NoError(t, we.reportResult(ctx, wfv1.NodeResult{Progress: "1/2"}))
+		require.NoError(t, we.sink.Send(ctx, wfv1.NodeResult{Progress: "1/2"}))
 		result, err := clientset.ArgoprojV1alpha1().WorkflowTaskResults(fakeNamespace).Get(ctx, fakeNodeID, metav1.GetOptions{})
 		require.NoError(t, err)
 		assert.Equal(t, wfv1.Progress("1/2"), result.Progress)
@@ -1052,7 +1052,7 @@ func TestTaskResultRetries(t *testing.T) {
 		time.AfterFunc(50*time.Millisecond, cancel)
 
 		start := time.Now()
-		err := we.reportResult(ctx, wfv1.NodeResult{Progress: "1/2"})
+		err := we.sink.Send(ctx, wfv1.NodeResult{Progress: "1/2"})
 		assert.Less(t, time.Since(start), 10*time.Second)
 		assert.True(t, apierr.IsServiceUnavailable(err), "returns the last API error, got %v", err)
 		assert.NotContains(t, err.Error(), "gave up", "the limit didn't run out")
@@ -1077,10 +1077,13 @@ func TestTaskResultRetries(t *testing.T) {
 	})
 	t.Run("AttemptInFlightIsCutOffAfterTransientError", func(t *testing.T) {
 		ctx := logging.TestContext(t.Context())
-		we, _ := newFlakyTaskResultExecutor(t, 0, 50*time.Millisecond)
+		// The second attempt has to start before the limit runs out. A slow
+		// runner (Windows timers tick every ~15ms) can take well over 50ms
+		// to get there, so allow a second.
+		we, _ := newFlakyTaskResultExecutor(t, 0, time.Second)
 
 		attempts := 0
-		err := we.sink.(*taskResultSink).retry(ctx, 50*time.Millisecond, func(ctx context.Context) error {
+		err := we.sink.(*taskResultSink).retry(ctx, time.Second, func(ctx context.Context) error {
 			attempts++
 			if attempts == 1 {
 				return apierr.NewServiceUnavailable("API server unavailable")
@@ -1093,7 +1096,7 @@ func TestTaskResultRetries(t *testing.T) {
 		})
 		assert.Equal(t, 2, attempts)
 		assert.True(t, apierr.IsServiceUnavailable(err), "returns the last transient error, got %v", err)
-		assert.ErrorContains(t, err, "gave up writing task result after 50ms: ")
+		assert.ErrorContains(t, err, "gave up writing task result after 1s: ")
 	})
 	t.Run("NonTransientContextErrorIsNotReplaced", func(t *testing.T) {
 		ctx := logging.TestContext(t.Context())
@@ -1122,7 +1125,7 @@ func TestTaskResultRetries(t *testing.T) {
 			return true, nil, apierr.NewForbidden(wfv1.Resource("workflowtaskresults"), fakeNodeID, nil)
 		})
 
-		err := we.reportResult(ctx, wfv1.NodeResult{Progress: "1/2"})
+		err := we.sink.Send(ctx, wfv1.NodeResult{Progress: "1/2"})
 		assert.True(t, apierr.IsForbidden(err), "got %v", err)
 		assert.Equal(t, 1, attempts)
 	})
@@ -1283,26 +1286,26 @@ func TestWaitMainContainers(t *testing.T) {
 	})
 }
 
-// A worker's tasks each need their own runtime; one built from anything but
-// the task's paths would read every task's outputs from the same place.
+// A pool pod's tasks each need their own runtime; one built from anything
+// but the task's paths would read every task's outputs from the same place.
 func TestNewExecutor_BuildsRuntimeFromTaskPaths(t *testing.T) {
 	var got TaskPaths
 	p := &Process{newRuntime: func(paths TaskPaths) ContainerRuntimeExecutor {
 		got = paths
 		return &mocks.ContainerRuntimeExecutor{}
 	}}
-	want, err := WorkerPaths("/w", "node-1")
+	want, err := PodPaths().PoolTask("node-1")
 	require.NoError(t, err)
 	p.NewExecutor(Task{Paths: want}, LayoutLegacy, nil)
 	assert.Equal(t, want, got)
 }
 
-// A worker links input artifacts like an init-less pod, so an output at an
-// input's path is read from what main left there (staged by runMain), not
-// from the input it was given.
-func TestIsBaseImagePathWorker(t *testing.T) {
+// A pool pod links input artifacts like an init-less pod, so an output at
+// an input's path is read from what main left there (staged by the looping
+// emissary), not from the input it was given.
+func TestIsBaseImagePathPool(t *testing.T) {
 	we := &WorkflowExecutor{
-		layout:  LayoutWorker,
+		layout:  LayoutPool,
 		Process: &Process{},
 		Template: wfv1.Template{
 			Container: &corev1.Container{},
@@ -1311,7 +1314,7 @@ func TestIsBaseImagePathWorker(t *testing.T) {
 	}
 	assert.True(t, we.isBaseImagePath("/samedir"))
 	assert.True(t, we.isBaseImagePath("/samedir/nested"))
-	assert.True(t, LayoutWorker.linksInputArtifacts())
+	assert.True(t, LayoutPool.linksInputArtifacts())
 	assert.True(t, LayoutInitless.linksInputArtifacts())
 	assert.False(t, LayoutLegacy.linksInputArtifacts())
 }

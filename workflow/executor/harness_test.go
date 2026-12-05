@@ -8,8 +8,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
+	apierr "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	k8sruntime "k8s.io/apimachinery/pkg/runtime"
+	k8stesting "k8s.io/client-go/testing"
 
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
+	argofake "github.com/argoproj/argo-workflows/v4/pkg/client/clientset/versioned/fake"
 	argoerrors "github.com/argoproj/argo-workflows/v4/util/errors"
 	"github.com/argoproj/argo-workflows/v4/util/logging"
 	"github.com/argoproj/argo-workflows/v4/workflow/executor/mocks"
@@ -39,6 +44,7 @@ type recordingSink struct{ failures []string }
 
 func (s *recordingSink) Start(context.Context) error                   { return nil }
 func (s *recordingSink) Report(context.Context, wfv1.NodeResult) error { return nil }
+func (s *recordingSink) Send(context.Context, wfv1.NodeResult) error   { return nil }
 func (s *recordingSink) Progress(context.Context, wfv1.Progress) error { return nil }
 func (s *recordingSink) Fail(_ context.Context, err error) {
 	s.failures = append(s.failures, err.Error())
@@ -97,7 +103,7 @@ func TestHarness_RunsEachTaskWithFreshExecutor(t *testing.T) {
 		}
 		return nil
 	}))
-	require.NoError(t, h.Run(ctx), "the role returned nil; the recorded error still reaches the sink")
+	require.EqualError(t, h.Run(ctx), "only in a", "the role returned nil; the recorded error is still the task's failure")
 	require.Len(t, seen, 2)
 	assert.NotSame(t, seen[0], seen[1])
 	require.NoError(t, seen[1].HasError())
@@ -151,7 +157,7 @@ func TestHarness_NextErrorReturned(t *testing.T) {
 
 func TestHarness_ZeroTasksIsError(t *testing.T) {
 	ctx, h, _ := newTestHarness(t, &sliceSource{}, testRole(func(context.Context, context.Context, *WorkflowExecutor) error { return nil }))
-	assert.EqualError(t, h.Run(ctx), "no task to run")
+	assert.ErrorIs(t, h.Run(ctx), ErrNoTask)
 }
 
 func TestHarness_StopsBetweenTasksOnCancel(t *testing.T) {
@@ -237,6 +243,81 @@ func TestHarness_FailureReportedBeforeFinally(t *testing.T) {
 	assert.Equal(t, []string{"failed"}, failuresAtFinally)
 }
 
+// A Finally stage's failure must be reported before the next stage, which
+// may be the one that marks the outputs complete.
+func TestHarness_FinallyFailureReportedBeforeNextStage(t *testing.T) {
+	var failuresAtFinalize []string
+	var sinks map[string]*recordingSink
+	ctx, h, got := newTestHarness(t, &sliceSource{tasks: tasks("a")}, testRole(
+		func(context.Context, context.Context, *WorkflowExecutor) error { return nil },
+		Stage{Name: "cleanup", Run: func(context.Context, *WorkflowExecutor) error {
+			return errors.New("cleanup failed")
+		}},
+		Stage{Name: "finalize", Run: func(context.Context, *WorkflowExecutor) error {
+			failuresAtFinalize = append([]string(nil), sinks["a"].failures...)
+			return nil
+		}},
+	))
+	sinks = got
+	_ = h.Run(ctx)
+	assert.Equal(t, []string{"cleanup failed"}, failuresAtFinalize)
+	assert.Equal(t, []string{"cleanup failed"}, sinks["a"].failures, "reported once")
+}
+
+// A Finally stage's failure is the task's failure, so it is returned too:
+// in a pod the sink only writes the termination message, and the exit code
+// is what fails the pod.
+func TestHarness_FinallyFailureReturned(t *testing.T) {
+	ctx, h, sinks := newTestHarness(t, &sliceSource{tasks: tasks("a")}, testRole(
+		func(context.Context, context.Context, *WorkflowExecutor) error { return nil },
+		Stage{Name: "cleanup", Run: func(context.Context, *WorkflowExecutor) error {
+			return errors.New("cleanup failed")
+		}},
+	))
+	require.EqualError(t, h.Run(ctx), "cleanup failed")
+	assert.Equal(t, []string{"cleanup failed"}, sinks["a"].failures)
+}
+
+// The error Run returned still wins over a later Finally failure.
+func TestHarness_RunErrorWinsOverFinallyFailure(t *testing.T) {
+	ctx, h, _ := newTestHarness(t, &sliceSource{tasks: tasks("a")}, testRole(
+		func(context.Context, context.Context, *WorkflowExecutor) error { return errors.New("run failed") },
+		Stage{Name: "cleanup", Run: func(context.Context, *WorkflowExecutor) error {
+			return errors.New("cleanup failed")
+		}},
+	))
+	require.EqualError(t, h.Run(ctx), "run failed")
+}
+
+// In a pod the outputs and the completed label are written in one final
+// write by finalize-output. If that write fails the container must fail:
+// a pod that succeeds with its result never marked complete leaves the
+// node Running.
+func TestHarness_PodFinalizeFailureFailsTask(t *testing.T) {
+	ctx, h, _ := newTestHarness(t, &sliceSource{tasks: tasks(fakeNodeID)}, testRole(
+		func(ctx, _ context.Context, we *WorkflowExecutor) error {
+			return we.sink.Report(ctx, wfv1.NodeResult{Outputs: &wfv1.Outputs{Result: new("r")}})
+		},
+		finalizeOutput,
+	))
+	sinkCtx, s, terminated := newTestSink(t)
+	require.NoError(t, s.Start(sinkCtx))
+	// The service account may create the task result but not patch it.
+	clientset := argofake.NewClientset()
+	_, err := clientset.ArgoprojV1alpha1().WorkflowTaskResults(fakeNamespace).Create(sinkCtx, getTaskResult(sinkCtx, t, s), metav1.CreateOptions{})
+	require.NoError(t, err)
+	clientset.PrependReactor("patch", "workflowtaskresults", func(k8stesting.Action) (bool, k8sruntime.Object, error) {
+		return true, nil, apierr.NewForbidden(wfv1.Resource("workflowtaskresults"), fakeNodeID, errors.New("no patch"))
+	})
+	s.client = clientset.ArgoprojV1alpha1().WorkflowTaskResults(fakeNamespace)
+	h.Sink = func(Task) ResultSink { return s }
+
+	err = h.Run(ctx)
+	require.Error(t, err)
+	assert.True(t, apierr.IsForbidden(err), "%v", err)
+	assert.Equal(t, []string{err.Error()}, *terminated)
+}
+
 // An error a role returns without recording it still reaches the sink.
 func TestHarness_ReturnedErrorReachesSink(t *testing.T) {
 	ctx, h, sinks := newTestHarness(t, &sliceSource{tasks: tasks("a")}, testRole(func(context.Context, context.Context, *WorkflowExecutor) error {
@@ -272,5 +353,55 @@ func TestRoles_Finally(t *testing.T) {
 	assert.Empty(t, names(InitRole.Finally))
 	assert.Equal(t, []string{"kill-artifact-sidecars", "finalize-output"}, names(WaitRole.Finally))
 	assert.Equal(t, []string{"kill-artifact-sidecars", "finalize-output"}, names(SupervisorRole.Finally))
-	assert.Equal(t, []string{"remove-task-root", "finalize-output"}, names(WorkerRole.Finally))
+	assert.Equal(t, []string{"complete-pool-task", "remove-pool-task", "wipe-empty-dirs"}, names(PoolRole.Finally))
+}
+
+// Each task's spans continue the trace context it came with.
+func TestHarness_TaskContinuesItsTraceContext(t *testing.T) {
+	const parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+	traced := tasks("traced", "untraced")
+	traced[0].Config.TraceContext = map[string]string{"traceparent": parent}
+	var got []trace.SpanContext
+	ctx, h, _ := newTestHarness(t, &sliceSource{tasks: traced}, testRole(func(ctx, _ context.Context, _ *WorkflowExecutor) error {
+		got = append(got, trace.SpanContextFromContext(ctx))
+		return nil
+	}))
+	require.NoError(t, h.Run(ctx))
+	require.Len(t, got, 2)
+	assert.Equal(t, "0af7651916cd43dd8448eb211c80319c", got[0].TraceID().String())
+	assert.True(t, got[0].IsRemote())
+	assert.False(t, got[1].IsValid(), "a task without a trace context doesn't continue another's")
+}
+
+// A task's top-level span continues the trace context it carries, as a
+// pod's continue the controller's.
+func TestHarness_TaskSpanContinuesItsTraceContext(t *testing.T) {
+	ctx := logging.TestContext(t.Context())
+	tr, exporter, err := tracing.CreateDefaultTestTracing(ctx)
+	require.NoError(t, err)
+	task := Task{Paths: PodPaths(), Config: TaskConfig{
+		NodeID:       "a",
+		TraceContext: map[string]string{"traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"},
+	}}
+	role := testRole(func(context.Context, context.Context, *WorkflowExecutor) error { return nil })
+	role.StartSpan = func(we *WorkflowExecutor, ctx context.Context) (context.Context, trace.Span) {
+		return we.Tracing.StartRunWaitContainer(ctx, we.WorkflowName(), we.Namespace)
+	}
+	h := &Harness{
+		Process: &Process{
+			Tracing:    tr,
+			newRuntime: func(TaskPaths) ContainerRuntimeExecutor { return &mocks.ContainerRuntimeExecutor{} },
+		},
+		Source: &sliceSource{tasks: []Task{task}},
+		Sink:   func(Task) ResultSink { return &recordingSink{} },
+		Role:   role,
+	}
+
+	require.NoError(t, h.Run(ctx))
+
+	span, err := exporter.GetSpanByName("runWaitContainer")
+	require.NoError(t, err)
+	assert.Equal(t, "0af7651916cd43dd8448eb211c80319c", span.SpanContext().TraceID().String())
+	assert.Equal(t, "b7ad6b7169203331", span.Parent().SpanID().String())
+	assert.True(t, span.Parent().IsRemote())
 }

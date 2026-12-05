@@ -22,6 +22,7 @@ import (
 
 	"github.com/argoproj/argo-workflows/v4/persist/sqldb"
 	"github.com/argoproj/argo-workflows/v4/persist/sqldb/mocks"
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	workflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 	"github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	"github.com/argoproj/argo-workflows/v4/pkg/client/clientset/versioned"
@@ -704,8 +705,10 @@ type testWatchWorkflowServer struct {
 	testServerStream
 }
 
+// Send discards events: the client-go v0.36+ fake sends the existing workflow
+// as soon as the watch opens.
 func (t testWatchWorkflowServer) Send(*workflowpkg.WorkflowWatchEvent) error {
-	panic("implement me")
+	return nil
 }
 
 func TestWatchWorkflows(t *testing.T) {
@@ -731,7 +734,7 @@ func TestWatchLatestWorkflow(t *testing.T) {
 	ctx, cancel := context.WithCancel(ctx)
 	go func() {
 		err := server.WatchWorkflows(&workflowpkg.WatchWorkflowsRequest{
-			ListOptions: &metav1.ListOptions{
+			ListOptions: &k8sproto.ListOptions{
 				FieldSelector: util.GenerateFieldSelectorFromWorkflowName("@latest"),
 			},
 		}, &testWatchWorkflowServer{testServerStream{ctx}})
@@ -1019,10 +1022,10 @@ func TestPodLogs(t *testing.T) {
 	server, ctx := getWorkflowServer(t)
 	ctx, cancel := context.WithCancel(ctx)
 	go func() {
-		err := server.PodLogs(&workflowpkg.WorkflowLogRequest{
+		err := server.PodLogs(&workflowpkg.WorkflowLogRequest{ //nolint:staticcheck // tests the deprecated RPC
 			Name:       "hello-world-9tql2",
 			Namespace:  "workflows",
-			LogOptions: &corev1.PodLogOptions{},
+			LogOptions: &k8sproto.PodLogOptions{},
 		}, &testPodLogsServer{testServerStream{ctx}})
 		assert.NoError(t, err)
 	}()

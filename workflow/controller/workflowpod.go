@@ -5,11 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
-	"strconv"
 	"time"
 
-	"go.opentelemetry.io/contrib/propagators/envcar"
 	"go.opentelemetry.io/otel/propagation"
 	apiv1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -27,6 +24,7 @@ import (
 	"github.com/argoproj/argo-workflows/v4/workflow/common"
 	"github.com/argoproj/argo-workflows/v4/workflow/controller/entrypoint"
 	"github.com/argoproj/argo-workflows/v4/workflow/controller/indexes"
+	"github.com/argoproj/argo-workflows/v4/workflow/pool"
 	"github.com/argoproj/argo-workflows/v4/workflow/util"
 	"github.com/argoproj/argo-workflows/v4/workflow/validate"
 )
@@ -68,6 +66,35 @@ const legacyArgoexecBinaryPath = common.LegacyArgoExecBinPath
 // (addInputArtifactsVolumes) and the executor mount derivation
 // (inputArtifactExecutorMounts).
 const inputArtifactsVolumeName = "input-artifacts"
+
+// scriptStagingVolumeName is the name of the emptyDir volume that holds a
+// script template's source (see addScriptStagingVolume).
+const scriptStagingVolumeName = "argo-staging"
+
+var (
+	volumeInputArtifacts = apiv1.Volume{
+		Name: inputArtifactsVolumeName,
+		VolumeSource: apiv1.VolumeSource{
+			EmptyDir: &apiv1.EmptyDirVolumeSource{},
+		},
+	}
+	// volumeMountInputArtifacts mounts the whole input-artifacts volume, as an
+	// init-less main has it.
+	volumeMountInputArtifacts = apiv1.VolumeMount{
+		Name:      inputArtifactsVolumeName,
+		MountPath: common.ExecutorArtifactBaseDir,
+	}
+	volumeScriptStaging = apiv1.Volume{
+		Name: scriptStagingVolumeName,
+		VolumeSource: apiv1.VolumeSource{
+			EmptyDir: &apiv1.EmptyDirVolumeSource{},
+		},
+	}
+	volumeMountScriptStaging = apiv1.VolumeMount{
+		Name:      scriptStagingVolumeName,
+		MountPath: common.ExecutorStagingEmptyDir,
+	}
+)
 
 // scheduleOnDifferentHost adds affinity to prevent retry on the same host when
 // retryStrategy.affinity.nodeAntiAffinity{} is specified
@@ -357,7 +384,7 @@ func (woc *wfOperationCtx) createWorkflowPod(ctx context.Context, nodeName strin
 
 	// (b) shutdown-strategy guard. Do not create pods if we are shutting down.
 	if !woc.GetShutdownStrategy().ShouldExecute(opts.onExitPod) {
-		woc.markNodeFailedOnShutdown(ctx, nodeName, fmt.Sprintf("workflow shutdown with strategy: %s", woc.GetShutdownStrategy()))
+		woc.markNodeFailedOnShutdown(ctx, nodeName, shutdownMessage(woc.GetShutdownStrategy()))
 		return nil, nil
 	}
 
@@ -448,7 +475,7 @@ func (pb *podBuilder) build(ctx context.Context) (*podBuildResult, error) {
 		},
 	}
 
-	pod.Spec.Volumes = append(pod.Spec.Volumes, pb.layout.extraVolumes(pb)...)
+	pod.Spec.Volumes = append(pod.Spec.Volumes, pb.layout.extraVolumes(pb.in.execCfg.image, pb.in.execCfg.imagePullPolicy)...)
 
 	if pb.in.podStatusCaptureFinalizer {
 		pod.Finalizers = append(pod.Finalizers, common.FinalizerPodStatus)
@@ -568,46 +595,27 @@ func (pb *podBuilder) build(ctx context.Context) (*podBuildResult, error) {
 	deadline := taskDeadline(pb.in.workflowDeadline, opts.executionDeadline, opts.onExitPod)
 
 	// Add standard environment variables, making pod spec larger
-	envVars := []apiv1.EnvVar{
-		{Name: common.EnvVarNodeID, Value: nodeID},
-		{Name: common.EnvVarIncludeScriptOutput, Value: strconv.FormatBool(opts.includeScriptOutput)},
-		{Name: common.EnvVarDeadline, Value: deadline.Format(time.RFC3339)},
-		{Name: common.EnvVarWorkflowName, Value: pb.in.wfName},
-	}
-
-	carrier := &envcar.Carrier{SetEnvFunc: func(key, value string) {
-		envVars = append(envVars, apiv1.EnvVar{Name: key, Value: value})
-	}}
-	prop := propagation.TraceContext{}
-	prop.Inject(ctx, carrier)
-	// only set tick durations/EnvVarProgressFile if progress is enabled.
-	// The progress is only monitored if the tick durations are >0.
-
-	if pb.in.progressPatchTickDuration != 0 && pb.in.progressFileTickDuration != 0 {
-		envVars = append(envVars,
-			apiv1.EnvVar{
-				Name:  common.EnvVarProgressFile,
-				Value: common.ArgoProgressPath,
-			},
-			apiv1.EnvVar{
-				Name:  common.EnvVarProgressPatchTickDuration,
-				Value: pb.in.progressPatchTickDuration.String(),
-			},
-			apiv1.EnvVar{
-				Name:  common.EnvVarProgressFileTickDuration,
-				Value: pb.in.progressFileTickDuration.String(),
-			},
-		)
-	}
+	traceContext := propagation.MapCarrier{}
+	propagation.TraceContext{}.Inject(ctx, traceContext)
+	envVars := common.TaskEnv{
+		NodeID:                    nodeID,
+		IncludeScriptOutput:       opts.includeScriptOutput,
+		Deadline:                  deadline,
+		WorkflowName:              pb.in.wfName,
+		TraceContext:              traceContext,
+		ProgressFile:              common.ArgoProgressPath,
+		ProgressPatchTickDuration: pb.in.progressPatchTickDuration,
+		ProgressFileTickDuration:  pb.in.progressFileTickDuration,
+	}.EnvVars()
 
 	for i, c := range pod.Spec.InitContainers {
-		c.Env = append(c.Env, apiv1.EnvVar{Name: common.EnvVarContainerName, Value: c.Name})
+		c.Env = append(c.Env, containerNameEnv(c.Name))
 		c.Env = append(c.Env, apiv1.EnvVar{Name: common.EnvVarTemplate, Value: envVarTemplateValue})
 		c.Env = append(c.Env, envVars...)
 		pod.Spec.InitContainers[i] = c
 	}
 	for i, c := range pod.Spec.Containers {
-		c.Env = append(c.Env, apiv1.EnvVar{Name: common.EnvVarContainerName, Value: c.Name})
+		c.Env = append(c.Env, containerNameEnv(c.Name))
 		c.Env = append(c.Env, envVars...)
 		// Init-less supervisor runs as a regular container but still needs
 		// ARGO_TEMPLATE set, since it starts concurrently with main and
@@ -682,11 +690,9 @@ func (pb *podBuilder) build(ctx context.Context) (*podBuildResult, error) {
 			// https://kubernetes.io/docs/tasks/inject-data-application/define-command-argument-container/#notes
 			if len(c.Command) == 0 {
 				var x *entrypoint.Image
-				x, err = pb.deps.lookupImage(ctx, c.Image, entrypoint.Options{
-					Namespace: pb.in.namespace, ServiceAccountName: pb.in.execWfSpec.ServiceAccountName, ImagePullSecrets: pb.in.execWfSpec.ImagePullSecrets,
-				})
+				x, err = lookupEntrypoint(ctx, pb.deps.lookupImage, c.Image, pb.in.namespace, pb.in.execWfSpec)
 				if err != nil {
-					return nil, fmt.Errorf("failed to look-up entrypoint/cmd for image %q, you must either explicitly specify the command, or list the image's command in the index: https://argo-workflows.readthedocs.io/en/latest/workflow-executors/#emissary-emissary: %w", c.Image, err)
+					return nil, err
 				}
 				c.Command = x.Entrypoint
 				if c.Args == nil { // check nil rather than length, as zero-length is valid args
@@ -700,27 +706,8 @@ func (pb *podBuilder) build(ctx context.Context) (*podBuildResult, error) {
 			// member, so this stays inside the per-container loop.
 			pb.layout.decorateUserContainer(&c, hasAuxCtr)
 		}
-		if c.Image == pb.in.execCfg.image {
-			// mount tmp dir to the executor container (wait, or supervisor in init-less mode)
-			c.VolumeMounts = append(c.VolumeMounts, apiv1.VolumeMount{
-				Name:      volumeTmpDir.Name,
-				MountPath: "/tmp",
-				SubPath:   strconv.Itoa(i),
-			})
-		}
-		// Shared tmp subpath for shared output directory
 		outputArtifactPlugins := len(tmpl.Outputs.Artifacts.GetPluginNames(ctx, pb.in.artifactRepository, wfv1.IncludeLogs, tmpl.ArchiveLocation)) > 0
-		if outputArtifactPlugins && common.IsArgoSidecar(c.Name) {
-			c.VolumeMounts = append(c.VolumeMounts, apiv1.VolumeMount{
-				Name:      volumeTmpDir.Name,
-				MountPath: "/tmp/argo/outputs",
-				SubPath:   "argo/outputs",
-			})
-		}
-		c.VolumeMounts = append(c.VolumeMounts, volumeMountVarArgo)
-		if x := pod.Spec.TerminationGracePeriodSeconds; x != nil {
-			c.Env = append(c.Env, apiv1.EnvVar{Name: common.EnvVarTerminationGracePeriodSeconds, Value: fmt.Sprint(*x)})
-		}
+		finishContainer(&c, i, pb.in.execCfg.image, outputArtifactPlugins && common.IsArgoSidecar(c.Name), pod.Spec.TerminationGracePeriodSeconds)
 		pod.Spec.Containers[i] = c
 	}
 
@@ -920,25 +907,38 @@ func (woc *wfOperationCtx) podExists(nodeID string) (existing *apiv1.Pod, exists
 // substitutePodParams returns a pod spec with parameter references substituted as well as pod.name
 // and node.taskName, which for a pod is its name
 func substitutePodParams(ctx context.Context, pod *apiv1.Pod, globalParams common.Parameters, tmpl *wfv1.Template) (*apiv1.Pod, error) {
-	podParams := globalParams.DeepCopy()
-	for _, inParam := range tmpl.Inputs.Parameters {
-		podParams[varkeys.InputsParameterByName.Concretize(inParam.Name)] = inParam.Value.String()
-	}
-	setPodNameParams(podParams, pod.Name)
-	specBytes, err := json.Marshal(pod)
+	return substituteTaskObject(ctx, pod, taskParams(globalParams, tmpl, pod.Name), nil)
+}
+
+// substituteTaskObject returns a copy of obj, a pod or a pooled task's
+// template, with params substituted, leaving any variable they lack except
+// one under strictPrefixes, which fails.
+func substituteTaskObject[T any](ctx context.Context, obj *T, params common.Parameters, strictPrefixes []string) (*T, error) {
+	data, err := json.Marshal(obj)
 	if err != nil {
 		return nil, err
 	}
-	newSpecBytes, err := template.Replace(ctx, string(specBytes), template.ToAnyMap(podParams), true)
+	replaced, err := template.ReplaceStrictAny(ctx, string(data), template.ToAnyMap(params), strictPrefixes)
 	if err != nil {
 		return nil, err
 	}
-	var newSpec apiv1.Pod
-	err = json.Unmarshal([]byte(newSpecBytes), &newSpec)
-	if err != nil {
+	var substituted T
+	if err := json.Unmarshal([]byte(replaced), &substituted); err != nil {
 		return nil, errors.InternalWrapError(err)
 	}
-	return &newSpec, nil
+	return &substituted, nil
+}
+
+// taskParams are the parameters the last substitution of a task resolves
+// (substitutePodParams, substituteTaskParams): the globals, the template's
+// input parameters, and pod.name and node.taskName as taskName.
+func taskParams(globalParams common.Parameters, tmpl *wfv1.Template, taskName string) common.Parameters {
+	params := globalParams.DeepCopy()
+	for _, inParam := range tmpl.Inputs.Parameters {
+		params[varkeys.InputsParameterByName.Concretize(inParam.Name)] = inParam.Value.String()
+	}
+	setPodNameParams(params, taskName)
+	return params
 }
 
 // artifactContainer builds an argoexec-based artifact container. binaryPath is
@@ -948,26 +948,24 @@ func substitutePodParams(ctx context.Context, pod *apiv1.Pod, globalParams commo
 // argoBinExecutorPath) since they run the plugin's own image and are skipped by
 // the main image-volume mount loop.
 func (woc *wfOperationCtx) artifactContainer(ctx context.Context, tmpl *wfv1.Template, execCfg execContainerConfig, driver config.ArtifactDriver, prefix, binaryPath string, execCmd []string) (*apiv1.Container, error) {
-	name := prefix + string(driver.Name)
-	ctr := buildExecContainer(name, tmpl, execCfg)
-	ctr.Env = append(ctr.Env, apiv1.EnvVar{Name: common.EnvVarContainerName, Value: name})
-	ctr.Image = driver.Image
-	x, err := woc.controller.entrypoint.Lookup(ctx, driver.Image, entrypoint.Options{
-		Namespace: woc.wf.Namespace, ServiceAccountName: woc.execWf.Spec.ServiceAccountName, ImagePullSecrets: woc.execWf.Spec.ImagePullSecrets,
+	x, err := lookupEntrypoint(ctx, woc.lookupImage, driver.Image, woc.wf.Namespace, &woc.execWf.Spec)
+	if err != nil {
+		return nil, err
+	}
+	return buildArtifactContainer(tmpl, execCfg, driver.Name, driver.Image, x.Entrypoint, prefix, binaryPath, execCmd, woc.getExecutorLogOpts(ctx)), nil
+}
+
+// lookupEntrypoint looks image up with lookup, for a pod in namespace of the
+// workflow whose spec is wfSpec, for the entrypoint and cmd emissary runs
+// when a container has no command of its own.
+func lookupEntrypoint(ctx context.Context, lookup func(context.Context, string, entrypoint.Options) (*entrypoint.Image, error), image, namespace string, wfSpec *wfv1.WorkflowSpec) (*entrypoint.Image, error) {
+	x, err := lookup(ctx, image, entrypoint.Options{
+		Namespace: namespace, ServiceAccountName: wfSpec.ServiceAccountName, ImagePullSecrets: wfSpec.ImagePullSecrets,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to look-up entrypoint/cmd for image %q, you must either explicitly specify the command, or list the image's command in the index: https://argo-workflows.readthedocs.io/en/latest/workflow-executors/#emissary-emissary: %w", driver.Image, err)
+		return nil, fmt.Errorf("failed to look-up entrypoint/cmd for image %q, you must either explicitly specify the command, or list the image's command in the index: https://argo-workflows.readthedocs.io/en/latest/workflow-executors/#emissary-emissary: %w", image, err)
 	}
-
-	cmd := []string{binaryPath}
-	cmd = append(cmd, execCmd...)
-	cmd = append(cmd, woc.getExecutorLogOpts(ctx)...)
-	cmd = append(cmd, "--")
-	cmd = append(cmd, x.Entrypoint...)
-	cmd = append(cmd, driver.Name.SocketPath())
-	ctr.Command = cmd
-
-	return ctr, nil
+	return x, nil
 }
 
 func (woc *wfOperationCtx) artifactSidecarGCContainer(ctx context.Context, tmpl *wfv1.Template, driver config.ArtifactDriver) (*apiv1.Container, error) {
@@ -988,13 +986,11 @@ func (woc *wfOperationCtx) artifactSidecarGCContainer(ctx context.Context, tmpl 
 // image-volume mount loop, so buildPluginSidecars passes argoBinExecutorPath
 // (the argoexec-bin image volume, mounted in addArtifactPluginsInitless).
 func (woc *wfOperationCtx) artifactSidecarContainer(ctx context.Context, tmpl *wfv1.Template, execCfg execContainerConfig, driver config.ArtifactDriver, binaryPath string) (*apiv1.Container, error) {
-	execCmd := []string{"artifact-plugin-sidecar"}
-	ctr, err := woc.artifactContainer(ctx, tmpl, execCfg, driver, common.ArtifactPluginSidecarPrefix, binaryPath, execCmd)
+	x, err := lookupEntrypoint(ctx, woc.lookupImage, driver.Image, woc.wf.Namespace, &woc.execWf.Spec)
 	if err != nil {
 		return nil, err
 	}
-	ctr.VolumeMounts = []apiv1.VolumeMount{driver.Name.VolumeMount()}
-	return ctr, nil
+	return buildArtifactSidecarContainer(tmpl, execCfg, driver.Name, driver.Image, x.Entrypoint, binaryPath, woc.getExecutorLogOpts(ctx)), nil
 }
 
 // artifactInitContainer builds the legacy layout's init container that runs
@@ -1142,6 +1138,15 @@ func kubeConfigVolumeName(kc *config.KubeConfig) string {
 	return common.KubeConfigDefaultVolumeName
 }
 
+// kubeConfigMountPath returns the configured kubeconfig mount path, or the
+// default when none is set.
+func kubeConfigMountPath(kc *config.KubeConfig) string {
+	if kc.MountPath != "" {
+		return kc.MountPath
+	}
+	return common.KubeConfigDefaultMountPath
+}
+
 // newExecContainer builds an argoexec container from the live controller and
 // workflow configuration (see wfOperationCtx.execContainerConfig).
 func (woc *wfOperationCtx) newExecContainer(name string, tmpl *wfv1.Template) *apiv1.Container {
@@ -1194,17 +1199,10 @@ func (pb *podBuilder) addVolumeReferences(ctx context.Context, pod *apiv1.Pod, v
 
 	// getVolByName is a helper to retrieve a volume by its name, either from the volumes or claims section
 	getVolByName := func(name string) *apiv1.Volume {
-		// Find a volume from template-local volumes.
-		for _, vol := range tmpl.Volumes {
-			if vol.Name == name {
-				return &vol
-			}
-		}
-		// Find a volume from global volumes.
-		for _, vol := range vols {
-			if vol.Name == name {
-				return &vol
-			}
+		// Template-local volumes first, then global volumes, as a pooled
+		// template's mounts resolve.
+		if vol, _ := pool.MountVolume(tmpl, vols, name); vol != nil {
+			return vol
 		}
 		// Find a volume from pvcs.
 		for _, pvc := range pvcs {
@@ -1324,20 +1322,14 @@ func (woc *wfOperationCtx) addInputArtifactsVolumes(ctx context.Context, pod *ap
 			}
 		}
 	}
-	artVol := apiv1.Volume{
-		Name: inputArtifactsVolumeName,
-		VolumeSource: apiv1.VolumeSource{
-			EmptyDir: &apiv1.EmptyDirVolumeSource{},
-		},
-	}
-	pod.Spec.Volumes = append(pod.Spec.Volumes, artVol)
+	pod.Spec.Volumes = append(pod.Spec.Volumes, volumeInputArtifacts)
 	logger := logging.RequireLoggerFromContext(ctx)
 	logger.Debug(ctx, "addInputArtifactsVolumes")
 	// The shared input-artifacts mount plus the extra mounts mirroring the
 	// user's volumes (used when the executor must load artifacts into a
 	// user-specified volume instead of the emptydir). Shared verbatim with the
 	// init-less plugin sidecars via initlessPluginSidecarArtifactMounts.
-	executorMounts := woc.inputArtifactExecutorMounts(tmpl)
+	executorMounts := inputArtifactExecutorMounts(tmpl)
 	applyArtifactMounts := func(c *apiv1.Container) {
 		c.VolumeMounts = append(c.VolumeMounts, executorMounts...)
 	}
@@ -1380,10 +1372,7 @@ func (woc *wfOperationCtx) addInputArtifactsVolumes(ctx context.Context, pod *ap
 			// Keep the mount read-write to preserve the legacy bind-mount
 			// behavior where a user writing through art.Path mutates the file
 			// in the shared emptyDir.
-			c.VolumeMounts = append(c.VolumeMounts, apiv1.VolumeMount{
-				Name:      artVol.Name,
-				MountPath: common.ExecutorArtifactBaseDir,
-			})
+			c.VolumeMounts = append(c.VolumeMounts, volumeMountInputArtifacts)
 			pod.Spec.Containers[i] = c
 			continue
 		}
@@ -1405,7 +1394,7 @@ func (woc *wfOperationCtx) addInputArtifactsVolumes(ctx context.Context, pod *ap
 				continue
 			}
 			volMount := apiv1.VolumeMount{
-				Name:      artVol.Name,
+				Name:      inputArtifactsVolumeName,
 				MountPath: art.Path,
 				SubPath:   art.Name,
 			}
@@ -1447,35 +1436,10 @@ func addOutputArtifactsVolumes(pod *apiv1.Pod, tmpl *wfv1.Template) {
 	}
 
 	// Mirror main container mounts to wait container and plugin sidecar containers
-	for i, c := range pod.Spec.Containers {
-		if !common.IsArgoSidecar(c.Name) {
-			continue
+	for i := range pod.Spec.Containers {
+		if common.IsArgoSidecar(pod.Spec.Containers[i].Name) {
+			mirrorMainMounts(&pod.Spec.Containers[i], mainContainerMounts, tmpl)
 		}
-		// Track mountPaths already on the sidecar so we don't add a duplicate.
-		// In init-less mode the supervisor and plugin sidecars already received
-		// the mirrored user-volume mounts (at ExecutorMainFilesystemDir) from
-		// addInputArtifactsVolumes / addArtifactPluginsInitless; mirroring main's
-		// mounts here would re-add the same mountPaths, which Kubernetes rejects
-		// at admission. Legacy mode has no such pre-existing mounts, so this is a
-		// no-op there.
-		existingMountPaths := make(map[string]bool, len(c.VolumeMounts))
-		for _, vm := range c.VolumeMounts {
-			existingMountPaths[vm.MountPath] = true
-		}
-		for _, mnt := range mainContainerMounts {
-			if util.IsWindowsUNCPath(mnt.MountPath, tmpl) {
-				continue
-			}
-			mnt.MountPath = filepath.Join(common.ExecutorMainFilesystemDir, mnt.MountPath)
-			// ReadOnly is needed to be false for overlapping volume mounts
-			mnt.ReadOnly = false
-			if existingMountPaths[mnt.MountPath] {
-				continue
-			}
-			existingMountPaths[mnt.MountPath] = true
-			c.VolumeMounts = append(c.VolumeMounts, mnt)
-		}
-		pod.Spec.Containers[i] = c
 	}
 }
 
@@ -1497,19 +1461,8 @@ func (pb *podBuilder) setupServiceAccount(ctx context.Context, pod *apiv1.Pod, s
 // (or supervisor, in init-less mode) and main container for the purpose of
 // holding the script source code for script templates.
 func addScriptStagingVolume(pod *apiv1.Pod) {
-	volName := "argo-staging"
-	stagingVol := apiv1.Volume{
-		Name: volName,
-		VolumeSource: apiv1.VolumeSource{
-			EmptyDir: &apiv1.EmptyDirVolumeSource{},
-		},
-	}
-	pod.Spec.Volumes = append(pod.Spec.Volumes, stagingVol)
-
-	volMount := apiv1.VolumeMount{
-		Name:      volName,
-		MountPath: common.ExecutorStagingEmptyDir,
-	}
+	pod.Spec.Volumes = append(pod.Spec.Volumes, volumeScriptStaging)
+	volMount := volumeMountScriptStaging
 	for i, initCtr := range pod.Spec.InitContainers {
 		if initCtr.Name == common.InitContainerName {
 			initCtr.VolumeMounts = append(initCtr.VolumeMounts, volMount)
@@ -1527,10 +1480,6 @@ func addScriptStagingVolume(pod *apiv1.Pod) {
 	found := false
 	for i, ctr := range pod.Spec.Containers {
 		if ctr.Name == common.MainContainerName {
-			volMount := apiv1.VolumeMount{
-				Name:      volName,
-				MountPath: common.ExecutorStagingEmptyDir,
-			}
 			ctr.VolumeMounts = append(ctr.VolumeMounts, volMount)
 			pod.Spec.Containers[i] = ctr
 			found = true
@@ -1658,7 +1607,7 @@ func (woc *wfOperationCtx) addArtifactPluginsInitless(ctx context.Context, pod *
 	// process writes to that path directly. Without these mounts the plugin
 	// would not be able to populate the file. Returns nil when there are no
 	// input artifacts (the "input-artifacts" volume isn't on the pod).
-	pluginSidecarMounts := woc.initlessPluginSidecarArtifactMounts(tmpl)
+	pluginSidecarMounts := initlessPluginSidecarArtifactMounts(tmpl)
 	sidecarNames := make([]string, 0, len(sidecars))
 	// Capture each sidecar's socket-only mounts (set by artifactSidecarContainer)
 	// BEFORE extending the sidecar with the binary/input-artifacts mounts.
@@ -1700,39 +1649,6 @@ func (woc *wfOperationCtx) addArtifactPluginsInitless(ctx context.Context, pod *
 	return nil
 }
 
-// inputArtifactExecutorMounts returns the volume mounts an argoexec container
-// (legacy init container, init-less supervisor, or init-less plugin sidecar)
-// needs to load this template's input artifacts: the shared "input-artifacts"
-// emptyDir at ExecutorArtifactBaseDir, plus mirrored user volume mounts at
-// ExecutorMainFilesystemDir for the overlapping-volume case. Callers that may
-// run with no input artifacts must guard themselves — the "input-artifacts"
-// volume is only added to the pod when the template has input artifacts.
-func (woc *wfOperationCtx) inputArtifactExecutorMounts(tmpl *wfv1.Template) []apiv1.VolumeMount {
-	mounts := []apiv1.VolumeMount{{
-		Name:      inputArtifactsVolumeName,
-		MountPath: common.ExecutorArtifactBaseDir,
-	}}
-	for _, mnt := range tmpl.GetVolumeMounts() {
-		if util.IsWindowsUNCPath(mnt.MountPath, tmpl) {
-			continue
-		}
-		mnt.MountPath = filepath.Join(common.ExecutorMainFilesystemDir, mnt.MountPath)
-		mounts = append(mounts, mnt)
-	}
-	return mounts
-}
-
-// initlessPluginSidecarArtifactMounts returns the volume mounts each plugin
-// sidecar needs in init-less mode (see inputArtifactExecutorMounts), or nil
-// when the template has no input artifacts (the "input-artifacts" volume is
-// not on the pod).
-func (woc *wfOperationCtx) initlessPluginSidecarArtifactMounts(tmpl *wfv1.Template) []apiv1.VolumeMount {
-	if len(tmpl.Inputs.Artifacts) == 0 {
-		return nil
-	}
-	return woc.inputArtifactExecutorMounts(tmpl)
-}
-
 // secretVolumesAndMountsFromMap turns a name→Volume map into the parallel
 // volume and read-only volume-mount slices the pod spec needs, mounting each
 // secret under SecretVolMountPath.
@@ -1755,33 +1671,9 @@ func createSecretVolumesAndMounts(tmpl *wfv1.Template) ([]apiv1.Volume, []apiv1.
 	allVolumesMap := make(map[string]apiv1.Volume)
 	uniqueKeyMap := make(map[string]bool)
 
-	createArchiveLocationSecret(tmpl, allVolumesMap, uniqueKeyMap)
-
-	for _, art := range tmpl.Outputs.Artifacts {
-		createSecretVolume(allVolumesMap, art, uniqueKeyMap)
-	}
-	for _, art := range tmpl.Inputs.Artifacts {
-		createSecretVolume(allVolumesMap, art, uniqueKeyMap)
-	}
-
-	if tmpl.Data != nil {
-		if art, needed := tmpl.Data.Source.GetArtifactIfNeeded(); needed {
-			createSecretVolume(allVolumesMap, *art, uniqueKeyMap)
-		}
-	}
+	createSecretVolumesFromArtifactLocations(allVolumesMap, templateArtifactLocations(tmpl), uniqueKeyMap)
 
 	return secretVolumesAndMountsFromMap(allVolumesMap)
-}
-
-func createArchiveLocationSecret(tmpl *wfv1.Template, volMap map[string]apiv1.Volume, uniqueKeyMap map[string]bool) {
-	if tmpl.ArchiveLocation == nil {
-		return
-	}
-	createSecretVolumesFromArtifactLocations(volMap, []*wfv1.ArtifactLocation{tmpl.ArchiveLocation}, uniqueKeyMap)
-}
-
-func createSecretVolume(volMap map[string]apiv1.Volume, art wfv1.Artifact, keyMap map[string]bool) {
-	createSecretVolumesFromArtifactLocations(volMap, []*wfv1.ArtifactLocation{&art.ArtifactLocation}, keyMap)
 }
 
 func createSecretVolumesAndMountsFromArtifactLocations(artifactLocations []*wfv1.ArtifactLocation) ([]apiv1.Volume, []apiv1.VolumeMount) {
@@ -1795,48 +1687,8 @@ func createSecretVolumesAndMountsFromArtifactLocations(artifactLocations []*wfv1
 
 func createSecretVolumesFromArtifactLocations(volMap map[string]apiv1.Volume, artifactLocations []*wfv1.ArtifactLocation, keyMap map[string]bool) {
 	for _, artifactLocation := range artifactLocations {
-		if artifactLocation == nil {
-			continue
-		}
-		switch {
-		case artifactLocation.S3 != nil:
-			createSecretVal(volMap, artifactLocation.S3.AccessKeySecret, keyMap)
-			createSecretVal(volMap, artifactLocation.S3.SecretKeySecret, keyMap)
-			if artifactLocation.S3.SessionTokenSecret != nil {
-				createSecretVal(volMap, artifactLocation.S3.SessionTokenSecret, keyMap)
-			}
-			sseCUsed := artifactLocation.S3.EncryptionOptions != nil && artifactLocation.S3.EncryptionOptions.EnableEncryption && artifactLocation.S3.EncryptionOptions.ServerSideCustomerKeySecret != nil
-			if sseCUsed {
-				createSecretVal(volMap, artifactLocation.S3.EncryptionOptions.ServerSideCustomerKeySecret, keyMap)
-			}
-			if artifactLocation.S3.CASecret != nil {
-				createSecretVal(volMap, artifactLocation.S3.CASecret, keyMap)
-			}
-		case artifactLocation.Git != nil:
-			createSecretVal(volMap, artifactLocation.Git.UsernameSecret, keyMap)
-			createSecretVal(volMap, artifactLocation.Git.PasswordSecret, keyMap)
-			createSecretVal(volMap, artifactLocation.Git.SSHPrivateKeySecret, keyMap)
-		case artifactLocation.Artifactory != nil:
-			createSecretVal(volMap, artifactLocation.Artifactory.UsernameSecret, keyMap)
-			createSecretVal(volMap, artifactLocation.Artifactory.PasswordSecret, keyMap)
-		case artifactLocation.HDFS != nil:
-			createSecretVal(volMap, artifactLocation.HDFS.KrbCCacheSecret, keyMap)
-			createSecretVal(volMap, artifactLocation.HDFS.KrbKeytabSecret, keyMap)
-		case artifactLocation.OSS != nil:
-			createSecretVal(volMap, artifactLocation.OSS.AccessKeySecret, keyMap)
-			createSecretVal(volMap, artifactLocation.OSS.SecretKeySecret, keyMap)
-		case artifactLocation.GCS != nil:
-			createSecretVal(volMap, artifactLocation.GCS.ServiceAccountKeySecret, keyMap)
-		case artifactLocation.HTTP != nil && artifactLocation.HTTP.Auth != nil:
-			createSecretVal(volMap, artifactLocation.HTTP.Auth.BasicAuth.UsernameSecret, keyMap)
-			createSecretVal(volMap, artifactLocation.HTTP.Auth.BasicAuth.PasswordSecret, keyMap)
-			createSecretVal(volMap, artifactLocation.HTTP.Auth.ClientCert.ClientCertSecret, keyMap)
-			createSecretVal(volMap, artifactLocation.HTTP.Auth.ClientCert.ClientKeySecret, keyMap)
-			createSecretVal(volMap, artifactLocation.HTTP.Auth.OAuth2.ClientIDSecret, keyMap)
-			createSecretVal(volMap, artifactLocation.HTTP.Auth.OAuth2.ClientSecretSecret, keyMap)
-			createSecretVal(volMap, artifactLocation.HTTP.Auth.OAuth2.TokenURLSecret, keyMap)
-		case artifactLocation.Azure != nil:
-			createSecretVal(volMap, artifactLocation.Azure.AccountKeySecret, keyMap)
+		for _, secret := range artifactLocationSecrets(artifactLocation) {
+			createSecretVal(volMap, secret, keyMap)
 		}
 	}
 }

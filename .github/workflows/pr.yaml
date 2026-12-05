@@ -1,7 +1,9 @@
 name: PR Title Check
 
+# pull_request, not pull_request_target: the check only reads the PR title from
+# the event payload, so the read-only token fork PRs get is enough.
 on:
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - edited
@@ -17,16 +19,16 @@ env:
 
 jobs:
   title-check:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Harden the runner (Audit all outbound calls)
         if: ${{ vars.disable_harden_runner != 'true' }}
-        uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
       - name: Check PR Title's semantic conformance
         id: semantic-pr-check
-        uses: amannn/action-semantic-pull-request@48f256284bd46cdaab1048c3721360e808335d50 # v6.1.1
+        uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

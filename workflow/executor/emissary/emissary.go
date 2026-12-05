@@ -1,6 +1,7 @@
 package emissary
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -63,11 +64,18 @@ func New(varRunArgo string) executor.ContainerRuntimeExecutor {
 }
 
 func (e *emissary) Init(t wfv1.Template) error {
-	osspecific.AllowGrantingAccessToEveryone()
-	if err := copyBinary(e.varRunArgo); err != nil {
+	if err := InstallBinary(e.varRunArgo); err != nil {
 		return err
 	}
 	return e.WriteTemplate(t)
+}
+
+// InstallBinary copies the argoexec binary into dir, the shared volume. It
+// is the subset of Init that a pool pod's init container needs: no
+// template is written.
+func InstallBinary(dir string) error {
+	osspecific.AllowGrantingAccessToEveryone()
+	return copyBinary(dir)
 }
 
 // WriteTemplate writes the template JSON to the shared volume. It is the
@@ -78,7 +86,9 @@ func (e emissary) WriteTemplate(t wfv1.Template) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(e.varRunArgo+"/template", data, 0o444) // chmod -r--r--r--
+	// Written atomically so an init container re-run in a recreated pod sandbox
+	// can replace the read-only template it wrote before.
+	return osspecific.WriteFileAtomic(e.varRunArgo, "template", bytes.NewReader(data), 0o444) // r--r--r--
 }
 
 func (e emissary) GetFileContents(_ string, sourcePath string) (string, error) {

@@ -96,11 +96,13 @@ Config contains the root of the configuration settings for the workflow controll
 | `RetentionPolicy`          | [`RetentionPolicy`](#retentionpolicy)                                                                       | Workflow retention by number of workflows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `NavColor`                 | `string`                                                                                                    | NavColor is an ui navigation bar background color                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `SSO`                      | [`SSOConfig`](#ssoconfig)                                                                                   | SSO in settings for single-sign on                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `Header`                   | [`HeaderConfig`](#headerconfig)                                                                             | Header in settings for trusted header authentication                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `Synchronization`          | [`SyncConfig`](#syncconfig)                                                                                 | Synchronization via databases config                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `ArtifactDrivers`          | `Array<`[`ArtifactDriver`](#artifactdriver)`>`                                                              | ArtifactDrivers lists artifact driver plugins we can use                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `FailedPodRestart`         | [`FailedPodRestartConfig`](#failedpodrestartconfig)                                                         | FailedPodRestart configures automatic restart of pods that fail before entering Running state (e.g., due to Eviction, DiskPressure, Preemption). This allows recovery from transient infrastructure issues without requiring a retryStrategy on templates.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `DisableAgentPodCreation`  | `bool`                                                                                                      | DisableAgentPodCreation disables the creation of agent pods for HTTP and Plugin templates. This is useful when external agents are responsible for executing these templates and the controller should not create agent pods. Note: when this is set to true, HTTP templates will not be reconciled and the controller will not attempt to create agent pods for them.                                                                                                                                                                                                                                                                                                                                                                                      |
 | `InitlessPod`              | [`InitlessPodConfig`](#initlesspodconfig)                                                                   | InitlessPod configures an opt-in pod layout that omits the argoexec init container. The argoexec binary is delivered to the main container via a Kubernetes image volume (KEP-4639 — Beta in K8s 1.33 behind a feature gate, GA in 1.36), and a new `supervisor` container replaces `wait`, taking on pre-main responsibilities (template write, script staging, input artifact download, readiness signaling) in addition to its existing post-main work.                                                                                                                                                                                                                                                                                                  |
+| `HotWorkers`               | [`HotWorkersConfig`](#hotworkersconfig)                                                                     | HotWorkers runs container and script templates that set `pool` on pools of long-lived worker pods instead of a pod for each run. Off by default. EXPERIMENTAL: may change in incompatible ways. See [Hot Workers](https://argo-workflows.readthedocs.io/en/latest/hot-workers/) for more details.                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 ## NodeEvents
 
@@ -350,6 +352,55 @@ RBACConfig contains role-based access control configuration
 |------------|------------|------------------------------------------|
 | `Enabled`  | `bool`     | Enabled controls whether RBAC is enabled |
 
+## HeaderConfig
+
+HeaderConfig contains trusted header authentication configuration settings.
+
+### Fields
+
+|     Field Name      |                 Field Type                  |                         Description                          |
+|---------------------|---------------------------------------------|--------------------------------------------------------------|
+| `Issuer`            | [`ClaimSource`](#claimsource)               | Issuer configures the issuer claim.                          |
+| `Subject`           | [`ClaimSource`](#claimsource)               | Subject configures the subject claim.                        |
+| `Email`             | [`ClaimSource`](#claimsource)               | Email configures the email claim.                            |
+| `PreferredUsername` | [`ClaimSource`](#claimsource)               | PreferredUsername configures the preferred_username claim.   |
+| `Groups`            | [`GroupClaimSource`](#groupclaimsource)     | Groups configures the groups claim.                          |
+| `SharedSecret`      | [`SharedSecretHeader`](#sharedsecretheader) | SharedSecret configures authentication of the trusted proxy. |
+| `RBAC`              | [`RBACConfig`](#rbacconfig)                 | RBAC configures role-based access controls                   |
+
+## ClaimSource
+
+ClaimSource specifies how to populate a claim.
+
+### Fields
+
+| Field Name | Field Type |                         Description                          |
+|------------|------------|--------------------------------------------------------------|
+| `Header`   | `string`   | Header specifies the HTTP header containing the claim value. |
+| `Value`    | `string`   | Value specifies a static value for the claim.                |
+
+## GroupClaimSource
+
+GroupClaimSource specifies how to populate the groups claim.
+
+### Fields
+
+| Field Name | Field Type |                         Description                          |
+|------------|------------|--------------------------------------------------------------|
+| `Header`   | `string`   | Header specifies the HTTP header containing the claim value. |
+| `Value`    | `string`   | Value specifies a static value for the claim.                |
+
+## SharedSecretHeader
+
+SharedSecretHeader configures a shared secret used to authenticate the trusted authentication proxy.
+
+### Fields
+
+|   Field Name    |                                                         Field Type                                                          |                                         Description                                         |
+|-----------------|-----------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------|
+| `Header`        | `string`                                                                                                                    | Header specifies the HTTP header containing the shared secret.                              |
+| `RequiredValue` | [`apiv1.SecretKeySelector`](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.32/#secretkeyselector-v1-core) | RequiredValue references the Kubernetes Secret containing the expected shared secret value. |
+
 ## SyncConfig
 
 SyncConfig contains synchronization configuration for database locks (semaphores and mutexes)
@@ -407,3 +458,17 @@ InitlessPodConfig configures the init-less pod layout. BETA — off by default a
 | Field Name | Field Type |                                                                           Description                                                                           |
 |------------|------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `Enabled`  | `bool`     | Enabled selects the init-less pod layout for all workflow pods scheduled by this controller. Default is false (legacy pod layout with argoexec init container). |
+
+## HotWorkersConfig
+
+HotWorkersConfig configures pools of long-lived worker pods for templates that set `pool`. A pooled task is one attempt of a node whose template sets `pool`. All durations are whole seconds. A setting outside its limits makes the workflow controller exit with an error naming it, both when the controller starts and when it reads the changed configmap, so the controller doesn't run until you fix the setting. EXPERIMENTAL: off by default, and may change in incompatible ways. See Config.HotWorkers.
+
+### Fields
+
+|           Field Name            | Field Type |                                                                                                                                                                                                              Description                                                                                                                                                                                                               |
+|---------------------------------|------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `Enabled`                       | `bool`     | Enabled turns hot workers on. Default is false, which fails any node whose template sets `pool`. Enabling it needs the optional hot workers RBAC component (manifests/components/hot-workers), which lets the controller manage Deployments. The workflow controller reads it only when it starts, so restart the controller after changing it. Turning it off while pooled tasks are queued or running isn't supported.               |
+| `LeaseSlackSeconds`             | `int64`    | LeaseSlackSeconds is how long past a claimed task's deadline the controller waits for its worker before interrupting the task, and how long after interrupting a task it waits for its worker to confirm the task stopped before treating it as stopped. It must be at least 1. Default is 300.                                                                                                                                        |
+| `DefaultRetentionSeconds`       | `int64`    | DefaultRetentionSeconds is how long a pool is kept once no task uses it, for templates whose pool doesn't set retentionSeconds. It must be at least 1, although a template's retentionSeconds can be 0. Default is 600.                                                                                                                                                                                                                |
+| `TerminationGracePeriodSeconds` | `int64`    | TerminationGracePeriodSeconds is the worker pods' termination grace period. It must be greater than releaseReserveSeconds. Default is 30.                                                                                                                                                                                                                                                                                              |
+| `ReleaseReserveSeconds`         | `int64`    | ReleaseReserveSeconds is how long before the end of the grace period a worker that is being stopped stops its running task, so it can hand the task back for another worker. It must be at least 3, to leave time for main to kill the task's processes (SIGTERM, then SIGKILL after half the reserve), for the worker to notice main has stopped and to delete its claim, and less than terminationGracePeriodSeconds. Default is 10. |
