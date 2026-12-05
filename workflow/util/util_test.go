@@ -2883,3 +2883,16 @@ func TestApplySubmitOptsWithArtifacts(t *testing.T) {
 		require.NoError(t, err)
 	})
 }
+
+func TestOverrideParametersKeepsPattern(t *testing.T) {
+	wf := &wfv1.Workflow{Spec: wfv1.WorkflowSpec{Arguments: wfv1.Arguments{Parameters: []wfv1.Parameter{
+		{Name: "version", Value: wfv1.AnyStringPtr("v1"), Pattern: "^v"},
+		{Name: "other", Value: wfv1.AnyStringPtr("x")},
+	}}}}
+	require.NoError(t, overrideParameters(wf, []string{"version=latest", "new=y"}))
+	assert.Equal(t, []wfv1.Parameter{
+		{Name: "version", Value: wfv1.AnyStringPtr("latest"), Pattern: "^v"},
+		{Name: "new", Value: wfv1.AnyStringPtr("y")},
+		{Name: "other", Value: wfv1.AnyStringPtr("x")},
+	}, wf.Spec.Arguments.Parameters)
+}

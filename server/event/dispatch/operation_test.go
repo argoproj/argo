@@ -494,6 +494,25 @@ func TestDispatchWorkflowMetadata(t *testing.T) {
 		assert.Equal(t, "yes", wf.Labels["template-only"])
 		assert.Equal(t, "from-template", wf.Annotations["note"])
 	})
+
+	// The controller checks the pattern, so it must be kept on the created argument.
+	t.Run("KeepsParameterPattern", func(t *testing.T) {
+		wf := dispatch(t, wfv1.WorkflowEventBinding{
+			ObjectMeta: metav1.ObjectMeta{Name: "my-wfeb", Namespace: "my-ns"},
+			Spec: wfv1.WorkflowEventBindingSpec{
+				Event: wfv1.Event{Selector: "true"},
+				Submit: &wfv1.Submit{
+					WorkflowTemplateRef: wfv1.WorkflowTemplateRef{Name: "my-wft"},
+					Arguments: &wfv1.Arguments{Parameters: []wfv1.Parameter{
+						{Name: "my-param", ValueFrom: &wfv1.ValueFrom{Event: `"bad"`}, Pattern: "^ok$"},
+					}},
+				},
+			},
+		})
+		require.Len(t, wf.Spec.Arguments.Parameters, 1)
+		assert.Equal(t, "bad", wf.Spec.Arguments.Parameters[0].Value.String())
+		assert.Equal(t, "^ok$", wf.Spec.Arguments.Parameters[0].Pattern)
+	})
 }
 
 func Test_expressionEnvironment(t *testing.T) {

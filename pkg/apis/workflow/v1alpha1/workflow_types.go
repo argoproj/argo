@@ -1108,6 +1108,9 @@ type Parameter struct {
 
 	// Description is the parameter description
 	Description *AnyString `json:"description,omitempty" protobuf:"bytes,7,opt,name=description"`
+
+	// Pattern is an unanchored RE2 regular expression that the value of a workflow argument must match
+	Pattern string `json:"pattern,omitempty" protobuf:"bytes,8,opt,name=pattern"`
 }
 
 // ValueFrom describes a location in which to obtain the value to a parameter

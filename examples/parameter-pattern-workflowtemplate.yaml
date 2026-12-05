@@ -1,0 +1,21 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: parameter-pattern
+  annotations:
+    workflows.argoproj.io/description: |
+      This example shows how to restrict a parameter value with a regular expression.
+spec:
+  entrypoint: print-version
+  arguments:
+    parameters:
+      - name: version
+        value: v1.0.0
+        pattern: '^v[0-9]+\.[0-9]+\.[0-9]+$'
+        description: A semantic version prefixed with v, for example v1.2.3
+  templates:
+    - name: print-version
+      container:
+        image: busybox
+        command: [echo]
+        args: ['{{workflow.parameters.version}}']

@@ -1364,6 +1364,9 @@ message Parameter {
 
   // Description is the parameter description
   optional string description = 7;
+
+  // Pattern is an unanchored RE2 regular expression that the value of a workflow argument must match
+  optional string pattern = 8;
 }
 
 // Plugin is an Object with exactly one key

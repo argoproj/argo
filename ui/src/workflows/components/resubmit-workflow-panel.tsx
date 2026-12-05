@@ -3,7 +3,7 @@ import React, {useContext, useState} from 'react';
 
 import {uiUrl} from '../../shared/base';
 import {ErrorNotice} from '../../shared/components/error-notice';
-import {getValueFromParameter, ParametersInput} from '../../shared/components/parameters-input';
+import {getValueFromParameter, hasInvalidParameters, ParametersInput} from '../../shared/components/parameters-input';
 import {Context} from '../../shared/context';
 import {Parameter, ResubmitOpts, Workflow} from '../../shared/models';
 import {services} from '../../shared/services';
@@ -85,7 +85,7 @@ export function ResubmitWorkflowPanel(props: Props) {
                 )}
 
                 <div key='resubmit'>
-                    <button onClick={submit} className='argo-button argo-button--base' disabled={isSubmitting}>
+                    <button onClick={submit} className='argo-button argo-button--base' disabled={isSubmitting || (overrideParameters && hasInvalidParameters(workflowParameters))}>
                         <i className='fa fa-plus' /> {isSubmitting ? 'Loading...' : 'Resubmit'}
                     </button>
                 </div>

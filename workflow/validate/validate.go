@@ -204,7 +204,10 @@ func Workflow(ctx context.Context, wftmplGetter templateresolution.WorkflowTempl
 	wfArgs := wf.Spec.Arguments
 
 	if hasWorkflowTemplateRef {
-		wfArgs.Parameters = util.MergeParameters(wfArgs.Parameters, wfSpecHolder.GetWorkflowSpec().Arguments.Parameters)
+		wfArgs.Parameters = util.InheritParameterPatterns(
+			util.MergeParameters(wfArgs.Parameters, wfSpecHolder.GetWorkflowSpec().Arguments.Parameters),
+			wfSpecHolder.GetWorkflowSpec().Arguments.Parameters,
+		)
 		wfArgs.Artifacts = util.MergeArtifacts(wfArgs.Artifacts, wfSpecHolder.GetWorkflowSpec().Arguments.Artifacts)
 	}
 	if err != nil {
@@ -1064,6 +1067,15 @@ func validateArgumentsValues(prefix string, arguments wfv1.Arguments, allowEmpty
 				return errors.Errorf(errors.CodeBadRequest, "%s%s.valueFrom only allows: default, configMapKeyRef and supplied", prefix, param.Name)
 			}
 		}
+		// validate pattern
+		var pattern *regexp.Regexp
+		if param.Pattern != "" {
+			var err error
+			pattern, err = regexp.Compile(param.Pattern)
+			if err != nil {
+				return errors.Errorf(errors.CodeBadRequest, "%s%s.pattern is not a valid regular expression: %v", prefix, param.Name, err)
+			}
+		}
 		// validate enum
 		if param.Enum != nil {
 			if len(param.Enum) == 0 {
@@ -1071,13 +1083,16 @@ func validateArgumentsValues(prefix string, arguments wfv1.Arguments, allowEmpty
 			}
 			if param.Value == nil {
 				if allowEmptyValues {
-					return nil
+					continue
 				}
 				return errors.Errorf(errors.CodeBadRequest, "%s%s.value is required", prefix, param.Name)
 			}
 			if !slices.Contains(param.Enum, *param.Value) {
 				return errors.Errorf(errors.CodeBadRequest, "%s%s.value should be present in %s%s.enum list", prefix, param.Name, prefix, param.Name)
 			}
+		}
+		if pattern != nil && param.Value != nil && !pattern.MatchString(param.Value.String()) {
+			return errors.Errorf(errors.CodeBadRequest, "%s%s.value '%s' should match %s%s.pattern '%s'", prefix, param.Name, param.Value.String(), prefix, param.Name, param.Pattern)
 		}
 	}
 	for _, art := range arguments.Artifacts {

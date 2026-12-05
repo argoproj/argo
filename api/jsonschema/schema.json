@@ -6536,6 +6536,10 @@
           "description": "Name is the parameter name",
           "type": "string"
         },
+        "pattern": {
+          "description": "Pattern is an unanchored RE2 regular expression that the value of a workflow argument must match",
+          "type": "string"
+        },
         "value": {
           "description": "Value is the literal value to use for the parameter. If specified in the context of an input parameter, any passed values take precedence over the specified value",
           "type": "string"

@@ -5,7 +5,7 @@ import React, {useContext, useEffect, useMemo, useState} from 'react';
 import {uiUrl} from '../../shared/base';
 import {ArtifactsInput, ArtifactUploadResponse} from '../../shared/components/artifacts-input';
 import {ErrorNotice} from '../../shared/components/error-notice';
-import {getValueFromParameter, ParametersInput} from '../../shared/components/parameters-input';
+import {getValueFromParameter, hasInvalidParameters, ParametersInput} from '../../shared/components/parameters-input';
 import {TagsInput} from '../../shared/components/tags-input/tags-input';
 import {TextInput} from '../../shared/components/text-input';
 import {Context} from '../../shared/context';
@@ -177,7 +177,10 @@ export function SubmitWorkflowPanel(props: Props) {
                     <TagsInput tags={labels} onChange={setLabels} />
                 </div>
                 <div key='submit'>
-                    <button onClick={submit} className='argo-button argo-button--base' disabled={isSubmitting || uploadingArtifacts.size > 0}>
+                    <button
+                        onClick={submit}
+                        className='argo-button argo-button--base'
+                        disabled={isSubmitting || uploadingArtifacts.size > 0 || hasInvalidParameters([...workflowParameters, ...parameters])}>
                         <i className='fa fa-plus' /> {isSubmitting ? 'Loading...' : uploadingArtifacts.size > 0 ? 'Uploading...' : 'Submit'}
                     </button>
                 </div>

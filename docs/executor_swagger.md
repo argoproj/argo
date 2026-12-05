@@ -2627,6 +2627,7 @@ be cluster-scoped, so there is no namespace field.
 | enum | [][AnyString](#any-string)| `[]AnyString` |  | | Enum holds a list of string values to choose from, for the actual value of the parameter </br>*Minimum items: 1.*|  |
 | globalName | string| `string` |  | | GlobalName exports an output parameter to the global scope, making it available as</br>workflow.outputs.parameters.XXXX and in workflow.status.outputs.parameters |  |
 | name | string| `string` |  | | Name is the parameter name </br>*Validation regex: `^[-a-zA-Z0-9_]+$`.*|  |
+| pattern | string| `string` |  | | Pattern is an unanchored RE2 regular expression that the value of a workflow argument must match |  |
 | value | [AnyString](#any-string)| `AnyString` |  | |  |  |
 | valueFrom | [ValueFrom](#value-from)| `ValueFrom` |  | |  |  |
 

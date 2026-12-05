@@ -43,6 +43,7 @@ import (
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	wfclientset "github.com/argoproj/argo-workflows/v4/pkg/client/clientset/versioned"
 	"github.com/argoproj/argo-workflows/v4/pkg/client/clientset/versioned/typed/workflow/v1alpha1"
+	argoutil "github.com/argoproj/argo-workflows/v4/util"
 	cmdutil "github.com/argoproj/argo-workflows/v4/util/cmd"
 	errorsutil "github.com/argoproj/argo-workflows/v4/util/errors"
 	informerutil "github.com/argoproj/argo-workflows/v4/util/informer"
@@ -329,6 +330,8 @@ func overrideParameters(wf *wfv1.Workflow, parameters []string) error {
 			}
 			newParams = append(newParams, param)
 		}
+		// keep the pattern of each overridden parameter so the new value is still validated against it
+		newParams = argoutil.InheritParameterPatterns(newParams, wf.Spec.Arguments.Parameters)
 		wf.Spec.Arguments.Parameters = newParams
 		if wf.Status.StoredWorkflowSpec != nil {
 			wf.Status.StoredWorkflowSpec.Arguments.Parameters = newParams

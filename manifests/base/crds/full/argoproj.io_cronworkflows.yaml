@@ -2210,6 +2210,10 @@ spec:
                               description: Name is the parameter name
                               pattern: ^[-a-zA-Z0-9_]+$
                               type: string
+                            pattern:
+                              description: Pattern is an unanchored RE2 regular expression
+                                that the value of a workflow argument must match
+                              type: string
                             value:
                               description: |-
                                 Value is the literal value to use for the parameter.
@@ -5228,6 +5232,11 @@ spec:
                                   name:
                                     description: Name is the parameter name
                                     pattern: ^[-a-zA-Z0-9_]+$
+                                    type: string
+                                  pattern:
+                                    description: Pattern is an unanchored RE2 regular
+                                      expression that the value of a workflow argument
+                                      must match
                                     type: string
                                   value:
                                     description: |-
@@ -9310,6 +9319,8 @@ spec:
                                           name:
                                             pattern: ^[-a-zA-Z0-9_]+$
                                             type: string
+                                          pattern:
+                                            type: string
                                           value:
                                             type: string
                                           valueFrom:
@@ -9987,6 +9998,8 @@ spec:
                                                   type: string
                                                 name:
                                                   pattern: ^[-a-zA-Z0-9_]+$
+                                                  type: string
+                                                pattern:
                                                   type: string
                                                 value:
                                                   type: string
@@ -12141,6 +12154,8 @@ spec:
                                 name:
                                   pattern: ^[-a-zA-Z0-9_]+$
                                   type: string
+                                pattern:
+                                  type: string
                                 value:
                                   type: string
                                 valueFrom:
@@ -12923,6 +12938,8 @@ spec:
                                   type: string
                                 name:
                                   pattern: ^[-a-zA-Z0-9_]+$
+                                  type: string
+                                pattern:
                                   type: string
                                 value:
                                   type: string
@@ -15869,6 +15886,8 @@ spec:
                                         name:
                                           pattern: ^[-a-zA-Z0-9_]+$
                                           type: string
+                                        pattern:
+                                          type: string
                                         value:
                                           type: string
                                         valueFrom:
@@ -16540,6 +16559,8 @@ spec:
                                                 type: string
                                               name:
                                                 pattern: ^[-a-zA-Z0-9_]+$
+                                                type: string
+                                              pattern:
                                                 type: string
                                               value:
                                                 type: string
@@ -23997,6 +24018,11 @@ spec:
                                               description: Name is the parameter name
                                               pattern: ^[-a-zA-Z0-9_]+$
                                               type: string
+                                            pattern:
+                                              description: Pattern is an unanchored
+                                                RE2 regular expression that the value
+                                                of a workflow argument must match
+                                              type: string
                                             value:
                                               description: |-
                                                 Value is the literal value to use for the parameter.
@@ -25480,6 +25506,12 @@ spec:
                                                     description: Name is the parameter
                                                       name
                                                     pattern: ^[-a-zA-Z0-9_]+$
+                                                    type: string
+                                                  pattern:
+                                                    description: Pattern is an unanchored
+                                                      RE2 regular expression that
+                                                      the value of a workflow argument
+                                                      must match
                                                     type: string
                                                   value:
                                                     description: |-
@@ -29763,6 +29795,11 @@ spec:
                                     description: Name is the parameter name
                                     pattern: ^[-a-zA-Z0-9_]+$
                                     type: string
+                                  pattern:
+                                    description: Pattern is an unanchored RE2 regular
+                                      expression that the value of a workflow argument
+                                      must match
+                                    type: string
                                   value:
                                     description: |-
                                       Value is the literal value to use for the parameter.
@@ -31212,6 +31249,11 @@ spec:
                                   name:
                                     description: Name is the parameter name
                                     pattern: ^[-a-zA-Z0-9_]+$
+                                    type: string
+                                  pattern:
+                                    description: Pattern is an unanchored RE2 regular
+                                      expression that the value of a workflow argument
+                                      must match
                                     type: string
                                   value:
                                     description: |-
@@ -37376,6 +37418,11 @@ spec:
                                             description: Name is the parameter name
                                             pattern: ^[-a-zA-Z0-9_]+$
                                             type: string
+                                          pattern:
+                                            description: Pattern is an unanchored
+                                              RE2 regular expression that the value
+                                              of a workflow argument must match
+                                            type: string
                                           value:
                                             description: |-
                                               Value is the literal value to use for the parameter.
@@ -38805,6 +38852,12 @@ spec:
                                                   description: Name is the parameter
                                                     name
                                                   pattern: ^[-a-zA-Z0-9_]+$
+                                                  type: string
+                                                pattern:
+                                                  description: Pattern is an unanchored
+                                                    RE2 regular expression that the
+                                                    value of a workflow argument must
+                                                    match
                                                   type: string
                                                 value:
                                                   description: |-
