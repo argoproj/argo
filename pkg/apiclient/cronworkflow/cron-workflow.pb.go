@@ -7,11 +7,11 @@
 package cronworkflow
 
 import (
+	k8sproto "github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	v1alpha1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
-	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -77,10 +77,10 @@ func (x *LintCronWorkflowRequest) GetCronWorkflow() *v1alpha1.CronWorkflow {
 }
 
 type CreateCronWorkflowRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	CronWorkflow  *v1alpha1.CronWorkflow `protobuf:"bytes,2,opt,name=cronWorkflow,proto3" json:"cronWorkflow,omitempty"`
-	CreateOptions *v1.CreateOptions      `protobuf:"bytes,3,opt,name=createOptions,proto3" json:"createOptions,omitempty"`
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Namespace     string                  `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	CronWorkflow  *v1alpha1.CronWorkflow  `protobuf:"bytes,2,opt,name=cronWorkflow,proto3" json:"cronWorkflow,omitempty"`
+	CreateOptions *k8sproto.CreateOptions `protobuf:"bytes,3,opt,name=createOptions,proto3" json:"createOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -129,7 +129,7 @@ func (x *CreateCronWorkflowRequest) GetCronWorkflow() *v1alpha1.CronWorkflow {
 	return nil
 }
 
-func (x *CreateCronWorkflowRequest) GetCreateOptions() *v1.CreateOptions {
+func (x *CreateCronWorkflowRequest) GetCreateOptions() *k8sproto.CreateOptions {
 	if x != nil {
 		return x.CreateOptions
 	}
@@ -139,7 +139,7 @@ func (x *CreateCronWorkflowRequest) GetCreateOptions() *v1.CreateOptions {
 type ListCronWorkflowsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	ListOptions   *v1.ListOptions        `protobuf:"bytes,2,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
+	ListOptions   *k8sproto.ListOptions  `protobuf:"bytes,2,opt,name=listOptions,proto3" json:"listOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -181,7 +181,7 @@ func (x *ListCronWorkflowsRequest) GetNamespace() string {
 	return ""
 }
 
-func (x *ListCronWorkflowsRequest) GetListOptions() *v1.ListOptions {
+func (x *ListCronWorkflowsRequest) GetListOptions() *k8sproto.ListOptions {
 	if x != nil {
 		return x.ListOptions
 	}
@@ -192,7 +192,7 @@ type GetCronWorkflowRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Namespace     string                 `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	GetOptions    *v1.GetOptions         `protobuf:"bytes,3,opt,name=getOptions,proto3" json:"getOptions,omitempty"`
+	GetOptions    *k8sproto.GetOptions   `protobuf:"bytes,3,opt,name=getOptions,proto3" json:"getOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -241,7 +241,7 @@ func (x *GetCronWorkflowRequest) GetNamespace() string {
 	return ""
 }
 
-func (x *GetCronWorkflowRequest) GetGetOptions() *v1.GetOptions {
+func (x *GetCronWorkflowRequest) GetGetOptions() *k8sproto.GetOptions {
 	if x != nil {
 		return x.GetOptions
 	}
@@ -313,10 +313,10 @@ func (x *UpdateCronWorkflowRequest) GetCronWorkflow() *v1alpha1.CronWorkflow {
 }
 
 type DeleteCronWorkflowRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Namespace     string                 `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	DeleteOptions *v1.DeleteOptions      `protobuf:"bytes,3,opt,name=deleteOptions,proto3" json:"deleteOptions,omitempty"`
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Name          string                  `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Namespace     string                  `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	DeleteOptions *k8sproto.DeleteOptions `protobuf:"bytes,3,opt,name=deleteOptions,proto3" json:"deleteOptions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -365,7 +365,7 @@ func (x *DeleteCronWorkflowRequest) GetNamespace() string {
 	return ""
 }
 
-func (x *DeleteCronWorkflowRequest) GetDeleteOptions() *v1.DeleteOptions {
+func (x *DeleteCronWorkflowRequest) GetDeleteOptions() *k8sproto.DeleteOptions {
 	if x != nil {
 		return x.DeleteOptions
 	}
@@ -582,10 +582,10 @@ var file_pkg_apiclient_cronworkflow_cron_workflow_proto_goTypes = []any{
 	(*CronWorkflowSuspendRequest)(nil),  // 7: cronworkflow.CronWorkflowSuspendRequest
 	(*CronWorkflowResumeRequest)(nil),   // 8: cronworkflow.CronWorkflowResumeRequest
 	(*v1alpha1.CronWorkflow)(nil),       // 9: github.com.argoproj.argo_workflows.v4.pkg.apis.workflow.v1alpha1.CronWorkflow
-	(*v1.CreateOptions)(nil),            // 10: k8s.io.apimachinery.pkg.apis.meta.v1.CreateOptions
-	(*v1.ListOptions)(nil),              // 11: k8s.io.apimachinery.pkg.apis.meta.v1.ListOptions
-	(*v1.GetOptions)(nil),               // 12: k8s.io.apimachinery.pkg.apis.meta.v1.GetOptions
-	(*v1.DeleteOptions)(nil),            // 13: k8s.io.apimachinery.pkg.apis.meta.v1.DeleteOptions
+	(*k8sproto.CreateOptions)(nil),      // 10: k8s.io.apimachinery.pkg.apis.meta.v1.CreateOptions
+	(*k8sproto.ListOptions)(nil),        // 11: k8s.io.apimachinery.pkg.apis.meta.v1.ListOptions
+	(*k8sproto.GetOptions)(nil),         // 12: k8s.io.apimachinery.pkg.apis.meta.v1.GetOptions
+	(*k8sproto.DeleteOptions)(nil),      // 13: k8s.io.apimachinery.pkg.apis.meta.v1.DeleteOptions
 	(*v1alpha1.CronWorkflowList)(nil),   // 14: github.com.argoproj.argo_workflows.v4.pkg.apis.workflow.v1alpha1.CronWorkflowList
 }
 var file_pkg_apiclient_cronworkflow_cron_workflow_proto_depIdxs = []int32{

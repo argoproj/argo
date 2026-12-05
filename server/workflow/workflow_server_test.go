@@ -26,6 +26,7 @@ import (
 
 	"github.com/argoproj/argo-workflows/v4/persist/sqldb"
 	"github.com/argoproj/argo-workflows/v4/persist/sqldb/mocks"
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	workflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 	"github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	"github.com/argoproj/argo-workflows/v4/pkg/client/clientset/versioned"
@@ -708,8 +709,10 @@ type testWatchWorkflowServer struct {
 	testServerStream
 }
 
+// Send discards events: the client-go v0.36+ fake sends the existing workflow
+// as soon as the watch opens.
 func (t testWatchWorkflowServer) Send(*workflowpkg.WorkflowWatchEvent) error {
-	panic("implement me")
+	return nil
 }
 
 func TestWatchWorkflows(t *testing.T) {
@@ -735,7 +738,7 @@ func TestWatchLatestWorkflow(t *testing.T) {
 	ctx, cancel := context.WithCancel(ctx)
 	go func() {
 		err := server.WatchWorkflows(&workflowpkg.WatchWorkflowsRequest{
-			ListOptions: &metav1.ListOptions{
+			ListOptions: &k8sproto.ListOptions{
 				FieldSelector: util.GenerateFieldSelectorFromWorkflowName("@latest"),
 			},
 		}, &testWatchWorkflowServer{testServerStream{ctx}})
@@ -949,7 +952,7 @@ func TestDeleteWorkflowByUIDRejectsInvalidOptions(t *testing.T) {
 			client.ClearActions()
 			_, err := server.DeleteWorkflow(ctx, &workflowpkg.WorkflowDeleteRequest{
 				Name: "hello-world-9tql2-test", Namespace: "test", Force: tt.force,
-				DeleteOptions: &metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &tt.uid}},
+				DeleteOptions: k8sproto.DeleteOptionsFrom(&metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &tt.uid}}),
 			})
 			require.Error(t, err)
 			assert.Equal(t, codes.InvalidArgument, status.Code(err))
@@ -1099,7 +1102,7 @@ func TestPodLogs(t *testing.T) {
 		err := server.PodLogs(&workflowpkg.WorkflowLogRequest{ //nolint:staticcheck // tests the deprecated RPC
 			Name:       "hello-world-9tql2",
 			Namespace:  "workflows",
-			LogOptions: &corev1.PodLogOptions{},
+			LogOptions: &k8sproto.PodLogOptions{},
 		}, &testPodLogsServer{testServerStream{ctx}})
 		assert.NoError(t, err)
 	}()

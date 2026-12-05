@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"time"
 
 	apiv1 "k8s.io/api/core/v1"
@@ -19,6 +21,7 @@ import (
 	"github.com/argoproj/argo-workflows/v4/util/intstr"
 	"github.com/argoproj/argo-workflows/v4/util/logging"
 	"github.com/argoproj/argo-workflows/v4/workflow/common"
+	"github.com/argoproj/argo-workflows/v4/workflow/util"
 )
 
 // This file holds the derivations of a task's pod-level fields, executor
@@ -161,6 +164,17 @@ func templateTimeoutDeadlines(tmpl *wfv1.Template, node *wfv1.NodeStatus, now ti
 	}
 
 	return deadline, pendingDeadline, nil
+}
+
+// earliest is the earliest of the times that are set, or nil if none is.
+func earliest(times ...*time.Time) *time.Time {
+	var first *time.Time
+	for _, t := range times {
+		if t != nil && (first == nil || t.Before(*first)) {
+			first = t
+		}
+	}
+	return first
 }
 
 // applyTemplateDeadline lowers activeDeadlineSeconds to the whole seconds left
@@ -480,15 +494,63 @@ func populateAllPluginArtifactTimeouts(tmpl *wfv1.Template, cfg *config.Config) 
 	}
 }
 
-// executorTemplate is the template as the executor receives it (ARGO_TEMPLATE),
-// simplified by clearing the already-substituted `inputs.parameters` and
-// preserving `inputs.artifacts`.
-func executorTemplate(tmpl *wfv1.Template) string {
-	simplifiedTmpl := tmpl.DeepCopy()
-	simplifiedTmpl.Inputs = wfv1.Inputs{
-		Artifacts: simplifiedTmpl.Inputs.Artifacts,
+// templateArtifactLocations lists the artifact locations whose secrets a task's
+// executor reads: the template's archive location, then its output and input
+// artifacts, then its data source artifact. Entries may be nil.
+func templateArtifactLocations(tmpl *wfv1.Template) []*wfv1.ArtifactLocation {
+	locations := []*wfv1.ArtifactLocation{tmpl.ArchiveLocation}
+	for i := range tmpl.Outputs.Artifacts {
+		locations = append(locations, &tmpl.Outputs.Artifacts[i].ArtifactLocation)
 	}
-	return wfv1.MustMarshallJSON(simplifiedTmpl)
+	for i := range tmpl.Inputs.Artifacts {
+		locations = append(locations, &tmpl.Inputs.Artifacts[i].ArtifactLocation)
+	}
+	if tmpl.Data != nil {
+		if art, needed := tmpl.Data.Source.GetArtifactIfNeeded(); needed {
+			locations = append(locations, &art.ArtifactLocation)
+		}
+	}
+	return locations
+}
+
+// artifactLocationSecrets returns the secrets an artifact location's driver
+// reads. Entries may be nil or incomplete; callers skip those.
+func artifactLocationSecrets(l *wfv1.ArtifactLocation) []*apiv1.SecretKeySelector {
+	switch {
+	case l == nil:
+		return nil
+	case l.S3 != nil:
+		secrets := []*apiv1.SecretKeySelector{l.S3.AccessKeySecret, l.S3.SecretKeySecret, l.S3.SessionTokenSecret}
+		if l.S3.EncryptionOptions != nil && l.S3.EncryptionOptions.EnableEncryption {
+			secrets = append(secrets, l.S3.EncryptionOptions.ServerSideCustomerKeySecret)
+		}
+		return append(secrets, l.S3.CASecret)
+	case l.Git != nil:
+		return []*apiv1.SecretKeySelector{l.Git.UsernameSecret, l.Git.PasswordSecret, l.Git.SSHPrivateKeySecret}
+	case l.Artifactory != nil:
+		return []*apiv1.SecretKeySelector{l.Artifactory.UsernameSecret, l.Artifactory.PasswordSecret}
+	case l.HDFS != nil:
+		return []*apiv1.SecretKeySelector{l.HDFS.KrbCCacheSecret, l.HDFS.KrbKeytabSecret}
+	case l.OSS != nil:
+		return []*apiv1.SecretKeySelector{l.OSS.AccessKeySecret, l.OSS.SecretKeySecret}
+	case l.GCS != nil:
+		return []*apiv1.SecretKeySelector{l.GCS.ServiceAccountKeySecret}
+	case l.HTTP != nil && l.HTTP.Auth != nil:
+		auth := l.HTTP.Auth
+		return []*apiv1.SecretKeySelector{
+			auth.BasicAuth.UsernameSecret, auth.BasicAuth.PasswordSecret,
+			auth.ClientCert.ClientCertSecret, auth.ClientCert.ClientKeySecret,
+			auth.OAuth2.ClientIDSecret, auth.OAuth2.ClientSecretSecret, auth.OAuth2.TokenURLSecret,
+		}
+	case l.Azure != nil:
+		return []*apiv1.SecretKeySelector{l.Azure.AccountKeySecret}
+	}
+	return nil
+}
+
+// executorTemplate is the template as the executor receives it (ARGO_TEMPLATE).
+func executorTemplate(tmpl *wfv1.Template) string {
+	return wfv1.MustMarshallJSON(common.ExecutorTemplate(tmpl))
 }
 
 // execContainerConfig is the controller and workflow configuration every
@@ -565,10 +627,7 @@ func buildExecContainer(name string, tmpl *wfv1.Template, cfg execContainerConfi
 		}
 	}
 	if cfg.kubeConfig != nil {
-		path := cfg.kubeConfig.MountPath
-		if path == "" {
-			path = common.KubeConfigDefaultMountPath
-		}
+		path := kubeConfigMountPath(cfg.kubeConfig)
 		name := kubeConfigVolumeName(cfg.kubeConfig)
 		exec.VolumeMounts = append(exec.VolumeMounts, apiv1.VolumeMount{
 			Name:      name,
@@ -580,11 +639,7 @@ func buildExecContainer(name string, tmpl *wfv1.Template, cfg execContainerConfi
 	}
 
 	if cfg.executorServiceAccountName != "" {
-		exec.VolumeMounts = append(exec.VolumeMounts, apiv1.VolumeMount{
-			Name:      common.ServiceAccountTokenVolumeName,
-			MountPath: common.ServiceAccountTokenMountPath,
-			ReadOnly:  true,
-		})
+		exec.VolumeMounts = append(exec.VolumeMounts, executorTokenVolumeMount())
 	}
 	return &exec
 }
@@ -623,6 +678,27 @@ func newSupervisorContainer(tmpl *wfv1.Template, execCfg execContainerConfig, lo
 	return ctr
 }
 
+// poolInstallContainer is a legacy-layout pool pod's init container: `argoexec
+// install` copies argoexec into /var/run/argo, its only mount. It reads
+// no template or task env and never calls the API, so cfg must carry no
+// kubeconfig or executor token.
+func poolInstallContainer(tmpl *wfv1.Template, cfg execContainerConfig, logOpts []string) *apiv1.Container {
+	ctr := buildExecContainer(common.InitContainerName, tmpl, cfg)
+	ctr.Command = append([]string{"argoexec", "install"}, logOpts...)
+	withoutWorkflowUID(ctr)
+	return ctr
+}
+
+// executorTokenVolumeMount mounts executorTokenVolume where argoexec reads its
+// service account token.
+func executorTokenVolumeMount() apiv1.VolumeMount {
+	return apiv1.VolumeMount{
+		Name:      common.ServiceAccountTokenVolumeName,
+		MountPath: common.ServiceAccountTokenMountPath,
+		ReadOnly:  true,
+	}
+}
+
 // argoBinVolume builds the ImageVolume that mounts the argoexec binary into
 // `main` for init-less pods. It takes the executor image and pull policy so the
 // mounted binary matches the running supervisor.
@@ -635,5 +711,117 @@ func argoBinVolume(executorImage string, pullPolicy apiv1.PullPolicy) apiv1.Volu
 				PullPolicy: pullPolicy,
 			},
 		},
+	}
+}
+
+// buildArtifactContainer builds the argoexec container named prefix+plugin
+// that runs an artifact plugin's image: argoexec at binaryPath runs execCmd,
+// which starts the plugin's entrypoint with its socket path.
+func buildArtifactContainer(tmpl *wfv1.Template, execCfg execContainerConfig, plugin wfv1.ArtifactPluginName, image string, entrypoint []string, prefix, binaryPath string, execCmd, logOpts []string) *apiv1.Container {
+	name := prefix + string(plugin)
+	ctr := buildExecContainer(name, tmpl, execCfg)
+	ctr.Env = append(ctr.Env, containerNameEnv(name))
+	ctr.Image = image
+	ctr.Command = slices.Concat([]string{binaryPath}, execCmd, logOpts, []string{"--"}, entrypoint, []string{plugin.SocketPath()})
+	return ctr
+}
+
+// containerNameEnv tells a container its own name.
+func containerNameEnv(name string) apiv1.EnvVar {
+	return apiv1.EnvVar{Name: common.EnvVarContainerName, Value: name}
+}
+
+// buildArtifactSidecarContainer builds the sidecar that runs an artifact
+// plugin's image for argoexec to call over the plugin's socket, its only
+// mount: argoexec at binaryPath starts the plugin's entrypoint.
+func buildArtifactSidecarContainer(tmpl *wfv1.Template, execCfg execContainerConfig, plugin wfv1.ArtifactPluginName, image string, entrypoint []string, binaryPath string, logOpts []string) *apiv1.Container {
+	ctr := buildArtifactContainer(tmpl, execCfg, plugin, image, entrypoint, common.ArtifactPluginSidecarPrefix, binaryPath, []string{"artifact-plugin-sidecar"}, logOpts)
+	ctr.VolumeMounts = []apiv1.VolumeMount{plugin.VolumeMount()}
+	return ctr
+}
+
+// mirrorMainMounts mounts each of main's volume mounts in c under
+// ExecutorMainFilesystemDir, read-write, so an executor container can collect
+// outputs written to volumes. Mount paths c already has are skipped: in
+// init-less mode the supervisor and plugin sidecars already received the
+// mirrored user-volume mounts from addInputArtifactsVolumes /
+// addArtifactPluginsInitless, and Kubernetes rejects a duplicate mountPath at
+// admission. Legacy mode has no such pre-existing mounts.
+func mirrorMainMounts(c *apiv1.Container, mainMounts []apiv1.VolumeMount, tmpl *wfv1.Template) {
+	existingMountPaths := make(map[string]bool, len(c.VolumeMounts))
+	for _, vm := range c.VolumeMounts {
+		existingMountPaths[vm.MountPath] = true
+	}
+	for _, mnt := range mainMounts {
+		if util.IsWindowsUNCPath(mnt.MountPath, tmpl) {
+			continue
+		}
+		mnt.MountPath = filepath.Join(common.ExecutorMainFilesystemDir, mnt.MountPath)
+		// ReadOnly is needed to be false for overlapping volume mounts
+		mnt.ReadOnly = false
+		if existingMountPaths[mnt.MountPath] {
+			continue
+		}
+		existingMountPaths[mnt.MountPath] = true
+		c.VolumeMounts = append(c.VolumeMounts, mnt)
+	}
+}
+
+// inputArtifactExecutorMounts returns the volume mounts an argoexec container
+// (legacy init container, init-less supervisor, or init-less plugin sidecar)
+// needs to load this template's input artifacts: the shared "input-artifacts"
+// emptyDir at ExecutorArtifactBaseDir, plus mirrored user volume mounts at
+// ExecutorMainFilesystemDir for the overlapping-volume case. Callers that may
+// run with no input artifacts must guard themselves — the "input-artifacts"
+// volume is only added to the pod when the template has input artifacts.
+func inputArtifactExecutorMounts(tmpl *wfv1.Template) []apiv1.VolumeMount {
+	mounts := []apiv1.VolumeMount{{
+		Name:      inputArtifactsVolumeName,
+		MountPath: common.ExecutorArtifactBaseDir,
+	}}
+	for _, mnt := range tmpl.GetVolumeMounts() {
+		if util.IsWindowsUNCPath(mnt.MountPath, tmpl) {
+			continue
+		}
+		mnt.MountPath = filepath.Join(common.ExecutorMainFilesystemDir, mnt.MountPath)
+		mounts = append(mounts, mnt)
+	}
+	return mounts
+}
+
+// initlessPluginSidecarArtifactMounts returns the volume mounts each plugin
+// sidecar needs in init-less mode (see inputArtifactExecutorMounts), or nil
+// when the template has no input artifacts (the "input-artifacts" volume is
+// not on the pod).
+func initlessPluginSidecarArtifactMounts(tmpl *wfv1.Template) []apiv1.VolumeMount {
+	if len(tmpl.Inputs.Artifacts) == 0 {
+		return nil
+	}
+	return inputArtifactExecutorMounts(tmpl)
+}
+
+// finishContainer gives container i of a pod what every container gets last:
+// its own /tmp if it runs the executor image, the shared output directory if
+// sharesOutputs, /var/run/argo, and the termination grace period if one is set.
+func finishContainer(c *apiv1.Container, i int, executorImage string, sharesOutputs bool, terminationGracePeriodSeconds *int64) {
+	if c.Image == executorImage {
+		// mount tmp dir to the executor container (wait, or supervisor in init-less mode)
+		c.VolumeMounts = append(c.VolumeMounts, apiv1.VolumeMount{
+			Name:      volumeTmpDir.Name,
+			MountPath: "/tmp",
+			SubPath:   strconv.Itoa(i),
+		})
+	}
+	// Shared tmp subpath for shared output directory
+	if sharesOutputs {
+		c.VolumeMounts = append(c.VolumeMounts, apiv1.VolumeMount{
+			Name:      volumeTmpDir.Name,
+			MountPath: "/tmp/argo/outputs",
+			SubPath:   "argo/outputs",
+		})
+	}
+	c.VolumeMounts = append(c.VolumeMounts, volumeMountVarArgo)
+	if terminationGracePeriodSeconds != nil {
+		c.Env = append(c.Env, apiv1.EnvVar{Name: common.EnvVarTerminationGracePeriodSeconds, Value: fmt.Sprint(*terminationGracePeriodSeconds)})
 	}
 }

@@ -13,6 +13,7 @@ ignore:
 - "**/*.pb.gw.go"
 - "**/*generated.go"
 - "**/*generated.deepcopy.go"
+- "**/zz_generated.*.go"
 - "**/*_test.go"
 # mockery output
 - "**/mocks/**"

@@ -7,8 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	workflowarchivepkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflowarchive"
 	"github.com/argoproj/argo-workflows/v4/util/humanize"
 )
@@ -46,7 +45,7 @@ func resolveUID(ctx context.Context, serviceClient workflowarchivepkg.ArchivedWo
 
 	matches := resp.Items
 	for len(matches) < 2 && resp.Continue != "" {
-		req.ListOptions = &metav1.ListOptions{Continue: resp.Continue}
+		req.ListOptions = &k8sproto.ListOptions{Continue: resp.Continue}
 		resp, err = serviceClient.ListArchivedWorkflows(ctx, req)
 		if err != nil {
 			return "", fmt.Errorf("list archived workflows: %w", err)

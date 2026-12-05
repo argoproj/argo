@@ -9,6 +9,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/argoproj/argo-workflows/v4/pkg/apiclient/k8sproto"
 	workflowpkg "github.com/argoproj/argo-workflows/v4/pkg/apiclient/workflow"
 	wfv1 "github.com/argoproj/argo-workflows/v4/pkg/apis/workflow/v1alpha1"
 	"github.com/argoproj/argo-workflows/v4/util"
@@ -20,10 +21,10 @@ import (
 func WatchWorkflow(ctx context.Context, serviceClient workflowpkg.WorkflowServiceClient, namespace string, workflow string, getArgs GetFlags) error {
 	req := &workflowpkg.WatchWorkflowsRequest{
 		Namespace: namespace,
-		ListOptions: &metav1.ListOptions{
+		ListOptions: k8sproto.ListOptionsFrom(&metav1.ListOptions{
 			FieldSelector:   util.GenerateFieldSelectorFromWorkflowName(workflow),
 			ResourceVersion: "0",
-		},
+		}),
 	}
 	stream, err := serviceClient.WatchWorkflows(ctx, req)
 	if err != nil {

@@ -174,9 +174,9 @@ func TestPlansAreWellFormed(t *testing.T) {
 		"resource":  {Resource: &wfv1.ResourceTemplate{}},
 	}
 	for name, tmpl := range templates {
-		for _, layout := range []Layout{LayoutLegacy, LayoutInitless, LayoutWorker} {
-			if layout == LayoutWorker && name == "resource" {
-				continue // the worker runs container and script templates only
+		for _, layout := range []Layout{LayoutLegacy, LayoutInitless, LayoutPool} {
+			if layout == LayoutPool && name == "resource" {
+				continue // a pool runs container and script templates only
 			}
 			t.Run(fmt.Sprintf("%s/layout=%v", name, layout), func(t *testing.T) {
 				plan := planFor(tmpl, layout, []wfv1.ArtifactPluginName{"s3"})
@@ -196,4 +196,29 @@ func TestPlansAreWellFormed(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestInstall checks the install plan: one well-formed stage, which only
+// copies the binary, run on an executor with no task, template, runtime
+// executor or API clients.
+func TestInstall(t *testing.T) {
+	ctx := logging.TestContext(t.Context())
+	plan := installPlan(nil, "/shared")
+	require.Len(t, plan.Prepare, 1)
+	assert.Equal(t, "copy-argoexec", plan.Prepare[0].Name)
+	assert.NotNil(t, plan.Prepare[0].Run)
+	assert.False(t, plan.Prepare[0].NeedsMainOutputs)
+	assert.Empty(t, plan.Run)
+	assert.Empty(t, plan.Collect)
+
+	var installedTo []string
+	require.NoError(t, Install(ctx, func(dir string) error {
+		installedTo = append(installedTo, dir)
+		return nil
+	}, "/shared"))
+	assert.Equal(t, []string{"/shared"}, installedTo)
+
+	err := Install(ctx, func(string) error { return assert.AnError }, "/shared")
+	require.ErrorIs(t, err, assert.AnError)
+	assert.ErrorContains(t, err, "copy-argoexec")
 }

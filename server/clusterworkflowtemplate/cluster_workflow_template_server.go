@@ -81,10 +81,7 @@ func (cwts *Server) getTemplateAndValidate(ctx context.Context, name string) (*v
 
 func (cwts *Server) ListClusterWorkflowTemplates(ctx context.Context, req *clusterwftmplpkg.ClusterWorkflowTemplateListRequest) (*v1alpha1.ClusterWorkflowTemplateList, error) {
 	wfClient := auth.GetWfClient(ctx)
-	options := &v1.ListOptions{}
-	if req.ListOptions != nil {
-		options = req.ListOptions
-	}
+	options := req.ListOptions.K8sOrZero()
 	cwts.instanceIDService.With(options)
 	cwfList, err := wfClient.ArgoprojV1alpha1().ClusterWorkflowTemplates().List(ctx, *options)
 	if err != nil {
