@@ -105,8 +105,8 @@ github.com/apache/arrow-go/v18 v18.7.0 h1:Vw/i+cJyebUofT7JlqFpe65LrmwxULn166jjwS
 github.com/apache/arrow-go/v18 v18.7.0/go.mod h1:PM6IigLJkdMwIpeHXnymo+xZ52f42a9EYiLtRel4p/A=
 github.com/apache/thrift v0.24.0 h1:zy31L1a49QTNB2bG1BBfMXol3yJrTH975G3pPubQVLQ=
 github.com/apache/thrift v0.24.0/go.mod h1:zPt6WxgvTOM6hF92y8C+MkEM5LMxZuk4JcQOiU4Esvs=
-github.com/argoproj/argo-events v1.9.12 h1:55GlJIkIptN53oCglGx5sXqy30kmDFr5AHFyrmMK58M=
-github.com/argoproj/argo-events v1.9.12/go.mod h1:oPujeaJPyL/D6gJVMUWAit36RVOlYSZnNs9z5VAd4dc=
+github.com/argoproj/argo-events v1.9.13 h1:ghabHjn+LoUbQdBOYfQYieZTpnZ8XdtVodTd8UgsKNk=
+github.com/argoproj/argo-events v1.9.13/go.mod h1:oPujeaJPyL/D6gJVMUWAit36RVOlYSZnNs9z5VAd4dc=
 github.com/argoproj/pkg v0.13.7-0.20250123033407-65f2d4777bfd h1:lGvauSky5XrqNhzzL078KqR/I+65/KNP5IcXqTEIZ5c=
 github.com/argoproj/pkg v0.13.7-0.20250123033407-65f2d4777bfd/go.mod h1:UzNnTJT+8Fv5oc1LB2pcgXiUF+n9n+tulbaON2EBgJo=
 github.com/armon/go-socks5 v0.0.0-20160902184237-e75332964ef5 h1:0CwZNZbxp69SHPdPJAN/hZIm0C4OItdklCFmMRWYpio=

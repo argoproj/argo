@@ -116,8 +116,8 @@ schema = 3
     version = "v18.7.0"
     hash = "sha256-S+umRNM+5I4FC42UZzFYYOCFLF2ukOCBPZOZMuVuYAA="
   [mod."github.com/argoproj/argo-events"]
-    version = "v1.9.12"
-    hash = "sha256-p82pGvLPDVPXzIgmKUYJ/xCEoJPH2vmz03qivq2FZgA="
+    version = "v1.9.13"
+    hash = "sha256-gZIkMwh0b4wokNJ/357H4H3HvCjS++YerleOOav4GE8="
   [mod."github.com/argoproj/pkg"]
     version = "v0.13.7-0.20250123033407-65f2d4777bfd"
     hash = "sha256-KZjHOfOH+e5GokEvIovIsAvv0+JmsozV4D6QnU9WX04="
