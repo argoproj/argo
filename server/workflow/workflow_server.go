@@ -442,7 +442,24 @@ func (s *workflowServer) WatchEvents(req *workflowpkg.WatchEventsRequest, ws wor
 
 func (s *workflowServer) DeleteWorkflow(ctx context.Context, req *workflowpkg.WorkflowDeleteRequest) (*workflowpkg.WorkflowDeleteResponse, error) {
 	wfClient := auth.GetWfClient(ctx)
-	wf, err := s.getWorkflow(ctx, wfClient, req.Namespace, req.Name, "", metav1.GetOptions{})
+	deleteOptions := metav1.DeleteOptions{PropagationPolicy: argoutil.GetDeletePropagation()}
+	var wf *wfv1.Workflow
+	var err error
+	if opts := req.DeleteOptions; opts != nil && opts.Preconditions != nil && opts.Preconditions.UID != nil {
+		uid := *opts.Preconditions.UID
+		if uid == "" || req.Force {
+			return nil, status.Error(codes.InvalidArgument, "UID-scoped deletion requires a non-empty UID and does not support force")
+		}
+		// This request targets the selected live object, never a row in the archive.
+		wf, err = wfClient.ArgoprojV1alpha1().Workflows(req.Namespace).Get(ctx, req.Name, metav1.GetOptions{})
+		if err == nil && wf.UID != uid {
+			return nil, status.Error(codes.NotFound, "the selected workflow is not in the cluster")
+		}
+		// Preserve identity if the name is reused between the lookup and deletion.
+		deleteOptions.Preconditions = &metav1.Preconditions{UID: &uid}
+	} else {
+		wf, err = s.getWorkflow(ctx, wfClient, req.Namespace, req.Name, "", metav1.GetOptions{})
+	}
 	if err != nil {
 		return nil, sutils.ToStatusError(err, codes.Internal)
 	}
@@ -456,7 +473,7 @@ func (s *workflowServer) DeleteWorkflow(ctx context.Context, req *workflowpkg.Wo
 			return nil, sutils.ToStatusError(patchErr, codes.Internal)
 		}
 	}
-	err = auth.GetWfClient(ctx).ArgoprojV1alpha1().Workflows(wf.Namespace).Delete(ctx, wf.Name, metav1.DeleteOptions{PropagationPolicy: argoutil.GetDeletePropagation()})
+	err = auth.GetWfClient(ctx).ArgoprojV1alpha1().Workflows(wf.Namespace).Delete(ctx, wf.Name, deleteOptions)
 	if err != nil {
 		return nil, sutils.ToStatusError(err, codes.Internal)
 	}

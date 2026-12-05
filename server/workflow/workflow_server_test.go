@@ -3,9 +3,12 @@ package workflow
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/go-jose/go-jose/v4/jwt"
+	gatewayruntime "github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -16,6 +19,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
+	ktypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/rand"
 	"k8s.io/client-go/kubernetes/fake"
 	ktesting "k8s.io/client-go/testing"
@@ -882,6 +886,79 @@ func TestDeleteWorkflow(t *testing.T) {
 		_, err := server.DeleteWorkflow(ctx, &workflowpkg.WorkflowDeleteRequest{Name: "@latest", Namespace: "workflows"})
 		require.NoError(t, err)
 	})
+}
+
+func TestDeleteWorkflowByUID(t *testing.T) {
+	const namespace = "test"
+	const name = "hello-world-9tql2-test"
+	const liveUID = "6522aff1-1e01-11ea-b443-42010aa80074"
+	tests := []struct {
+		name       string
+		uid        string
+		statusCode int
+	}{
+		{name: "matching live UID", uid: liveUID, statusCode: http.StatusOK},
+		{name: "archived UID with a different live UID", uid: "91066a6c-1ddc-11ea-b443-42010aa80099", statusCode: http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server, ctx := getWorkflowServer(t)
+			client := auth.GetWfClient(ctx).(*v1alpha.Clientset)
+			client.ClearActions()
+
+			mux := gatewayruntime.NewServeMux()
+			require.NoError(t, workflowpkg.RegisterWorkflowServiceHandlerServer(ctx, mux, server))
+			req := httptest.NewRequestWithContext(ctx, http.MethodDelete,
+				"/api/v1/workflows/"+namespace+"/"+name+"?deleteOptions.preconditions.uid="+tt.uid, nil)
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			require.Equal(t, tt.statusCode, rec.Code, rec.Body.String())
+
+			var deletes []ktesting.DeleteAction
+			for _, action := range client.Actions() {
+				if action.Matches("delete", "workflows") {
+					deletes = append(deletes, action.(ktesting.DeleteAction))
+				}
+			}
+			if tt.statusCode == http.StatusOK {
+				require.Len(t, deletes, 1)
+				opts := deletes[0].GetDeleteOptions()
+				require.NotNil(t, opts.Preconditions)
+				require.NotNil(t, opts.Preconditions.UID)
+				assert.Equal(t, liveUID, string(*opts.Preconditions.UID))
+				assert.NotNil(t, opts.PropagationPolicy)
+			} else {
+				assert.Empty(t, deletes)
+				wf, err := client.ArgoprojV1alpha1().Workflows(namespace).Get(ctx, name, metav1.GetOptions{})
+				require.NoError(t, err)
+				assert.Equal(t, liveUID, string(wf.UID))
+			}
+		})
+	}
+}
+
+func TestDeleteWorkflowByUIDRejectsInvalidOptions(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		uid   ktypes.UID
+		force bool
+	}{
+		{name: "empty UID"},
+		{name: "force with UID", uid: "6522aff1-1e01-11ea-b443-42010aa80074", force: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server, ctx := getWorkflowServer(t)
+			client := auth.GetWfClient(ctx).(*v1alpha.Clientset)
+			client.ClearActions()
+			_, err := server.DeleteWorkflow(ctx, &workflowpkg.WorkflowDeleteRequest{
+				Name: "hello-world-9tql2-test", Namespace: "test", Force: tt.force,
+				DeleteOptions: k8sproto.DeleteOptionsFrom(&metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &tt.uid}}),
+			})
+			require.Error(t, err)
+			assert.Equal(t, codes.InvalidArgument, status.Code(err))
+			assert.Empty(t, client.Actions())
+		})
+	}
 }
 
 func TestRetryWorkflow(t *testing.T) {
